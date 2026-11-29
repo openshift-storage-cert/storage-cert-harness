@@ -1,0 +1,24 @@
+FROM registry.access.redhat.com/ubi9/ubi-minimal:latest
+
+ARG TARGET_PASSWORD=sshpodtest-password
+
+USER 0
+
+RUN microdnf install -y bash openssh-server openssh-clients iputils shadow-utils openssl \
+    && microdnf clean all \
+    && useradd --uid 65532 --gid 0 --home-dir /home/sshpodtest --shell /bin/bash sshpodtest \
+    && mkdir -p /home/sshpodtest/.ssh /tmp/ssh-hostkeys /run/sshd \
+    && chown -R 65532:0 /home/sshpodtest /tmp/ssh-hostkeys /run/sshd \
+    && chmod 0770 /tmp/ssh-hostkeys /run/sshd \
+    && chmod 700 /home/sshpodtest/.ssh \
+    && printf 'sshpodtest:%s\n' "$TARGET_PASSWORD" | chpasswd
+
+COPY sshd_config /etc/ssh/sshd_config.d/sshpodtest.conf
+COPY entrypoint.sh /usr/local/bin/sshpodtest-entrypoint
+RUN chmod 0755 /etc/ssh/sshd_config.d \
+    && chmod 0644 /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf \
+    && chmod 0755 /usr/local/bin/sshpodtest-entrypoint
+
+USER 65532
+EXPOSE 2222
+ENTRYPOINT ["/usr/local/bin/sshpodtest-entrypoint"]
