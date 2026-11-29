@@ -1,2 +1,0 @@
-Launching 15 events/sec for 120s; max concurrent events: 30
-Error from server (NotFound): namespaces "aaa-sshpodtest-system" not found
