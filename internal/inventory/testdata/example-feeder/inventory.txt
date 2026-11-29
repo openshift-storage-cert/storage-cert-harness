@@ -1,0 +1,8 @@
+created=7 deleted=1 present=6 gaps=0
+VolumeAttachment		attachment-primary	attachment-primary	present
+VolumeAttachment		attachment-secondary	attachment-secondary	present
+PersistentVolumeClaim	example-feeder	claim-primary	claim-primary	deleted
+PersistentVolumeClaim	example-feeder	claim-secondary	claim-secondary	present
+PersistentVolume		disk-primary	disk-primary	present
+PersistentVolume		disk-secondary	disk-secondary	present
+Namespace		example-feeder	namespace-feeder	present

@@ -138,67 +138,76 @@ func uids(records []Record) []string {
 	return ids
 }
 
+type pairedWorkload struct {
+	foreign, created, deleted        []apiObject
+	history, survivors, expectedRows []string
+}
+
+func newPairedWorkload() pairedWorkload {
+	var w pairedWorkload
+	for _, kind := range fixtureKinds {
+		foreign := fixtureObject(kind, "foreign")
+		if foreign.GetLabels()[ExecutionLabel] != "" {
+			foreign.SetLabels(map[string]string{ExecutionLabel: "other-attempt"})
+		}
+		w.foreign = append(w.foreign, foreign)
+		for _, side := range []string{"a", "b"} {
+			obj := fixtureObject(kind, side)
+			w.created = append(w.created, obj)
+			id := string(obj.GetUID())
+			w.history = append(w.history, id)
+			state := "present"
+			if side == "a" {
+				w.deleted = append(w.deleted, obj)
+				state = "deleted"
+			} else {
+				w.survivors = append(w.survivors, id)
+			}
+			w.expectedRows = append(w.expectedRows, strings.Join([]string{kind.Kind, obj.GetNamespace(), obj.GetName(), id, state}, "\t"))
+		}
+	}
+	slices.Reverse(w.deleted)
+	slices.Sort(w.history)
+	slices.Sort(w.survivors)
+	slices.Sort(w.expectedRows)
+	return w
+}
+
 func TestPairedObjects(t *testing.T) {
 	var f apiFixture
 	l := New("attempt-1")
-	var history, survivors, expectedRows []string
-	// The same stream includes a baseline namespace and a concurrent foreign execution.
-	ns := fixtureKinds[0]
-	f.publish(t, baseline, fixtureObject(ns, "existing"))
-	for _, r := range fixtureKinds {
-		obj := fixtureObject(r, "foreign")
-		if obj.GetLabels()[ExecutionLabel] != "" {
-			obj.SetLabels(map[string]string{ExecutionLabel: "other-attempt"})
-		}
+	w := newPairedWorkload()
+	f.publish(t, baseline, fixtureObject(namespaceKind, "existing"))
+	for _, obj := range slices.Concat(w.foreign, w.created) {
 		f.publish(t, watch.Added, obj)
 	}
-
-	for _, r := range fixtureKinds {
-		for _, suffix := range []string{"a", "b"} {
-			obj := fixtureObject(r, suffix)
-			f.publish(t, watch.Added, obj)
-			namespace := obj.GetNamespace()
-			state := "deleted"
-			if suffix == "b" {
-				state = "present"
-			}
-			expectedRows = append(expectedRows, strings.Join([]string{r.Kind, namespace, obj.GetName(), string(obj.GetUID()), state}, "	"))
-			id := r.Kind + "-" + suffix
-			history = append(history, id)
-			if suffix == "b" {
-				survivors = append(survivors, id)
-			}
-		}
-	}
-	slices.Sort(history)
-	slices.Sort(survivors)
 	for _, ev := range f.events {
 		observe(t, l, ev)
 	}
-	if got := uids(l.Snapshot().Survivors); !slices.Equal(got, history) {
+	if got := uids(l.Snapshot().Survivors); !slices.Equal(got, w.history) {
 		t.Fatalf("after create: %v", got)
 	}
 	time.Sleep(10 * time.Second)
 	firstDelete := len(f.events)
-	for _, r := range slices.Backward(fixtureKinds) {
-		f.publish(t, watch.Deleted, fixtureObject(r, "a"))
+	for _, obj := range w.deleted {
+		f.publish(t, watch.Deleted, obj)
 	}
 	for _, ev := range f.events[firstDelete:] {
 		if ev.Object.GetObjectKind().GroupVersionKind().Kind == "Namespace" {
 			before := uids(l.Snapshot().Survivors)
-			if len(before) != len(survivors)+1 || !slices.Contains(before, "Namespace-a") {
+			if len(before) != len(w.survivors)+1 || !slices.Contains(before, "Namespace-a") {
 				t.Fatalf("child deletion before namespace deletion: %v", before)
 			}
 		}
 		observe(t, l, ev)
 	}
 	s := l.Snapshot()
-	if !slices.Equal(uids(s.History), history) || !slices.Equal(uids(s.Survivors), survivors) || len(s.Gaps) > 0 {
+	if !slices.Equal(uids(s.History), w.history) || !slices.Equal(uids(s.Survivors), w.survivors) || len(s.Gaps) > 0 {
 		t.Fatalf("history %v, survivors %v, gaps %v", uids(s.History), uids(s.Survivors), s.Gaps)
 	}
-	for _, id := range history {
+	for _, id := range w.history {
 		_, live := f.live[id]
-		if live != slices.Contains(survivors, id) {
+		if live != slices.Contains(w.survivors, id) {
 			t.Fatalf("incorrect mock cluster state for %s", id)
 		}
 	}
@@ -213,9 +222,8 @@ func TestPairedObjects(t *testing.T) {
 	}
 	rows := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
 	slices.Sort(rows)
-	slices.Sort(expectedRows)
-	if !slices.Equal(rows, expectedRows) {
-		t.Fatalf("finish report rows differ\ngot %q\nwant %q", rows, expectedRows)
+	if !slices.Equal(rows, w.expectedRows) {
+		t.Fatalf("finish report rows differ\ngot %q\nwant %q", rows, w.expectedRows)
 	}
 	data, err := json.Marshal(s)
 	if err != nil {

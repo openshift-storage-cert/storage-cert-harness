@@ -1,0 +1,23 @@
+{
+  "schema_version": "2.0",
+  "provenance": {"kb_git_commit": "inventory-feeder-fixture"},
+  "test_requirements": [
+    {
+      "id": "EX-006",
+      "title": "Example inventory feeder tracks created objects",
+      "partner_level": 3,
+      "automation_tool": "example",
+      "sla_status": "defined",
+      "checks_status": "defined",
+      "params": {"sample_value": {"default": 4}}
+    },
+    {
+      "id": "EX-001",
+      "title": "Observe a late attachment from the preceding execution",
+      "partner_level": 3,
+      "automation_tool": "example",
+      "sla_status": "defined",
+      "checks_status": "defined"
+    }
+  ]
+}
