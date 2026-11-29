@@ -30,6 +30,9 @@ report.md
 /work/
 /work1/
 
+# Local SSH helper load-test harness and all generated cluster output.
+/sshpodtest/
+
 # Local / pre-commit CI logs (keep logs/README.md)
 /logs/**
 !/logs/README.md
