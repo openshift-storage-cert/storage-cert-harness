@@ -1,2 +1,0 @@
-Launching 200 events/sec for 120s; max concurrent events: 30
-2026-11-26T11:18:51Z launched_events=1751 target_count=3 async_requests=10506 max_concurrent_events=30
