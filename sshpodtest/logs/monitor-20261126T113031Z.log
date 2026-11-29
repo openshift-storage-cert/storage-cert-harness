@@ -1,0 +1,5 @@
+Monitoring ssh-test-pod; interval=5s; duration=190s
+2026-11-26T11:30:31Z
+Error from server (NotFound): namespaces "aaa-sshpodtest-system" not found
+2026-11-26T11:30:38Z
+Error from server (NotFound): namespaces "aaa-sshpodtest-system" not found

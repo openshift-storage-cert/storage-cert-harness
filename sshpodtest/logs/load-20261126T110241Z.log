@@ -1,0 +1,2 @@
+Launching 200 events/sec for 120s; requests are asynchronous inside the helper pod
+2026-11-26T11:04:43Z launched_events=293 target_count=3 async_requests=1758

@@ -1,0 +1,12 @@
+namespace "aaa-sshpodtest-target-1" deleted
+namespace "aaa-sshpodtest-target-2" deleted
+namespace "aaa-sshpodtest-target-3" deleted
+service "ssh-target" deleted
+service "ssh-target" deleted
+service "ssh-target" deleted
+deployment.apps "ssh-target" deleted
+deployment.apps "ssh-target" deleted
+deployment.apps "ssh-target" deleted
+namespace "aaa-sshpodtest-system" deleted
+pod "ssh-test-pod" deleted
+SSH pod load-test resources deleted

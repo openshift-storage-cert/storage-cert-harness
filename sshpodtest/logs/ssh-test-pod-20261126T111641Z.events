@@ -1,0 +1,45 @@
+NAMESPACE                           LAST SEEN   TYPE      REASON              OBJECT                                     MESSAGE
+openshift-insights                  83m         Normal    Scheduled           pod/periodic-gathering-csdcr-xr9b9         Successfully assigned openshift-insights/periodic-gathering-csdcr-xr9b9 to worker-0-0
+openshift-insights                  83m         Normal    SuccessfulCreate    job/periodic-gathering-csdcr               Created pod: periodic-gathering-csdcr-xr9b9
+openshift-insights                  83m         Normal    AddedInterface      pod/periodic-gathering-csdcr-xr9b9         Add eth0 [10.129.3.19/23] from ovn-kubernetes
+openshift-insights                  83m         Normal    Pulled              pod/periodic-gathering-csdcr-xr9b9         Container image "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:7efbed4a1867dc73fe9626e69ec959f817a5f7afb9ab43f4c6156537c7222516" already present on machine and can be accessed by the pod
+openshift-insights                  83m         Normal    Created             pod/periodic-gathering-csdcr-xr9b9         Container created
+openshift-insights                  83m         Normal    Started             pod/periodic-gathering-csdcr-xr9b9         Container started
+openshift-insights                  81m         Normal    Completed           job/periodic-gathering-csdcr               Job completed
+openshift-kube-controller-manager   63m         Normal    CreatedSCCRanges    pod/kube-controller-manager-master-0-0     created SCC ranges for sshpodtest-system namespace
+openshift-kube-controller-manager   63m         Normal    CreatedSCCRanges    pod/kube-controller-manager-master-0-0     created SCC ranges for sshpodtest-target-1 namespace
+openshift-kube-controller-manager   63m         Normal    CreatedSCCRanges    pod/kube-controller-manager-master-0-0     created SCC ranges for sshpodtest-target-2 namespace
+openshift-kube-controller-manager   63m         Normal    CreatedSCCRanges    pod/kube-controller-manager-master-0-0     created SCC ranges for sshpodtest-target-3 namespace
+default                             24m         Normal    Modified            networkaddonsconfig/cluster                Config spec was modified
+openshift-kube-controller-manager   9m2s        Normal    CreatedSCCRanges    pod/kube-controller-manager-master-0-0     created SCC ranges for aaa-sshpodtest-system namespace
+aaa-sshpodtest-system               9m1s        Normal    Scheduled           pod/ssh-test-pod                           Successfully assigned aaa-sshpodtest-system/ssh-test-pod to worker-0-1
+aaa-sshpodtest-system               9m1s        Normal    AddedInterface      pod/ssh-test-pod                           Add eth0 [10.128.2.58/23] from ovn-kubernetes
+openshift-kube-controller-manager   9m          Normal    CreatedSCCRanges    pod/kube-controller-manager-master-0-0     created SCC ranges for aaa-sshpodtest-target-1 namespace
+openshift-kube-controller-manager   9m          Normal    CreatedSCCRanges    pod/kube-controller-manager-master-0-0     created SCC ranges for aaa-sshpodtest-target-2 namespace
+openshift-kube-controller-manager   9m          Normal    CreatedSCCRanges    pod/kube-controller-manager-master-0-0     created SCC ranges for aaa-sshpodtest-target-3 namespace
+aaa-sshpodtest-target-1             8m58s       Normal    SuccessfulCreate    replicaset/ssh-target-c554c7d56            Created pod: ssh-target-c554c7d56-wcl5q
+aaa-sshpodtest-target-1             8m58s       Normal    ScalingReplicaSet   deployment/ssh-target                      Scaled up replica set ssh-target-c554c7d56 from 0 to 1
+aaa-sshpodtest-target-1             8m58s       Normal    Scheduled           pod/ssh-target-c554c7d56-wcl5q             Successfully assigned aaa-sshpodtest-target-1/ssh-target-c554c7d56-wcl5q to worker-0-0
+aaa-sshpodtest-target-2             8m57s       Normal    Pulled              pod/ssh-target-c554c7d56-8j7mt             Container image "quay.io/virtarraycert/ci_tools:sshpodtest-target-v2" already present on machine and can be accessed by the pod
+aaa-sshpodtest-target-1             8m57s       Normal    Pulled              pod/ssh-target-c554c7d56-wcl5q             Container image "quay.io/virtarraycert/ci_tools:sshpodtest-target-v2" already present on machine and can be accessed by the pod
+aaa-sshpodtest-target-2             8m57s       Normal    ScalingReplicaSet   deployment/ssh-target                      Scaled up replica set ssh-target-c554c7d56 from 0 to 1
+aaa-sshpodtest-target-2             8m57s       Normal    AddedInterface      pod/ssh-target-c554c7d56-8j7mt             Add eth0 [10.129.3.35/23] from ovn-kubernetes
+aaa-sshpodtest-target-3             8m57s       Normal    SuccessfulCreate    replicaset/ssh-target-c554c7d56            Created pod: ssh-target-c554c7d56-62l6d
+aaa-sshpodtest-target-3             8m57s       Normal    ScalingReplicaSet   deployment/ssh-target                      Scaled up replica set ssh-target-c554c7d56 from 0 to 1
+aaa-sshpodtest-target-2             8m57s       Normal    SuccessfulCreate    replicaset/ssh-target-c554c7d56            Created pod: ssh-target-c554c7d56-8j7mt
+aaa-sshpodtest-target-3             8m57s       Normal    Scheduled           pod/ssh-target-c554c7d56-62l6d             Successfully assigned aaa-sshpodtest-target-3/ssh-target-c554c7d56-62l6d to worker-0-0
+aaa-sshpodtest-target-2             8m57s       Normal    Started             pod/ssh-target-c554c7d56-8j7mt             Container started
+aaa-sshpodtest-target-2             8m57s       Normal    Scheduled           pod/ssh-target-c554c7d56-8j7mt             Successfully assigned aaa-sshpodtest-target-2/ssh-target-c554c7d56-8j7mt to worker-0-0
+aaa-sshpodtest-target-1             8m57s       Normal    AddedInterface      pod/ssh-target-c554c7d56-wcl5q             Add eth0 [10.129.3.34/23] from ovn-kubernetes
+aaa-sshpodtest-target-1             8m57s       Normal    Created             pod/ssh-target-c554c7d56-wcl5q             Container created
+aaa-sshpodtest-target-2             8m57s       Normal    Created             pod/ssh-target-c554c7d56-8j7mt             Container created
+aaa-sshpodtest-target-1             8m57s       Normal    Started             pod/ssh-target-c554c7d56-wcl5q             Container started
+aaa-sshpodtest-target-3             8m56s       Normal    AddedInterface      pod/ssh-target-c554c7d56-62l6d             Add eth0 [10.129.3.36/23] from ovn-kubernetes
+aaa-sshpodtest-target-3             8m56s       Normal    Pulled              pod/ssh-target-c554c7d56-62l6d             Container image "quay.io/virtarraycert/ci_tools:sshpodtest-target-v2" already present on machine and can be accessed by the pod
+aaa-sshpodtest-target-3             8m56s       Normal    Created             pod/ssh-target-c554c7d56-62l6d             Container created
+aaa-sshpodtest-target-3             8m56s       Normal    Started             pod/ssh-target-c554c7d56-62l6d             Container started
+aaa-sshpodtest-system               5m54s       Warning   BackOff             pod/ssh-test-pod                           Back-off restarting failed container ssh-client in pod ssh-test-pod_aaa-sshpodtest-system(2b246205-913e-4513-b34b-b66c132f1455)
+aaa-sshpodtest-system               5m42s       Normal    Pulled              pod/ssh-test-pod                           Container image "quay.io/virtarraycert/ssh-helper@sha256:aa466a14c3edc0e444e6dd34abc76962e1e74e1958850bab3acfd02222117281" already present on machine and can be accessed by the pod
+aaa-sshpodtest-system               5m42s       Normal    Started             pod/ssh-test-pod                           Container started
+aaa-sshpodtest-system               5m42s       Normal    Created             pod/ssh-test-pod                           Container created
+default                             2m29s       Normal    Installed           tridentorchestrator/trident-orchestrator   Trident installed

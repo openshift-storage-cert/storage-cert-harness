@@ -1,0 +1,12 @@
+timestamp,pod,cpu,memory
+2026-11-26T11:13:51Z,ssh-test-pod,0m,0Mi
+2026-11-26T11:13:57Z,ssh-test-pod,0m,0Mi
+2026-11-26T11:15:16Z,ssh-test-pod,0m,0Mi
+2026-11-26T11:15:23Z,ssh-test-pod,0m,0Mi
+2026-11-26T11:15:30Z,ssh-test-pod,0m,0Mi
+2026-11-26T11:15:36Z,ssh-test-pod,0m,0Mi
+2026-11-26T11:15:42Z,ssh-test-pod,0m,0Mi
+2026-11-26T11:15:49Z,ssh-test-pod,0m,0Mi
+2026-11-26T11:15:56Z,ssh-test-pod,0m,0Mi
+2026-11-26T11:16:02Z,ssh-test-pod,0m,0Mi
+2026-11-26T11:16:09Z,ssh-test-pod,0m,0Mi

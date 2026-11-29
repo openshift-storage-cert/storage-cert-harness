@@ -1,0 +1,93 @@
+Name:             ssh-test-pod
+Namespace:        aaa-sshpodtest-system
+Priority:         0
+Service Account:  default
+Node:             worker-0-1/192.168.123.100
+Start Time:       Thu, 26 Nov 2026 12:58:36 +0200
+Labels:           app=kubevirt-perf-test
+                  app.kubernetes.io/part-of=sshpodtest
+                  managed-by=storage-cert-harness
+Annotations:      k8s.ovn.org/pod-networks:
+                    {"default":{"ip_addresses":["10.128.2.57/23"],"mac_address":"0a:58:0a:80:02:39","gateway_ips":["10.128.2.1"],"routes":[{"dest":"10.128.0.0...
+                  k8s.v1.cni.cncf.io/network-status:
+                    [{
+                        "name": "ovn-kubernetes",
+                        "interface": "eth0",
+                        "ips": [
+                            "10.128.2.57"
+                        ],
+                        "mac": "0a:58:0a:80:02:39",
+                        "default": true,
+                        "dns": {}
+                    }]
+                  openshift.io/scc: containerized-data-importer
+                  seccomp.security.alpha.kubernetes.io/pod: runtime/default
+                  security.openshift.io/validated-scc-subject-type: user
+Status:           Running
+SeccompProfile:   RuntimeDefault
+IP:               10.128.2.57
+IPs:
+  IP:  10.128.2.57
+Containers:
+  ssh-client:
+    Container ID:  cri-o://e2e8f8fab77187c241d6298e5a8d732549f5a5ec917115fe658ea20478379e4c
+    Image:         quay.io/virtarraycert/ssh-helper@sha256:aa466a14c3edc0e444e6dd34abc76962e1e74e1958850bab3acfd02222117281
+    Image ID:      quay.io/virtarraycert/ssh-helper@sha256:aa466a14c3edc0e444e6dd34abc76962e1e74e1958850bab3acfd02222117281
+    Port:          <none>
+    Host Port:     <none>
+    Command:
+      /bin/bash
+      -c
+      exec sleep infinity
+    State:          Running
+      Started:      Thu, 26 Nov 2026 12:58:37 +0200
+    Ready:          True
+    Restart Count:  0
+    Limits:
+      cpu:     200m
+      memory:  256Mi
+    Requests:
+      cpu:        100m
+      memory:     128Mi
+    Environment:  <none>
+    Mounts:
+      /home/sshhelper from home (rw)
+      /tmp from tmp (rw)
+      /var/run/secrets/kubernetes.io/serviceaccount from kube-api-access-jv7gg (ro)
+Conditions:
+  Type                        Status
+  PodReadyToStartContainers   True 
+  Initialized                 True 
+  Ready                       True 
+  ContainersReady             True 
+  PodScheduled                True 
+Volumes:
+  tmp:
+    Type:       EmptyDir (a temporary directory that shares a pod's lifetime)
+    Medium:     
+    SizeLimit:  <unset>
+  home:
+    Type:       EmptyDir (a temporary directory that shares a pod's lifetime)
+    Medium:     
+    SizeLimit:  <unset>
+  kube-api-access-jv7gg:
+    Type:                    Projected (a volume that contains injected data from multiple sources)
+    TokenExpirationSeconds:  3607
+    ConfigMapName:           kube-root-ca.crt
+    ConfigMapOptional:       <nil>
+    DownwardAPI:             true
+    ConfigMapName:           openshift-service-ca.crt
+    ConfigMapOptional:       <nil>
+QoS Class:                   Burstable
+Node-Selectors:              <none>
+Tolerations:                 node.kubernetes.io/memory-pressure:NoSchedule op=Exists
+                             node.kubernetes.io/not-ready:NoExecute op=Exists for 300s
+                             node.kubernetes.io/unreachable:NoExecute op=Exists for 300s
+Events:
+  Type    Reason          Age    From               Message
+  ----    ------          ----   ----               -------
+  Normal  Scheduled       7m16s  default-scheduler  Successfully assigned aaa-sshpodtest-system/ssh-test-pod to worker-0-1
+  Normal  AddedInterface  7m16s  multus             Add eth0 [10.128.2.57/23] from ovn-kubernetes
+  Normal  Pulled          7m16s  kubelet            Container image "quay.io/virtarraycert/ssh-helper@sha256:aa466a14c3edc0e444e6dd34abc76962e1e74e1958850bab3acfd02222117281" already present on machine and can be accessed by the pod
+  Normal  Created         7m15s  kubelet            Container created
+  Normal  Started         7m15s  kubelet            Container started

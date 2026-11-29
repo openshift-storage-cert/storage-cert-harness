@@ -1,0 +1,537 @@
+2026-11-26T11:11:36.527516819Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.527728659Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.527791646Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.527989913Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.528100475Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.528413246Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.533085214Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.533085214Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.533511547Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.533860522Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.533934126Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.533951318Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.534476219Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.534615443Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.535067947Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.538413949Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.539671255Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.539916386Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.540018701Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.540025479Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.540340711Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.540680048Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.541160267Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.544580584Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.544781111Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.545092123Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.545332608Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.545449905Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.545669089Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.546313215Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.546422010Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.546675095Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.546920579Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.550281790Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.550611431Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.550611431Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.551137213Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.551314808Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.552527838Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.552527838Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.552863733Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.555674827Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.556177075Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.556177075Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.556364607Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.556597285Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.556788741Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.557000902Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.558277838Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.642319294Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.643263847Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.645341450Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.645341450Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.646155945Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.646239840Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.647118953Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.647118953Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.647953869Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.648534147Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.649031076Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.651225416Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.651481127Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.651747123Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.652131281Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.652372154Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.652793448Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.652880272Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.653537589Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.655186135Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.742902637Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.743548653Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.744747855Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.744887758Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.745335543Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.745357223Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.745519734Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.747532142Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.747912854Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.751329164Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.751329164Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.751329164Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.751329164Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.751329164Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.751329164Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.751550131Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.842392428Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.842392428Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.842392428Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.842392428Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.842392428Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.842392428Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.842392428Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.845660966Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.846782555Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.846869830Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.847207714Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.848021535Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.848295547Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.848454473Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.848485275Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.848552343Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.848783996Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.849462988Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.849659824Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.851677576Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.853433919Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.853737492Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.853760146Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.854108008Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.854641094Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.855325781Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.855439938Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.855439938Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.942425990Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.943882746Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.945953030Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.946101949Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.946536466Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.946587626Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.947180091Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.947766129Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.947806597Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.948543391Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.953351134Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:36.953808172Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.954462683Z [ssh-helper] 2026-11-26T11:11:36+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.954462683Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:36.954761853Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:36.955014054Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:36.955172977Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:36.955381753Z [ssh-helper] 2026-11-26T11:11:36+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:36.956395398Z [ssh-helper] 2026-11-26T11:11:36+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.046108293Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.046158899Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.047381276Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.047635157Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.047651888Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.047835183Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.047840888Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.048018639Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.048126531Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.052823947Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.052858785Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.053064000Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.054746026Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.055015191Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.055810177Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.055888980Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.056010720Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.056394264Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.143148776Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.144720653Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.144720653Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.145204295Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.145512295Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.145646357Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.146032215Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.146287283Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.148545245Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.150255110Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.151033608Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.151492324Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.154464535Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.154723169Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.154973531Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.155132902Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.155546193Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.160721229Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.160721229Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.161826307Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.163456219Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.242957915Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.244094705Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.244284255Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.244869468Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.245287919Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.245420914Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.246973323Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.250950656Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.251841781Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.252124536Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.253363779Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.253427305Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.253542503Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.253623184Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.254498334Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.259656416Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.259656416Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.260219042Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.261165659Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.262007035Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.342996248Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.343499874Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.344665719Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.346025199Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.348221500Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.348645694Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.349184131Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.349184131Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.349184131Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.349360369Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.349390798Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.350758821Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.353335700Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.354489817Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.354580780Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.354798357Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.354944224Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.355384180Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.355457652Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.355508210Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.355613649Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.356571417Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.359247408Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.443102687Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.446610828Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.447884841Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.447968424Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.448310139Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.448596665Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.448759330Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.448929002Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.452973210Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.454359692Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.454661837Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.454999729Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.455051805Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.455077192Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.455168231Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.455413325Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.456372661Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.460320600Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.462039635Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.463050228Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.543591250Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.544254425Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.544724004Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.545995240Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.548133482Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.548221680Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.549122189Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.549254709Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.549364630Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.549595647Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.550255432Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.550398688Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.552494688Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.553338242Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.554474322Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.555103019Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.555676626Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.557112245Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.557545801Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.557854615Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.642802661Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.643217828Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.643401077Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.644132804Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.647091911Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.647508986Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.647577548Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.648922102Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.648991169Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.649605097Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.649891543Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.650127671Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.650304202Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.653382654Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.655224050Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.655507403Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.656254267Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.656616504Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.656883930Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.657528996Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.658069699Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.658348319Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.744504854Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.744635998Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.744930093Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.745254366Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.745630834Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.745630834Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.746155632Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.746732214Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.747379613Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.750273707Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.752277741Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.752703641Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.753337286Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.753337286Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.753697321Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.753901659Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.754259357Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.754622204Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.759447813Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.759533223Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.759815734Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.762734136Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.843857890Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.844689923Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.844689923Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.844925800Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.845493727Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.850077164Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.850454424Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.851016277Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.851903341Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.851931569Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.852725453Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.852756537Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.852756537Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.853589812Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.857238686Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.858854769Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.859277270Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.859476195Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.943649318Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.943649318Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.944059266Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.945283590Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.945804896Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.947293949Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.947377593Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.950612872Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.950612872Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.950888540Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.951640612Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.951676006Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.951776963Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.951888940Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.956069229Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.956099135Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.957518962Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:37.957560336Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.957882085Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:37.958700504Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:37.958765888Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:37.959099549Z [ssh-helper] 2026-11-26T11:11:37+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:37.959099549Z [ssh-helper] 2026-11-26T11:11:37+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:37.962725741Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.042869668Z [ssh-helper] 2026-11-26T11:11:37+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.044405588Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.047412180Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.047816910Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.048535684Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.048535684Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.048619758Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.048619758Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.053175244Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.053175244Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.053638896Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.055009318Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.055639758Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.055639758Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.056094445Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.056296916Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.057097848Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.060890351Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.061371179Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.061795601Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.062777050Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.062777050Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.142677908Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.142762796Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.143270329Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.145327073Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.145719604Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.148060732Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.148060732Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.148292028Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.148492408Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.148610106Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.148632571Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.148695750Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.150672550Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.153228805Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.153620325Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.153914632Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.154098488Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.154115401Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.155000202Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.155566923Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.156003373Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.246578504Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.246852706Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.247030755Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.247568334Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.247986584Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.248015990Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.248185226Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.248209854Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.249660855Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.251726692Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.252865178Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.253233809Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.253744019Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.255400911Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.256078404Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.256136568Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.256182101Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.256294993Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.257088172Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.345673668Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.345673668Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.345751111Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.345794919Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.345933773Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.346022543Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.346608423Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.347778620Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.350620784Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.351030641Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.351168298Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.352772869Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.352835398Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.352927933Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.353760281Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.353973175Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.354480719Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.355595722Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.358108423Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.358289358Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.361259538Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.443582756Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.445381904Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.445584551Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.445602348Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.445858264Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.448127332Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.450136028Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.450213613Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.453070972Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.453477354Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.453929712Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.454189032Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.454353584Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.454794749Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.455481860Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.458712579Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.458826219Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.459606986Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.460146939Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.460270902Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.542417306Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.542417306Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.544602949Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.545764012Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.546686870Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.547345051Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.549160232Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.549368247Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.549722776Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.549924387Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.550341310Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.550574924Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.550636404Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.554166292Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.554700837Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.555664200Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.557881081Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.557934419Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.557981820Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.559005172Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.560010426Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.560121098Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.643971441Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.644648324Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.644648324Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.645710287Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.645831003Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.646608945Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.647201802Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.647392011Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.648069361Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.652843510Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.652843510Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.653870845Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.656579704Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.657003358Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.657805670Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.657988473Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.658405670Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.659111521Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.745428509Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.745491678Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.747038058Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.747038058Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.747635683Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.747635683Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.748390304Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.749133971Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.749680600Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.753827710Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.754648641Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.754982127Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.755479574Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.755612358Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.756400479Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.756400479Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.757164917Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.845236325Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.845391698Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.846145141Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.846382344Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.846678394Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.847289515Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.848022827Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.848305129Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.848305129Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.850550598Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.852725882Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.852847387Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.852858339Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.853394175Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.854428249Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.854771780Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.855122576Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.855206543Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.855815851Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.942425343Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.942425343Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
+2026-11-26T11:11:38.944292074Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.944710169Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.944889255Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.945669214Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.946011820Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.946170047Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.948950855Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.949374455Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.949374455Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.954362028Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-1.svc.cluster.local
+2026-11-26T11:11:38.954681252Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.954815004Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-1.svc.cluster.local true
+2026-11-26T11:11:38.955252777Z [ssh-helper] 2026-11-26T11:11:38+00:00 sshpass -p sshpodtest-password ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-3.svc.cluster.local true
+2026-11-26T11:11:38.955825675Z [ssh-helper] 2026-11-26T11:11:38+00:00 ssh -n -p 2222 -o ConnectTimeout=2 -o StrictHostKeyChecking=no sshpodtest@ssh-target.aaa-sshpodtest-target-2.svc.cluster.local true
+2026-11-26T11:11:38.956156452Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-3.svc.cluster.local
+2026-11-26T11:11:38.956736402Z [ssh-helper] 2026-11-26T11:11:38+00:00 ping -c 1 -W 2 ssh-target.aaa-sshpodtest-target-2.svc.cluster.local
