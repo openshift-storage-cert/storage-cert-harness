@@ -1,0 +1,94 @@
+Name:             ssh-test-pod
+Namespace:        aaa-sshpodtest-system
+Priority:         0
+Service Account:  default
+Node:             worker-0-0/192.168.123.52
+Start Time:       Thu, 26 Nov 2026 15:12:28 +0200
+Labels:           app=kubevirt-perf-test
+                  app.kubernetes.io/part-of=sshpodtest
+                  managed-by=storage-cert-harness
+Annotations:      k8s.ovn.org/pod-networks:
+                    {"default":{"ip_addresses":["10.129.3.42/23"],"mac_address":"0a:58:0a:81:03:2a","gateway_ips":["10.129.2.1"],"routes":[{"dest":"10.128.0.0...
+                  k8s.v1.cni.cncf.io/network-status:
+                    [{
+                        "name": "ovn-kubernetes",
+                        "interface": "eth0",
+                        "ips": [
+                            "10.129.3.42"
+                        ],
+                        "mac": "0a:58:0a:81:03:2a",
+                        "default": true,
+                        "dns": {}
+                    }]
+                  openshift.io/scc: containerized-data-importer
+                  seccomp.security.alpha.kubernetes.io/pod: runtime/default
+                  security.openshift.io/validated-scc-subject-type: user
+Status:           Running
+SeccompProfile:   RuntimeDefault
+IP:               10.129.3.42
+IPs:
+  IP:  10.129.3.42
+Containers:
+  ssh-client:
+    Container ID:  cri-o://0248420f6c8b897fa2a695ed46287454176c93d4712c30df811b9f0d5fb5d199
+    Image:         quay.io/virtarraycert/ssh-helper@sha256:aa466a14c3edc0e444e6dd34abc76962e1e74e1958850bab3acfd02222117281
+    Image ID:      quay.io/virtarraycert/ssh-helper@sha256:aa466a14c3edc0e444e6dd34abc76962e1e74e1958850bab3acfd02222117281
+    Port:          <none>
+    Host Port:     <none>
+    Command:
+      /bin/bash
+      -c
+      exec sleep infinity
+    State:          Running
+      Started:      Thu, 26 Nov 2026 15:12:42 +0200
+    Ready:          True
+    Restart Count:  0
+    Limits:
+      cpu:     3
+      memory:  1Gi
+    Requests:
+      cpu:        2
+      memory:     512Mi
+    Environment:  <none>
+    Mounts:
+      /home/sshhelper from home (rw)
+      /tmp from tmp (rw)
+      /var/run/secrets/kubernetes.io/serviceaccount from kube-api-access-ttt6f (ro)
+Conditions:
+  Type                        Status
+  PodReadyToStartContainers   True 
+  Initialized                 True 
+  Ready                       True 
+  ContainersReady             True 
+  PodScheduled                True 
+Volumes:
+  tmp:
+    Type:       EmptyDir (a temporary directory that shares a pod's lifetime)
+    Medium:     
+    SizeLimit:  <unset>
+  home:
+    Type:       EmptyDir (a temporary directory that shares a pod's lifetime)
+    Medium:     
+    SizeLimit:  <unset>
+  kube-api-access-ttt6f:
+    Type:                    Projected (a volume that contains injected data from multiple sources)
+    TokenExpirationSeconds:  3607
+    ConfigMapName:           kube-root-ca.crt
+    ConfigMapOptional:       <nil>
+    DownwardAPI:             true
+    ConfigMapName:           openshift-service-ca.crt
+    ConfigMapOptional:       <nil>
+QoS Class:                   Burstable
+Node-Selectors:              <none>
+Tolerations:                 node.kubernetes.io/memory-pressure:NoSchedule op=Exists
+                             node.kubernetes.io/not-ready:NoExecute op=Exists for 300s
+                             node.kubernetes.io/unreachable:NoExecute op=Exists for 300s
+Events:
+  Type    Reason          Age    From               Message
+  ----    ------          ----   ----               -------
+  Normal  Scheduled       3m57s  default-scheduler  Successfully assigned aaa-sshpodtest-system/ssh-test-pod to worker-0-0
+  Normal  AddedInterface  3m56s  multus             Add eth0 [10.129.3.42/23] from ovn-kubernetes
+  Normal  Pulling         3m56s  kubelet            Pulling image "quay.io/virtarraycert/ssh-helper@sha256:aa466a14c3edc0e444e6dd34abc76962e1e74e1958850bab3acfd02222117281"
+  Normal  Pulled          3m43s  kubelet            Successfully pulled image "quay.io/virtarraycert/ssh-helper@sha256:aa466a14c3edc0e444e6dd34abc76962e1e74e1958850bab3acfd02222117281" in 13.294s (13.294s including waiting). Image size: 198412981 bytes.
+  Normal  Created         3m43s  kubelet            Container created
+  Normal  Started         3m43s  kubelet            Container started

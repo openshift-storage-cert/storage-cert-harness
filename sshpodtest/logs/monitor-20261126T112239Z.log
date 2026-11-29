@@ -1,0 +1,121 @@
+Monitoring ssh-test-pod; interval=5s; duration=190s
+2026-11-26T11:22:39Z
+2026-11-26T11:22:39Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS        AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (8m43s ago)   11m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:22:46Z
+2026-11-26T11:22:46Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS        AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (8m49s ago)   11m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:22:53Z
+2026-11-26T11:22:53Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS        AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (8m56s ago)   12m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:22:59Z
+2026-11-26T11:22:59Z,ssh-test-pod,207m,24Mi
+NAME           READY   STATUS    RESTARTS       AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (9m2s ago)   12m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:23:06Z
+2026-11-26T11:23:06Z,ssh-test-pod,207m,24Mi
+NAME           READY   STATUS    RESTARTS       AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (9m9s ago)   12m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:23:12Z
+2026-11-26T11:23:12Z,ssh-test-pod,207m,24Mi
+NAME           READY   STATUS    RESTARTS        AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (9m16s ago)   12m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:23:19Z
+2026-11-26T11:23:19Z,ssh-test-pod,700m,24Mi
+NAME           READY   STATUS    RESTARTS        AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (9m22s ago)   12m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:23:25Z
+2026-11-26T11:23:25Z,ssh-test-pod,700m,24Mi
+NAME           READY   STATUS    RESTARTS        AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (9m29s ago)   12m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:23:32Z
+2026-11-26T11:23:32Z,ssh-test-pod,700m,24Mi
+NAME           READY   STATUS    RESTARTS        AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (9m35s ago)   12m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:23:38Z
+2026-11-26T11:23:38Z,ssh-test-pod,700m,24Mi
+NAME           READY   STATUS    RESTARTS        AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (9m42s ago)   12m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:23:45Z
+2026-11-26T11:23:45Z,ssh-test-pod,90m,0Mi
+NAME           READY   STATUS    RESTARTS        AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (9m48s ago)   12m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:23:51Z
+2026-11-26T11:23:51Z,ssh-test-pod,90m,0Mi
+NAME           READY   STATUS    RESTARTS        AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (9m55s ago)   13m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:23:58Z
+2026-11-26T11:23:58Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (10m ago)   13m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:24:05Z
+2026-11-26T11:24:05Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (10m ago)   13m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:24:11Z
+2026-11-26T11:24:11Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (10m ago)   13m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:24:18Z
+2026-11-26T11:24:18Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (10m ago)   13m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:24:24Z
+2026-11-26T11:24:24Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (10m ago)   13m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:24:31Z
+2026-11-26T11:24:31Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (10m ago)   13m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:24:37Z
+2026-11-26T11:24:37Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (10m ago)   13m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:24:44Z
+2026-11-26T11:24:44Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (10m ago)   13m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:24:51Z
+2026-11-26T11:24:51Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (10m ago)   14m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:24:57Z
+2026-11-26T11:24:57Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (11m ago)   14m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:25:04Z
+2026-11-26T11:25:04Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (11m ago)   14m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:25:10Z
+2026-11-26T11:25:10Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (11m ago)   14m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:25:17Z
+2026-11-26T11:25:17Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (11m ago)   14m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:25:24Z
+2026-11-26T11:25:24Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (11m ago)   14m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:25:30Z
+2026-11-26T11:25:30Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (11m ago)   14m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:25:37Z
+2026-11-26T11:25:37Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (11m ago)   14m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:25:44Z
+2026-11-26T11:25:44Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (11m ago)   14m   10.128.2.58   worker-0-1   <none>           <none>
+2026-11-26T11:25:50Z
+2026-11-26T11:25:50Z,ssh-test-pod,0m,0Mi
+NAME           READY   STATUS    RESTARTS      AGE   IP            NODE         NOMINATED NODE   READINESS GATES
+ssh-test-pod   1/1     Running   2 (11m ago)   15m   10.128.2.58   worker-0-1   <none>           <none>
