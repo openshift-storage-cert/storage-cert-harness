@@ -1,0 +1,13 @@
+schema_version: "1"
+name: example-inventory-tracker
+description: Exercise the example integration while a test feeds observed objects into the inventory ledger.
+concurrency: 1
+select:
+  ids:
+    - EX-006
+    - EX-001
+overrides:
+  EX-006:
+    sample_value: 8
+report_metrics:
+  EX-006: [sample_value]
