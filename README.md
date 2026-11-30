@@ -70,7 +70,7 @@ Red Hat. See
 ### Prerequisites
 
 - GNU Make
-- Go 1.26.9 or newer
+- Go 1.27 or newer
 - `jq` for developer smoke/image tests and CI lease helpers
 - `virtbench` only when running `bin/harness` directly outside the container
 

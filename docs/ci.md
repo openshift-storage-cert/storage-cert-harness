@@ -521,7 +521,7 @@ Pins live in **`ci/config/images.env`**. Shell scripts source
 | image-scan-trivy | Trivy release binary (`TRIVY_VERSION`) + `dist/harness-image.tar` |
 | image-scan-dive | Dive release binary (`DIVE_VERSION`) + `dist/harness-image.tar`; `DIVE_HIGHEST_WASTED_BYTES` (64 MiB, aligned with harness-builder `.dive-ci`) |
 
-`GO_IMAGE` (UBI Go toolset **1.26.10** in `ci/config/images.env`, Go **1.26.10+**) is not used by the harness
+`GO_IMAGE` (UBI Go toolset **1.27** in `ci/config/images.env`, Go **1.27+**) is not used by the harness
 `Containerfile`. `BUILD_IMAGE` is **not** the UBI python builder base; it names
 the published **harness-builder** image that already contains the cert tools.
 `YAML_LINT_IMAGE` and `MD_LINT_IMAGE` use the UBI **minor stream** (`:9.8` /
@@ -545,7 +545,7 @@ Tags come from `TRIVY_VERSION` / `DIVE_VERSION` in `ci/config/images.env`
 
 ## Local tools
 
-Install once (idempotent). Requires Go 1.26.10+, git, python3, pip, and npm
+Install once (idempotent). Requires Go 1.27+, git, python3, pip, and npm
 already on `PATH`. Tool versions are pinned in `ci/config/images.env`.
 
 ```sh
@@ -557,7 +557,7 @@ make install-tools
 Put `$(go env GOPATH)/bin` **before** `/usr/local/bin` on `PATH`. Pins match
 `ci/config/images.env`: golangci-lint is a GitHub release binary installed
 into `~/.local/bin` (local) or `$(go env GOPATH)/bin` (CI). That build needs
-Go 1.26.10+ because `go.mod` is 1.26.10.
+Go 1.27+ because `go.mod` is 1.27.
 
 | Tool | Scripts | Installed by |
 | ------ | --------- | -------------- |
