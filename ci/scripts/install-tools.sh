@@ -35,6 +35,12 @@ have() {
 	command -v "$1" >/dev/null 2>&1
 }
 
+go_version_ok() {
+	local version
+	version="$(go version 2>/dev/null || true)"
+	[[ "${version}" =~ go1\.([0-9]+) ]] && (( BASH_REMATCH[1] >= 27 ))
+}
+
 need() {
 	have "$1" || die "prerequisite not found: $1"
 }
@@ -134,7 +140,14 @@ install_go_pkg() {
 			echo "missing  ${bin}  (need go)"
 			return
 		fi
-			die "Go 1.27+ is required to install ${bin}"
+		die "Go 1.27+ is required to install ${bin}"
+	fi
+	if ! go_version_ok; then
+		if [[ "${check_only}" -eq 1 ]]; then
+			echo "missing  ${bin}  (Go 1.27+ is required; found $(go version))"
+			return
+		fi
+		die "Go 1.27+ is required to install ${bin} (found $(go version))"
 	fi
 	local dest
 	dest="$(go_bin_dir)/${bin}"
@@ -165,7 +178,7 @@ golangci_bin_ok() {
 	out="$("${bin}" version 2>&1 || true)"
 	[[ "${out}" == *"${ver}"* ]] || return 1
 	[[ "${out}" =~ built\ with\ go1\.([0-9]+) ]] || return 1
-	[[ "${BASH_REMATCH[1]}" -ge 26 ]]
+	[[ "${BASH_REMATCH[1]}" -ge 27 ]]
 }
 
 install_golangci_lint() {
@@ -180,7 +193,7 @@ install_golangci_lint() {
 		return
 	fi
 	if [[ "${check_only}" -eq 1 ]]; then
-			echo "missing  golangci-lint  (want v${ver} built with go1.27+)"
+		echo "missing  golangci-lint  (want v${ver} built with go1.27+)"
 		return
 	fi
 	need curl
@@ -247,17 +260,7 @@ ensure_release_bin() {
 }
 
 install_gosec() {
-	local ver="${GOSEC_VERSION#v}"
-	local mach tar_arch
-	mach="$(uname -m)"
-	case "${mach}" in
-	x86_64 | amd64) tar_arch="linux_amd64" ;;
-	aarch64 | arm64) tar_arch="linux_arm64" ;;
-	*) die "unsupported architecture for gosec: ${mach}" ;;
-	esac
-	ensure_release_bin gosec "${ver}" \
-		"https://github.com/securego/gosec/releases/download/${GOSEC_VERSION}/gosec_${ver}_${tar_arch}.tar.gz" \
-		gosec
+	install_go_pkg gosec "github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}" "${GOSEC_VERSION}"
 }
 
 install_trivy() {
@@ -411,7 +414,15 @@ echo "==> CI tools  $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 acquire_install_lock
 need git
 if have go; then
-	echo "ok  go  $(go version)"
+	if ! go_version_ok; then
+		if [[ "${check_only}" -eq 1 ]]; then
+			echo "missing  go  (need 1.27+; found $(go version))"
+		else
+			die "Go 1.27+ is required (found $(go version); see go.mod)"
+		fi
+	else
+		echo "ok  go  $(go version)"
+	fi
 	ensure_dir_on_path "$(go_bin_dir)"
 else
 	[[ "${check_only}" -eq 1 ]] && echo "missing  go  (need 1.27+)"
@@ -423,7 +434,7 @@ install_yamllint
 install_markdownlint
 install_golangci_lint
 install_actionlint
-install_go_pkg govulncheck "golang.org/x/vuln/cmd/govulncheck@latest"
+install_go_pkg govulncheck "golang.org/x/vuln/cmd/govulncheck@v1.10.0"
 install_gosec
 install_trivy
 install_dive
@@ -434,6 +445,10 @@ install_jq
 if [[ "${check_only}" -eq 1 ]]; then
 	missing=0
 	for c in yamllint markdownlint-cli2 golangci-lint actionlint govulncheck gosec trivy dive hadolint podman jq go git; do
+		if [[ "${c}" == "go" ]]; then
+			go_version_ok || missing=1
+			continue
+		fi
 		if [[ "${c}" == "golangci-lint" ]]; then
 			golangci_bin_ok "${USER_BIN}/golangci-lint" "${GOLANGCI_LINT_VERSION#v}" ||
 				{ have go && golangci_bin_ok "$(go_bin_dir)/golangci-lint" "${GOLANGCI_LINT_VERSION#v}"; } ||

@@ -233,7 +233,7 @@ your platform’s packages or vendor binaries, then run `--check` again.
 Red Hat engineers building the harness image may use
 **`./ci/scripts/install-tools.sh`** (`make install-tools`).
 That script installs CI scanners, linters, and related tooling and **requires
-Go 1.26+**. If it fails, install the reported tools for your platform manually.
+Go 1.27+**. If it fails, install the reported tools for your platform manually.
 It is not the default path for storage partners running certification.
 
 ### Manual installation by platform

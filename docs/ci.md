@@ -99,10 +99,10 @@ flowchart TB
 ```
 
 Offline Go: `GOPROXY=off` and `GOFLAGS=-mod=vendor`. Commit `vendor/`.
-`go install` of govulncheck in the supply-chain job must set `GOFLAGS=`
-(empty) so the proxy can be queried; that binary is not in `vendor/`.
-gosec is the GitHub **release binary** (`GOSEC_VERSION`); do not `go install`
-it in CI — compiling it pulls AI SDKs and OOM-kills CEE pods.
+The supply-chain job installs govulncheck and gosec with `GOFLAGS=` (empty)
+and the configured Go proxy so they are compiled with the active Go toolchain;
+these binaries are not in `vendor/`. Building both tools with Go 1.27 keeps
+their source-processing packages compatible with the Go 1.27 standard library.
 
 `go mod verify` / `go mod vendor` need a populated module cache. A cold cache
 fails with `module lookup disabled by GOPROXY=off` before govulncheck runs.
@@ -565,8 +565,8 @@ Go 1.27+ because `go.mod` is 1.27.
 | `yamllint` | `lint-yaml.sh` | `pip install --user yamllint` |
 | `markdownlint-cli2` | `lint-md.sh` | `npm install -g --prefix ~/.local` |
 | `golangci-lint` | `lint-go.sh` | GitHub release tarball → `~/.local/bin` or `GOPATH/bin`. Not Docker Hub. |
-| `govulncheck` | `supply-chain.sh` | `go install …@latest` |
-| `gosec` | `supply-chain.sh` | GitHub release tarball (`GOSEC_VERSION`). Not `go install`. |
+| `govulncheck` | `supply-chain.sh` | `go install …@v1.10.0` |
+| `gosec` | `supply-chain.sh` | `go install …@${GOSEC_VERSION}` |
 | `trivy` | `supply-chain.sh`, `image-scan-trivy.sh` | GitHub release tarball → `~/.local/bin` |
 | `dive` | `image-scan-dive.sh` | GitHub release tarball → `~/.local/bin` |
 | `hadolint` | `image-lint.sh` | GitHub release binary (`HADOLINT_VERSION`) → `~/.local/bin` |
