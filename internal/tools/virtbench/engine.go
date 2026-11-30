@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -226,7 +227,7 @@ func (r runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []c
 	}
 	prepared := false
 	if clone, ok := core.GetAs[*snapshotClone](bag, "snapshot_clone"); ok {
-		path, err := clone.prepare(ctx, root)
+		path, err := clone.prepare(ctx, root, rc.ExecutionID)
 		if err != nil {
 			return stages.RunHandle{}, fmt.Errorf("prepare snapshot clone: %w", err)
 		}
@@ -813,9 +814,22 @@ func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest
 	if err != nil {
 		return err
 	}
+	if rc.ExecutionID != "" {
+		args = append([]string{"--uuid", rc.ExecutionID}, removeArgument(args, "--uuid")...)
+	}
+	if path, ok := argument(args, "--kubeconfig"); ok {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		args = setArgument(args, "--kubeconfig", absolute)
+	}
 	cmd := exec.CommandContext(ctx, binary, args...) // #nosec G204 -- arguments are assembled by the harness scenario.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = request.Directory
+	if err := kube.PreserveKubeconfig(cmd); err != nil {
+		return err
+	}
 	cmd.Stdout = logWriter{log: rc.Logger, stream: "stdout"}
 	cmd.Stderr = logWriter{log: rc.Logger, stream: "stderr"}
 	return cmd.Run()

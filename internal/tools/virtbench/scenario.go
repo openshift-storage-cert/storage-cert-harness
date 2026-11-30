@@ -245,7 +245,10 @@ func init() {
 	registry.RegisterSetup(sharedSSHSetup)
 	for _, sc := range scenarios {
 		registry.Register(stages.ToolIntegration{
-			Name:         sc.AutomationTool,
+			Name: sc.AutomationTool,
+			LiveCluster: func(tr core.TestRequirement) (string, bool) {
+				return strParamOr(tr, "kubeconfig", ""), strParamOr(tr, "results_dir", "") == ""
+			},
 			Image:        "", // no upstream image; phase-1 local-exec (decisions/0007)
 			Provides:     []string{sc.ProvidesTR},
 			Preflight:    preflight{sc},
