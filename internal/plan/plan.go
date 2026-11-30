@@ -28,13 +28,14 @@ type Selector struct {
 
 // Plan is a run recipe.
 type Plan struct {
-	SchemaVersion string   `yaml:"schema_version"`
-	Name          string   `yaml:"name"`
-	Description   string   `yaml:"description,omitempty"`
-	Backend       string   `yaml:"backend,omitempty"`  // name of the active backend (optional)
-	Scenario      string   `yaml:"scenario,omitempty"` // run label stamped onto verdicts (e.g. "under-pressure")
-	Concurrency   int      `yaml:"concurrency,omitempty"`
-	Select        Selector `yaml:"select"`
+	Cleanup       config.Cleanup `yaml:"cleanup,omitempty"`
+	SchemaVersion string         `yaml:"schema_version"`
+	Name          string         `yaml:"name"`
+	Description   string         `yaml:"description,omitempty"`
+	Backend       string         `yaml:"backend,omitempty"`  // name of the active backend (optional)
+	Scenario      string         `yaml:"scenario,omitempty"` // run label stamped onto verdicts (e.g. "under-pressure")
+	Concurrency   int            `yaml:"concurrency,omitempty"`
+	Select        Selector       `yaml:"select"`
 	// ReportMetrics adds informational metrics by TR id (name or name@percentile).
 	ReportMetrics map[string][]string `yaml:"report_metrics,omitempty"`
 	// Overrides is TR id -> param overrides, merged onto each selected TR.
@@ -69,6 +70,9 @@ func Load(path string) (*Plan, error) {
 }
 
 func (p *Plan) validate() error {
+	if err := p.Cleanup.Validate(); err != nil {
+		return err
+	}
 	if p.SchemaVersion != SupportedSchemaVersion {
 		return fmt.Errorf("unsupported schema_version %q (want %q)", p.SchemaVersion, SupportedSchemaVersion)
 	}
