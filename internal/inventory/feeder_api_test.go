@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -27,15 +28,16 @@ type watchRequests struct{ lists, watches, closed int }
 type FeederTestAPI struct {
 	mu sync.Mutex
 	apiFixture
-	changed     chan struct{}
-	requests    map[schema.GroupVersionKind]watchRequests
-	collections []Collection
-	kubeconfig  string
+	changed       chan struct{}
+	requests      map[schema.GroupVersionKind]watchRequests
+	expireThrough map[schema.GroupVersionKind]int
+	collections   []Collection
+	kubeconfig    string
 }
 
 func NewFeederTestAPI(t *testing.T, kinds ...schema.GroupVersionKind) *FeederTestAPI {
 	t.Helper()
-	f := &FeederTestAPI{changed: make(chan struct{}), apiFixture: apiFixture{version: 1}, requests: make(map[schema.GroupVersionKind]watchRequests)}
+	f := &FeederTestAPI{changed: make(chan struct{}), apiFixture: apiFixture{version: 1}, requests: make(map[schema.GroupVersionKind]watchRequests), expireThrough: make(map[schema.GroupVersionKind]int)}
 	mux := http.NewServeMux()
 	for _, kind := range kinds {
 		resource, _ := meta.UnsafeGuessKindToResource(kind)
@@ -90,6 +92,27 @@ func (f *FeederTestAPI) CheckContinuousWatches(t *testing.T) {
 	}
 }
 
+func (f *FeederTestAPI) ExpireWatchAndWait(t *testing.T, kind schema.GroupVersionKind) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	f.mu.Lock()
+	last := f.requests[kind].watches
+	if last == 0 {
+		f.mu.Unlock()
+		t.Fatal("no active watch to expire", kind)
+	}
+	f.expireThrough[kind] = last
+	close(f.changed)
+	f.changed = make(chan struct{})
+	f.mu.Unlock()
+	eventually(t, ctx, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.requests[kind].watches > last
+	})
+}
+
 func (f *FeederTestAPI) serve(kind schema.GroupVersionKind, w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)
@@ -121,6 +144,13 @@ func (f *FeederTestAPI) serve(kind schema.GroupVersionKind, w http.ResponseWrite
 	}
 	for {
 		f.mu.Lock()
+		if n.watches <= f.expireThrough[kind] {
+			f.mu.Unlock()
+			status := apierrors.NewResourceExpired("fixture watch expired").ErrStatus
+			status.SetGroupVersionKind(metav1.Unversioned.WithKind("Status"))
+			_ = enc.Encode(metav1.WatchEvent{Type: string(watch.Error), Object: runtime.RawExtension{Object: &status}})
+			return
+		}
 		// Fixture RV 1 precedes the first event, whose RV is 2.
 		if version < 1 || version > f.version {
 			f.mu.Unlock()
@@ -143,6 +173,19 @@ func (f *FeederTestAPI) serve(kind schema.GroupVersionKind, w http.ResponseWrite
 		case <-r.Context().Done():
 			return
 		case <-changed:
+		}
+	}
+}
+
+func (f *FeederTestAPI) Kubeconfig() string { return f.kubeconfig }
+
+func (f *FeederTestAPI) CheckSharedWatches(t *testing.T) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.collections {
+		if n := f.requests[c.Kind]; n.watches != f.expireThrough[c.Kind]+1 {
+			t.Errorf("%s opened %d watches", c.Kind, n.watches)
 		}
 	}
 }

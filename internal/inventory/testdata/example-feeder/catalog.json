@@ -8,6 +8,8 @@
       "partner_level": 3,
       "automation_tool": "example",
       "sla_status": "defined",
+      "sla_count": 1,
+      "sla": [{"metric": "sample_value", "unit": "count"}],
       "checks_status": "defined",
       "params": {"sample_value": {"default": 4}}
     },
@@ -17,6 +19,8 @@
       "partner_level": 3,
       "automation_tool": "example",
       "sla_status": "defined",
+      "sla_count": 1,
+      "sla": [{"metric": "latency_ms", "unit": "ms", "percentile": "p99"}],
       "checks_status": "defined"
     }
   ]

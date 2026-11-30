@@ -1,0 +1,8 @@
+{
+  "schema_version": "2.0",
+  "provenance": {"kb_git_commit": "inventory-feeder-fixture"},
+  "test_requirements": [
+    {"id": "EX-006", "sla": [{"metric": "sample_value", "operator": "==", "value": 8, "unit": "count"}]},
+    {"id": "EX-001", "sla": [{"metric": "latency_ms", "operator": "<=", "value": 2, "unit": "ms", "percentile": "p99"}]}
+  ]
+}
