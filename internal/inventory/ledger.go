@@ -170,6 +170,12 @@ func (l *Ledger) Snapshot() Snapshot {
 				children[owner.UID] = append(children[owner.UID], edge{child: uid, reason: "owner " + string(owner.UID)})
 			}
 		}
+		if l.executionID != "" && e.ExecutionID == l.executionID {
+			r := e.Record
+			r.Evidence = "execution label"
+			owned[uid] = r
+			queue = append(queue, uid)
+		}
 		if e.Namespace != "" {
 			namespace := namespaceKind
 			ids := index[objectKey(namespace, "", e.Namespace)]
@@ -179,12 +185,6 @@ func (l *Ledger) Snapshot() Snapshot {
 				ambiguous[uid] = ids
 			}
 			continue
-		}
-		if l.executionID != "" && e.ExecutionID == l.executionID {
-			r := e.Record
-			r.Evidence = "execution label"
-			owned[uid] = r
-			queue = append(queue, uid)
 		}
 		for _, link := range e.relationships {
 			if link.consumption {

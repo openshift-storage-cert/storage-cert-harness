@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -18,7 +19,6 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/tools/cache"
-	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/pager"
 	retrywatch "k8s.io/client-go/tools/watch"
 	"k8s.io/utils/ptr"
@@ -32,13 +32,16 @@ type Collection struct {
 
 // Observer shares a plan’s collection watches across its execution inventories.
 type Observer struct {
-	first       *ExecutionInventory
-	ctx         context.Context
-	mu          sync.Mutex
-	ledgers     map[string]*Ledger
-	unavailable map[Collection]string
-	cancel      context.CancelFunc
-	workers     sync.WaitGroup
+	changed      chan struct{}
+	collections  []collection
+	first        *ExecutionInventory
+	ctx          context.Context
+	mu           sync.Mutex
+	ledgers      map[string]*Ledger
+	unavailable  map[Collection]string
+	baselineGaps map[schema.GroupVersionKind]string
+	cancel       context.CancelFunc
+	workers      sync.WaitGroup
 }
 
 // ExecutionInventory provides read-only snapshots for one execution on the observer.
@@ -52,12 +55,12 @@ func Start(ctx context.Context, kubeconfig, executionID string, resources []Coll
 	if executionID == "" || len(resources) == 0 {
 		return nil, errors.New("inventory requires an execution ID and collections")
 	}
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	rules.ExplicitPath = kubeconfig
-	config, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{}).ClientConfig()
+	config, err := kube.Config(kubeconfig)
 	if err != nil {
 		return nil, err
 	}
+	// Allow the initial LIST and WATCH for each collection in one burst.
+	config.Burst = max(config.Burst, 2*len(resources))
 	client, err := dynamic.NewForConfig(config)
 	if err != nil {
 		return nil, err
@@ -71,13 +74,16 @@ func Start(ctx context.Context, kubeconfig, executionID string, resources []Coll
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	first := New(executionID)
-	o := &Observer{ctx: ctx, ledgers: map[string]*Ledger{executionID: first}, cancel: cancel, unavailable: map[Collection]string{}}
+	o := &Observer{changed: make(chan struct{}), ctx: ctx, ledgers: map[string]*Ledger{executionID: first}, cancel: cancel, unavailable: map[Collection]string{}}
+	o.baselineGaps = make(map[schema.GroupVersionKind]string)
 	o.first = &ExecutionInventory{o, first}
 	var ready sync.WaitGroup
 	for _, r := range resources {
+		c := collection{client.Resource(r.Kind.GroupVersion().WithResource(r.Resource)), r}
+		o.collections = append(o.collections, c)
 		ready.Add(1)
 		o.workers.Go(func() {
-			o.follow(ctx, collection{client.Resource(r.Kind.GroupVersion().WithResource(r.Resource)), r}, ready.Done)
+			o.follow(ctx, c, ready.Done)
 		})
 	}
 	ready.Wait()
@@ -114,7 +120,8 @@ func (o *Observer) BeginExecution(id string) (*ExecutionInventory, error) {
 			}
 		}
 	}
-	l.gaps = maps.Clone(o.first.ledger.gaps)
+	// Only gaps that still overlap this execution belong in its ledger.
+	maps.Copy(l.gaps, o.baselineGaps)
 	o.ledgers[id] = l
 	return &ExecutionInventory{o, l}, nil
 }
@@ -239,10 +246,15 @@ func (o *Observer) record(event watch.EventType, item Object, seed bool) error {
 			return err
 		}
 	}
+	if o.changed != nil {
+		close(o.changed)
+		o.changed = nil
+	}
 	return nil
 }
 
 func (o *Observer) markGap(kind schema.GroupVersionKind, reason string) {
+	o.baselineGaps[kind] = reason
 	for _, l := range o.ledgers {
 		l.MarkGap(kind, reason)
 	}
@@ -295,6 +307,7 @@ func (o *Observer) follow(ctx context.Context, c collection, ready func()) {
 						}
 					}
 					current = fresh
+					delete(o.baselineGaps, c.Kind)
 					delete(o.unavailable, c.Collection)
 				}
 			}

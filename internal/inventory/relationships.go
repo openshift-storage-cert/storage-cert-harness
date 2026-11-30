@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -16,6 +17,9 @@ import (
 )
 
 const ExecutionLabel = "storage-cert.openshift.io/execution-id"
+
+const virtbenchRunLabel = "virtbench.portworx.com/run-id"
+const kubeBurnerUUIDLabel = "kube-burner.io/uuid"
 
 var (
 	podKind        = corev1.SchemeGroupVersion.WithKind("Pod")
@@ -129,6 +133,9 @@ func fromTyped(kind schema.GroupVersionKind, source runtime.Object) (Object, err
 		return Object{}, fmt.Errorf("missing identity for %s", kind)
 	}
 	obj := Object{ExecutionID: metadata.GetLabels()[ExecutionLabel]}
+	if obj.ExecutionID == "" && kind == namespaceKind {
+		obj.ExecutionID = cmp.Or(metadata.GetLabels()[virtbenchRunLabel], metadata.GetLabels()[kubeBurnerUUIDLabel])
+	}
 	partial := meta.AsPartialObjectMetadata(metadata)
 	// Discard sensitive fields before copying metadata retained by the ledger.
 	partial.Annotations = nil

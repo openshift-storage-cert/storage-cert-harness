@@ -20,6 +20,33 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 )
 
+func TestToolNamespaceAttributesStorageToItsAttempt(t *testing.T) {
+	var f apiFixture
+	for _, attempt := range []string{"a", "b"} {
+		ns := fixtureObject(namespaceKind, attempt)
+		key := "virtbench.portworx.com/run-id"
+		if attempt == "b" {
+			key = "kube-burner.io/uuid"
+		}
+		ns.SetLabels(map[string]string{key: attempt})
+		f.publish(t, watch.Added, ns)
+		f.publish(t, watch.Deleted, ns)
+		f.publish(t, watch.Added, fixtureObject(claimKind, attempt))
+		f.publish(t, watch.Added, fixtureObject(volumeKind, attempt))
+	}
+	for _, attempt := range []string{"a", "b"} {
+		l := New(attempt)
+		for _, ev := range f.events {
+			observe(t, l, ev)
+		}
+		s := l.Snapshot()
+		want := []string{"PersistentVolume-" + attempt, "PersistentVolumeClaim-" + attempt}
+		if !slices.Equal(uids(s.Survivors), want) || !slices.Equal(uids(s.History), append([]string{"Namespace-" + attempt}, want...)) {
+			t.Fatalf("attempt %s: history=%v survivors=%v", attempt, uids(s.History), uids(s.Survivors))
+		}
+	}
+}
+
 func TestStorageRelationships(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
@@ -235,5 +262,22 @@ func TestFromObjectRejectsInvalidInputs(t *testing.T) {
 		if _, err := FromObject(podKind, input); err == nil {
 			t.Errorf("accepted invalid %T", input)
 		}
+	}
+}
+
+func TestHarnessSnapshotInSharedNamespace(t *testing.T) {
+	var f apiFixture
+	l := New("attempt-1")
+	ns := fixtureObject(namespaceKind, "shared")
+	f.publish(t, baseline, ns)
+	snapshot := fixtureObject(snapshotKind, "shared")
+	snapshot.SetLabels(map[string]string{ExecutionLabel: "attempt-1"})
+	f.publish(t, watch.Added, snapshot)
+	f.publish(t, watch.Added, fixtureObject(contentKind, "shared"))
+	for _, event := range f.events {
+		observe(t, l, event)
+	}
+	if got := uids(l.Snapshot().Survivors); !slices.Equal(got, []string{"VolumeSnapshot-shared", "VolumeSnapshotContent-shared"}) {
+		t.Fatalf("survivors = %v", got)
 	}
 }

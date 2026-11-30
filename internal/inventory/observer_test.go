@@ -54,6 +54,8 @@ func testTransportRecovery(t *testing.T, handshake bool) {
 	var mu sync.Mutex
 	lists := 0
 	watches := 0
+	relistStarted := make(chan struct{})
+	resumeRelist := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/namespaces" {
 			http.NotFound(w, r)
@@ -79,6 +81,14 @@ func testTransportRecovery(t *testing.T, handshake bool) {
 				items = nil
 			default:
 				rv = "20"
+				if count == 3 {
+					close(relistStarted)
+					select {
+					case <-resumeRelist:
+					case <-r.Context().Done():
+						return
+					}
+				}
 			}
 			if items == nil {
 				items = []map[string]any{}
@@ -139,6 +149,16 @@ func testTransportRecovery(t *testing.T, handshake bool) {
 		t.Fatal(err)
 	}
 	defer o.Close()
+	select {
+	case <-relistStarted:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	during, err := o.BeginExecution("during-relist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(resumeRelist)
 	eventually(t, ctx, func() bool {
 		s := o.Snapshot()
 		mu.Lock()
@@ -146,4 +166,14 @@ func testTransportRecovery(t *testing.T, handshake bool) {
 		mu.Unlock()
 		return resumed && len(s.History) == 2 && s.History[0].UID == types.UID("Namespace-owned") && s.History[1].UID == types.UID("Namespace-short-lived") && len(s.Survivors) == 0 && len(s.Gaps) == 1
 	})
+	if gaps := during.Snapshot().Gaps; len(gaps) != 1 {
+		t.Fatalf("execution that started during the relist has gaps %v", gaps)
+	}
+	after, err := o.BeginExecution("after-relist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := after.Snapshot(); len(s.Gaps) != 0 || len(s.History) != 0 {
+		t.Fatalf("execution after recovery started with %+v", s)
+	}
 }
