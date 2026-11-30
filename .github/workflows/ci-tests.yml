@@ -55,7 +55,7 @@ jobs:
         env:
           GOPROXY: https://proxy.golang.org,direct
           GOFLAGS: ""
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
       # Direct tarball: gosec's install.sh resolves the tag via the unauthenticated GitHub API and fails on rate limit.
       - name: Install gosec
         run: |
