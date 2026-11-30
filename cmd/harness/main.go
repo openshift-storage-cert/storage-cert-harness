@@ -686,6 +686,7 @@ func configureExecution(cmd *cobra.Command, cfg *config.Config, planPath, backen
 		cfg.Overrides = p.Overrides
 		cfg.Variants = p.Variants
 		cfg.Scheduling = p.SchedulingOverrides()
+		cfg.Cleanup = p.Cleanup
 		cfg.ReportMetrics = p.ReportMetrics
 		logger.Info("loaded plan", "name", p.Name, "path", planPath)
 	}

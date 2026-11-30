@@ -69,6 +69,11 @@ type Evaluator interface {
 // container image (overridable); we run that image rather than compiling the
 // tool into the harness. See decisions/0003.
 type ToolIntegration struct {
+	// WorkloadNamespaces resolves the namespaces to observe before starting a live attempt.
+	WorkloadNamespaces func(core.TestRequirement, string) ([]string, error)
+
+	// LiveCluster selects the kubeconfig for a live attempt; an empty path uses client-go defaults.
+	LiveCluster  func(core.TestRequirement) (string, bool)
 	Name         string
 	Image        string
 	Provides     []string // TR ids this integration can run
@@ -95,6 +100,9 @@ type ToolIntegration struct {
 	// repeating it per job. Optional. See SetupProvider and decisions/0008.
 	SetupGroups []string
 }
+
+// DefaultCluster selects the ambient kubeconfig for tools that always run live.
+func DefaultCluster(core.TestRequirement) (string, bool) { return "", true }
 
 // SetupScope identifies when a SetupProvider runs relative to the per-tool job
 // loop. Setup has three tiers: run (once per harness run), group (once per named
