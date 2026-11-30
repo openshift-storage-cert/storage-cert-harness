@@ -9,6 +9,7 @@ import (
 
 func init() {
 	registry.Register(stages.ToolIntegration{
+		LiveCluster:  stages.DefaultCluster,
 		Name:         "kube-burner",
 		Provides:     []string{"TR-VIRT-010", "TR-VIRT-027"},
 		Preflight:    preflight{},
