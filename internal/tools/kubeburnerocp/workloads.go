@@ -99,6 +99,13 @@ var globalArgs = []argSpec{
 // (a missing required param fails; a type mismatch fails), plus shared global
 // flags and the backend storage class.
 func buildCLIArgs(p Params, storageClass string) ([]string, error) {
+	if p.Workload == WorkloadVirtMigration {
+		raw, err := virtMigrationParams(p.Raw)
+		if err != nil {
+			return nil, err
+		}
+		p.Raw = raw
+	}
 	spec, ok := workloadSpecs[p.Workload]
 	if !ok {
 		return nil, fmt.Errorf("kube-burner-ocp: unknown workload %q", p.Workload)

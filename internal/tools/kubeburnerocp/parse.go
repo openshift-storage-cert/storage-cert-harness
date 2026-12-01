@@ -24,12 +24,14 @@ type jobSummary struct {
 	ExecutionErrors string            `json:"executionErrors,omitempty"`
 	WorkloadFlags   map[string]string `json:"workloadFlags,omitempty"`
 	JobConfig       struct {
-		Name             string `json:"name"`
-		JobIterations    int    `json:"jobIterations"`
-		JobType          string `json:"jobType"`
-		WaitWhenFinished bool   `json:"waitWhenFinished"`
-		VerifyObjects    bool   `json:"verifyObjects"`
-		ErrorOnVerify    bool   `json:"errorOnVerify"`
+		Name             string  `json:"name"`
+		QPS              float64 `json:"qps"`
+		Burst            int     `json:"burst"`
+		JobIterations    int     `json:"jobIterations"`
+		JobType          string  `json:"jobType"`
+		WaitWhenFinished bool    `json:"waitWhenFinished"`
+		VerifyObjects    bool    `json:"verifyObjects"`
+		ErrorOnVerify    bool    `json:"errorOnVerify"`
 	} `json:"jobConfig"`
 }
 

@@ -1,5 +1,8 @@
 [
   {
+    "observed_params": {
+      "count": 100
+    },
     "tr_id": "TR-STOR-001",
     "metrics": [
       {

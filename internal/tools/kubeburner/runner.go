@@ -174,6 +174,10 @@ func (parser) Parse(_ context.Context, _ *core.RunCtx, bag *core.Bag, logs core.
 	if err != nil {
 		return nil, err
 	}
+	if runErr, _ := core.GetAs[string](bag, "kb_runerr"); runErr != "" {
+		res.Native = core.OutcomeFail
+		res.Checks["jobs_passed"] = core.OutcomeFail
+	}
 	return []core.TestResult{res}, nil
 }
 

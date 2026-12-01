@@ -20,23 +20,24 @@ units when comparing with the KB's seconds-valued bar. Pod Ready latency is a
 separate measurement and is not used as PVC bind latency.
 
 The catalog check `pvc-1000-bound` maps to the PVC-density job summary. A pass
-requires a successful job with no execution errors, positive iterations,
+requires a successful job with no execution errors, exactly 1000 iterations,
 `waitWhenFinished`, `verifyObjects`, and `errorOnVerify`. The parser also
 requires the recorded iteration count to equal the resolved plan count. This
 uses the released workload's object verification/readiness result; it does not
 infer the number of successful binds from the p99 alone.
 
-Grading uses the existing `NativeOrGraded` evaluator, just like the other
-workloads. It selects applicable KB bars and performs unit conversion and
-pass/fail comparisons. There is no PVC-specific grading or verdict formatting.
+The population evaluator verifies the observed iteration count against the
+resolved plan before using the standard SLA/check grader. Threshold selection
+also requires the observed count to match `when.iterations`. Unit conversion
+and numeric comparisons remain in the generic grader. A failed workload cannot
+earn a passing latency verdict.
 
 A latency bar whose `when.iterations` does not match a reduced-scale plan remains
-report-only. To exercise grading at reduced scale, use private copies of the KB
-inputs with explicitly documented applicability and check-expectation adjustments.
-The standard grader displays the catalog check expectation unchanged, so a smoke
-catalog should describe the configured scale rather than claim the full scale.
-Record these changes with the run plan and artifacts. Never track the private
-inputs or reports, and never treat a smoke as full-scale certification.
+report-only. A clean run at another scale also skips `pvc-1000-bound`; completing
+five PVCs does not prove that 1000 PVCs were bound. Mismatched plan and observed
+counts produce an error. Numeric smoke gates can be supplied with explicitly
+documented applicability, but they do not change the fixed-scale functional
+check. Never treat a smoke run as full-scale certification.
 
 For live verification, run `bin/harness run` with a plan, catalog, thresholds and
 backend configuration. Save `oc get pvc,pod -n pvc-density` before cleanup when

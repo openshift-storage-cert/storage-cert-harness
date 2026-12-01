@@ -386,7 +386,7 @@ func TestScenarioEvaluatorNativeFail(t *testing.T) {
 
 func TestScenarioEvaluatorLabelsFIOFleetP99(t *testing.T) {
 	limit := 5.0
-	tr := core.TestRequirement{ID: "TR-STOR-002", AutomationTool: "virtbench fio", SLAStatus: core.StatusDefined, SLAs: []core.SLA{{
+	tr := core.TestRequirement{ID: "TR-STOR-002", Params: map[string]any{"num_vms": 2}, AutomationTool: "virtbench fio", SLAStatus: core.StatusDefined, SLAs: []core.SLA{{
 		Metric: "read_latency", Operator: "<=", Value: &limit, Unit: "ms", Percentile: "p99", MeasuredBy: []string{"virtbench fio"},
 	}}}
 	result := core.TestResult{TRID: tr.ID, Metrics: []core.Metric{

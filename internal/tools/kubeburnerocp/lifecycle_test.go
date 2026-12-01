@@ -120,7 +120,7 @@ func TestVirtParallelPassingDurationCannotMaskNoMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(vs) != 2 || vs[0].Outcome != core.OutcomePass || vs[1].Outcome != core.OutcomeFail || vs[1].Actual != "0 distinct VM migrations" {
+	if len(vs) != 2 || vs[0].Outcome != core.OutcomeFail || vs[1].Outcome != core.OutcomeFail || vs[1].Actual != "0 distinct VM migrations" {
 		t.Fatalf("passing duration hid missing migration: %+v", vs)
 	}
 }
