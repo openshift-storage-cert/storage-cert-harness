@@ -15,6 +15,7 @@ select:
     - TR-VIRT-010  # VM snapshot; kube-burner
     - TR-VIRT-013  # Per-node scale ceiling; virtbench
     - TR-VIRT-018  # Clone at scale; virtbench
+    - TR-VIRT-019  # Parallel VM lifecycle; kube-burner-ocp
     - TR-VIRT-027  # Snapshot depth per volume; kube-burner
 overrides:
   TR-STOR-002:
@@ -50,6 +51,13 @@ overrides:
   TR-VIRT-018:
     iteration_clones: 3
     use_snapshot: true
+  TR-VIRT-019:
+    workload: virt-parallel
+    initial_vms: 3
+    increment: 0
+    data_volume_count: 1
+    max_iterations: 1
+    skip_migration_job: false
   TR-VIRT-027:
     snapshot_count: 3
     replicas: 1

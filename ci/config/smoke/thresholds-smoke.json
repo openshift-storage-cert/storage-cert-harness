@@ -235,13 +235,13 @@
           }
         },
         {
-          "condition": "smoke: parallel lifecycle at reduced VM count",
+          "condition": "smoke: parallel lifecycle at 3 VMs",
           "metric": "lifecycle_completion_time",
           "operator": "<=",
           "unit": "min",
           "value": 25,
           "when": {
-            "vms": 2
+            "vms": 3
           }
         }
       ],
