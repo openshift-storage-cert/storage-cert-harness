@@ -28,6 +28,9 @@ func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs 
 			findings = append(findings, core.Finding{Level: "error", Message: trs[i].ID + " parameters: " + err.Error()})
 		} else {
 			findings = append(findings, core.Finding{Level: "info", Message: trs[i].ID + " parameters valid"})
+			if trs[i].ID == "TR-VIRT-010" && params.SnapshotCount < 100 {
+				findings = append(findings, core.Finding{Level: "warn", Message: fmt.Sprintf("TR-VIRT-010 requests %d snapshots; p99 from fewer than 100 samples has limited statistical value", params.SnapshotCount)})
+			}
 		}
 	}
 	p := resolveParams(trs)
@@ -92,7 +95,7 @@ func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs 
 
 type provisioner struct{}
 
-func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
+func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) error {
 	if selection, ok := core.GetAs[clustercheck.SnapshotSelection](bag, "snapshot_selection"); ok && rc.Backend != nil && rc.Backend.SnapshotClass != "" {
 		// Pin the resolved class for the whole run through a private profile.
 		created, err := prepareVMStorage(ctx, selection)
@@ -103,6 +106,22 @@ func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag
 			}
 			return fmt.Errorf("prepare snapshot storage: %w", err)
 		}
+	}
+	if len(trs) == 1 && trs[0].ID == "TR-VIRT-010" {
+		p, ok := core.GetAs[Params](bag, "params")
+		if !ok {
+			return fmt.Errorf("kube-burner: params missing before namespace creation")
+		}
+		owner, err := createRunNamespace(ctx, p.NS)
+		if owner.UID != "" {
+			bag.Set("owned_namespace", owner)
+		}
+		if err != nil {
+			return err
+		}
+		p.NS = owner.Name
+		bag.Set("params", p)
+		rc.Logger.Info("kube-burner: created run namespace", "namespace", owner.Name)
 	}
 	dir := rc.WorkDir
 	if dir == "" {

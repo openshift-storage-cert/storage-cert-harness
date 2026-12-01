@@ -307,11 +307,11 @@ func TestParseResults_AggregatesSnapshotReadyQuantilesAcrossBatches(t *testing.T
 func TestPreflight_RequiresStorageClass(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	findings, err := (preflight{}).Check(context.Background(), rc, core.NewBag(), []core.TestRequirement{{ID: "TR-VIRT-010", Params: map[string]any{"replicas": 1, "snapshot_count": 1}}})
+	findings, err := (preflight{}).Check(context.Background(), rc, core.NewBag(), []core.TestRequirement{{ID: "TR-VIRT-010", Params: map[string]any{"replicas": 1, "snapshots_per_vm": 2}}})
 	if err != nil {
 		t.Fatalf("Check: %v", err)
 	}
-	if len(findings) != 8 || findings[1].Level != "error" || !strings.Contains(findings[1].Message, "storage_class required") {
+	if len(findings) != 9 || findings[2].Level != "error" || !strings.Contains(findings[2].Message, "storage_class required") {
 		t.Fatalf("got %#v, want missing storage class error and all independent checks", findings)
 	}
 }
@@ -457,14 +457,18 @@ func TestSnapshotJobs_SplitsPartialFinalBatch(t *testing.T) {
 	}
 }
 
-func TestSnapshotPlansUseReplicaAndSnapshotCounts(t *testing.T) {
+func TestSnapshotPlansUseSnapshotsPerVM(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		replicas      int
-		snapshotCount int
+		name           string
+		replicas       int
+		snapshotsPerVM int
+		total          int
 	}{
-		{name: "tr-virt-010-vm-snapshot-smoke.yaml", replicas: 2, snapshotCount: 3},
-		{name: "tr-virt-010-vm-snapshot-scale.yaml", replicas: 25, snapshotCount: 50},
+		{name: "tr-virt-010-vm-snapshot-smoke.yaml", replicas: 2, snapshotsPerVM: 2, total: 4},
+		{name: "tr-virt-010-vm-snapshot-scale.yaml", replicas: 25, snapshotsPerVM: 2, total: 50},
+		{name: "level3-customer-no-load-80.yaml", replicas: 50, snapshotsPerVM: 2, total: 100},
+		{name: "harness-smoke-plan.yaml", replicas: 3, snapshotsPerVM: 2, total: 6},
+		{name: "level3-internal-minimal.yaml", replicas: 3, snapshotsPerVM: 2, total: 6},
 	} {
 		p, err := plan.Load(filepath.Join("..", "..", "..", "plans", tc.name))
 		if err != nil {
@@ -472,11 +476,15 @@ func TestSnapshotPlansUseReplicaAndSnapshotCounts(t *testing.T) {
 		}
 		params := p.Overrides["TR-VIRT-010"]
 		replicas, _ := core.AsInt(params["replicas"])
-		snapshotCount, _ := core.AsInt(params["snapshot_count"])
-		if replicas != tc.replicas || snapshotCount != tc.snapshotCount {
-			t.Errorf("%s counts = replicas=%d snapshot_count=%d, want %d and %d", tc.name, replicas, snapshotCount, tc.replicas, tc.snapshotCount)
+		snapshotsPerVM, _ := core.AsInt(params["snapshots_per_vm"])
+		if replicas != tc.replicas || snapshotsPerVM != tc.snapshotsPerVM {
+			t.Errorf("%s counts = replicas=%d snapshots_per_vm=%d, want %d and %d", tc.name, replicas, snapshotsPerVM, tc.replicas, tc.snapshotsPerVM)
 		}
-		if err := resolveParams([]core.TestRequirement{{Params: params}}).validate(); err != nil {
+		resolved := resolveParams([]core.TestRequirement{{ID: "TR-VIRT-010", Params: params}})
+		if resolved.SnapshotCount != tc.total {
+			t.Errorf("%s snapshot total = %d, want %d", tc.name, resolved.SnapshotCount, tc.total)
+		}
+		if err := resolved.validateFor("TR-VIRT-010"); err != nil {
 			t.Errorf("%s has invalid counts: %v", tc.name, err)
 		}
 	}
@@ -513,6 +521,9 @@ func TestEvaluator_GradesP99(t *testing.T) {
 	// 1ms p99 <= 30s → pass (unit-normalized).
 	if vs[1].Outcome != core.OutcomePass {
 		t.Errorf("verdict=%s (%s), want pass", vs[1].Outcome, vs[1].Reason)
+	}
+	if !strings.Contains(vs[1].Reason, "small sample: p99 based on 3 snapshots") {
+		t.Errorf("p99 verdict missing small-sample warning: %+v", vs[1])
 	}
 	if vs[0].Item != "native:jobs_passed" ||
 		vs[0].Actual != "requested=3 ready=3 failed=0 success_rate=100% batch_completion_time=1s" {

@@ -28,7 +28,7 @@ overrides:
     end: 50
   TR-VIRT-010:
     replicas: 50
-    snapshot_count: 50
+    snapshots_per_vm: 2
   TR-VIRT-013:
     # Replace with the worker node used for the single-node ceiling sweep.
     node_name: "<TARGET_NODE_FOR_SINGLE_NODE_CEILING>"

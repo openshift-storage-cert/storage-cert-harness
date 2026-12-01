@@ -389,7 +389,7 @@ top of this guide. Details for each step are in the numbered sections below.
 | 1 | `./ci/scripts/install-partner-tools.sh`; install `oc`; `--check`; `podman pull` | `verify ok all required partner tools` |
 | 2 | Prepare cluster (section 1) | CSI `StorageClass` / `VolumeSnapshotClass` healthy |
 | 3 | `backends.yaml` + `export BACKEND=…` (sections 2–3) | Name matches plan usage via `BACKEND` only |
-| 4 | Edit `plans/level3-customer-no-load-80.yaml` (section 3) | No `<…>` placeholders; TR-VIRT-010 `replicas` / `snapshot_count` set |
+| 4 | Edit `plans/level3-customer-no-load-80.yaml` (section 3) | No `<…>` placeholders; TR-VIRT-010 `replicas` / `snapshots_per_vm` set |
 | 5 | `export KUBECONFIG=…` (sections 4–5) | `oc whoami` and `get nodes` succeed |
 | 6 | `make partner-preflight` (section 7) | Exit 0; no `[FAIL]` lines in host log or container output |
 | 7 | `make partner-cert-load-80` (section 8) | `certification-results/load-80/report/report.json` present |
@@ -474,7 +474,19 @@ worker node names from `oc get nodes` (nodes that will run VMs or be drained).
 | TR-VIRT-007 | `overrides.TR-VIRT-007.far_config` | Keep `/far-config.json`; the partner helpers mount `FAR_CONFIG` at this path. |
 | TR-VIRT-008 | `overrides.TR-VIRT-008.target_node` | Worker to drain for evacuation test. |
 | TR-VIRT-013 | `overrides.TR-VIRT-013.node_name` | Worker used for single-node VM ceiling sweep. |
-| TR-VIRT-010 | `overrides.TR-VIRT-010` | Uncomment / set `replicas` and `snapshot_count` per certification batch size. |
+| TR-VIRT-010 | `overrides.TR-VIRT-010` | Set the VM count (`replicas`) and snapshots per VM (`snapshots_per_vm`, at least 2). The total is their product. |
+
+TR-VIRT-010 creates snapshots in sequential batches, one snapshot per VM in
+each batch. For example, 50 replicas and 2 snapshots per VM create 100
+snapshots. Replace the old TR-VIRT-010 `snapshot_count` parameter with
+`snapshots_per_vm`; the old name is rejected. TR-VIRT-027 still uses
+`snapshot_count` for snapshots on its single source volume.
+
+An optional TR-VIRT-010 `namespace` is a prefix, not an existing namespace:
+the harness creates a unique namespace for each run and removes only the
+namespace instance it created. Small runs are useful for smoke testing, but a
+p99 based on fewer than 100 snapshots has limited statistical value. The harness
+warns about the sample size and still applies the configured SLA.
 
 Example fragment after customization (names illustrative):
 
@@ -492,8 +504,8 @@ overrides:
   TR-VIRT-013:
     node_name: worker-3.example.com
   TR-VIRT-010:
-    replicas: 10
-    snapshot_count: 10
+    replicas: 50
+    snapshots_per_vm: 2
 ```
 
 Leave other `overrides` and `select.ids` as shipped unless Red Hat tells you
@@ -669,7 +681,7 @@ If preflight fails after backend checks pass, the cause is usually an
 
 | Symptom in `logs/run-partner-preflight.log` | Fix in the plan |
 | --- | --- |
-| `TR-VIRT-010 parameters: param "replicas" must be >= 1` | Set `overrides.TR-VIRT-010.replicas` and `snapshot_count` (not `{}`). |
+| `TR-VIRT-010 parameters: param "replicas" must be >= 1` | Set `overrides.TR-VIRT-010.replicas` and `snapshots_per_vm` (not `{}`). |
 | `node_name "<TARGET_NODE_…>" is not a schedulable worker` | Replace `<TARGET_NODE_…>` and other `<…>` placeholders with real worker names. |
 | `target_node=<TARGET_NODE_TO_DRAIN>` still in the log | Set `overrides.TR-VIRT-008.target_node` and `overrides.TR-VIRT-007.node`. |
 
@@ -924,7 +936,7 @@ These appear as `error:` lines in the host log. The wrapper exits before
 | `volume snapshot class '…' … does not exist` | Wrong `snapshot_class` | `oc get volumesnapshotclass` |
 | `backend '…' is not defined` / `has no storage_class` | Invalid `backends.yaml` | Section 2; install `yq` if validation asks for it |
 | `plan still has placeholders` | Angle-bracket strings in no-load plan | Section 3; host lists each placeholder line |
-| `set overrides.TR-VIRT-010.replicas` / `snapshot_count` | TR-VIRT-010 still `{}` or zero | Set both fields `>= 1` in the no-load plan |
+| `set overrides.TR-VIRT-010.replicas` / `snapshots_per_vm` | TR-VIRT-010 parameters missing or too small | Set `replicas >= 1` and `snapshots_per_vm >= 2` |
 | `plan node '…' does not exist` | Typo in `node` / `target_node` / `node_name` | `oc get nodes`; use exact worker names |
 | `no-load-80 requires a prior load-80 report` | Run 2 before Run 1 or archived results | Complete `make partner-cert-load-80` first, or set `CONTINUE_FROM` to `report.json` path |
 | `catalog missing` / `thresholds missing` / `plan missing` | Repo incomplete or wrong cwd | Run from repository root; do not delete shipped `catalog.json` / `thresholds.json` / `plans/` |
