@@ -58,6 +58,8 @@ overrides:
     increment: 0
     data_volume_count: 1
     max_iterations: 1
+    # run-image-tests.sh also serializes standard smoke runs with a cluster lease;
+    # keep a dedicated namespace for direct TR-VIRT-019 executions as well.
     namespace: harness-smoke-virt-019
     timeout: 20m
     skip_migration_job: false
