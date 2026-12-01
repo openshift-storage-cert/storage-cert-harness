@@ -30,7 +30,10 @@ type jobSummary struct {
 	ElapsedTime *float64 `json:"elapsedTime"`
 	Passed      bool     `json:"passed"`
 	JobConfig   struct {
-		Name string `json:"name"`
+		Name    string `json:"name"`
+		Objects []struct {
+			Replicas int `json:"replicas"`
+		} `json:"objects,omitempty"`
 	} `json:"jobConfig"`
 }
 
@@ -93,7 +96,6 @@ func parseResultsWithScenario(trID string, data map[string][]byte, requestedSnap
 	if err != nil {
 		return core.TestResult{}, err
 	}
-	jobsPassed := native == core.OutcomePass
 
 	var metrics []core.Metric
 	var perSnapshot []snapshotLatency
@@ -137,12 +139,6 @@ func parseResultsWithScenario(trID string, data map[string][]byte, requestedSnap
 			return core.TestResult{}, err
 		}
 		ready := readySnapshotCount(perSnapshot)
-		if len(perSnapshot) == 0 && jobsPassed {
-			// A passing kube-burner job summary proves that all objects in
-			// the requested snapshot batches reached the configured ready
-			// state even when only aggregate quantiles were indexed.
-			ready = requestedSnapshots
-		}
 		if ready > requestedSnapshots {
 			return core.TestResult{}, fmt.Errorf("kube-burner: measured %d ready snapshots, more than %d requested", ready, requestedSnapshots)
 		}
@@ -171,11 +167,17 @@ func parseResultsWithScenario(trID string, data map[string][]byte, requestedSnap
 	}
 
 	checks := map[string]core.Outcome{"jobs_passed": native}
+	observed := map[string]any{"snapshot_count": readySnapshotCount(perSnapshot)}
+	for _, summary := range summaries {
+		if summary.JobConfig.Name == "vmsnapshot-provision" && len(summary.JobConfig.Objects) == 1 {
+			observed["replicas"] = summary.JobConfig.Objects[0].Replicas
+		}
+	}
 	raw, _ := json.Marshal(map[string]any{
 		"jobSummary":  summaries,
 		"perSnapshot": perSnapshot,
 	})
-	return core.TestResult{TRID: trID, Metrics: metrics, Checks: checks, Native: native, Raw: raw}, nil
+	return core.TestResult{TRID: trID, Metrics: metrics, Checks: checks, Native: native, Raw: raw, ObservedParams: observed}, nil
 }
 
 // snapshotReadyMetrics returns kube-burner-compatible latency percentiles.

@@ -49,6 +49,13 @@ func (p Params) validate() error {
 		p.Raw = normalized
 	}
 	// Validate the same normalized flags used by the runner before provisioning.
+	if p.Workload == WorkloadVirtMigration {
+		normalized, err := virtMigrationParams(p.Raw)
+		if err != nil {
+			return err
+		}
+		p.Raw = normalized
+	}
 	for _, set := range [][]argSpec{spec.args, globalArgs} {
 		for _, a := range set {
 			if _, err := renderArg(p.Raw, a); err != nil {
@@ -68,6 +75,46 @@ func asString(v any) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// concurrency describes the complete parallel migration population. Upstream
+// creates iterations * iteration_vms VMs and migrates that population once.
+func virtMigrationParams(raw map[string]any) (map[string]any, error) {
+	p := maps.Clone(raw)
+	if p == nil {
+		p = map[string]any{}
+	}
+	iterations, valid := asInt(p["iterations"])
+	if !valid || iterations <= 0 {
+		return nil, fmt.Errorf("virt-migration: iterations must be a positive integer")
+	}
+	if value, present := p["concurrency"]; present {
+		n, ok := asInt(value)
+		if !ok || n <= 0 {
+			return nil, fmt.Errorf("virt-migration: concurrency must be a positive integer")
+		}
+		if n%iterations != 0 {
+			return nil, fmt.Errorf("virt-migration: concurrency must be divisible by iterations")
+		}
+		if value, present := p["iteration_vms"]; present {
+			perIteration, ok := asInt(value)
+			if !ok || perIteration != n/iterations {
+				return nil, fmt.Errorf("virt-migration: iterations * iteration_vms must match concurrency")
+			}
+		}
+		if value, present := p["migration_qps"]; present {
+			qps, ok := asInt(value)
+			if !ok || qps != n {
+				return nil, fmt.Errorf("virt-migration: migration_qps must match concurrency")
+			}
+		}
+		p["iteration_vms"] = n / iterations
+		p["migration_qps"] = n
+	}
+	if n, ok := asInt(p["iteration_vms"]); !ok || n <= 0 {
+		return nil, fmt.Errorf("virt-migration: iteration_vms must be a positive integer")
+	}
+	return p, nil
 }
 
 func asInt(v any) (int, bool) {

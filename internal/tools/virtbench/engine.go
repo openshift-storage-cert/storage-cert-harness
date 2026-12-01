@@ -414,6 +414,19 @@ func (p parser) Parse(_ context.Context, _ *core.RunCtx, bag *core.Bag, logs cor
 				return nil, err
 			}
 			res[0].Metrics = append(res[0].Metrics, extra...)
+			var rows []detailEntry
+			if err := json.Unmarshal(dd, &rows); err != nil {
+				return nil, err
+			}
+			count := 0
+			for _, row := range rows {
+				if row.CloneDurationSec != nil {
+					count++
+				}
+			}
+			if float64(count) != metricValue(res[0].Metrics, "vms_successful") {
+				return nil, fmt.Errorf("virtbench: detailed clone samples cover %d VMs, summary reports %g successful", count, metricValue(res[0].Metrics, "vms_successful"))
+			}
 		}
 	}
 	return res, nil

@@ -3,6 +3,7 @@ package virtbench
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -16,8 +17,10 @@ import (
 // here; everything that is the same lives in the engine. Adding a scenario is a
 // new row in scenarios below — no engine edits (decisions/0008).
 type Scenario struct {
-	VMRange  func(core.TestRequirement) (int, int, error)
-	Template vmTemplateConfig
+	// ScaleParam names the catalog population established by vms_total.
+	ScaleParam string
+	VMRange    func(core.TestRequirement) (int, int, error)
+	Template   vmTemplateConfig
 	// AutomationTool is the KB automation_tool string verbatim; it is the registry
 	// key so orchestrator's registry.Get(tr.AutomationTool) resolves this scenario.
 	AutomationTool string
@@ -122,6 +125,7 @@ func configureScenarios() {
 		{
 			AutomationTool: "virtbench datasource-clone",
 			ProvidesTR:     "TR-VIRT-002",
+			ScaleParam:     "num_vms",
 			VMRange:        cloneVMRange,
 			Template:       vmTemplateConfig{Embedded: singleNodeVMTemplatePath},
 			ResultFile:     SummaryFileName,
@@ -133,6 +137,7 @@ func configureScenarios() {
 		{
 			AutomationTool: "virtbench datasource-clone --boot-storm",
 			ProvidesTR:     "TR-VIRT-001",
+			ScaleParam:     "num_vms",
 			VMRange:        cloneVMRange,
 			Template:       vmTemplateConfig{Embedded: singleNodeVMTemplatePath},
 			ResultFile:     BootStormFileName,
@@ -143,6 +148,7 @@ func configureScenarios() {
 		{
 			AutomationTool: "virtbench disk-ops",
 			ProvidesTR:     "TR-STOR-001",
+			ScaleParam:     "count",
 			VMRange:        diskOpsVMRange,
 			Template:       vmTemplateConfig{Upstream: "disk-ops-benchmark/vm-template.yaml"},
 			ResultFile:     DiskOpsFileName,
@@ -159,6 +165,7 @@ func configureScenarios() {
 			// against each other (cloneAtScaleValidate). Only gate: clone_duration.
 			AutomationTool: "virtbench datasource-clone --num-disks 2",
 			ProvidesTR:     "TR-VIRT-018",
+			ScaleParam:     "iteration_clones",
 			VMRange:        cloneAtScaleRange,
 			Template:       vmTemplateConfig{Embedded: twoDiskVMTemplatePath},
 			ResultFile:     SummaryFileName,
@@ -176,6 +183,7 @@ func configureScenarios() {
 		{
 			AutomationTool:   "virtbench vm-ops drain-nodes",
 			ProvidesTR:       "TR-VIRT-008",
+			ScaleParam:       "num_vms",
 			VMRange:          drainVMRange,
 			Template:         vmTemplateConfig{Embedded: drainVMTemplatePath},
 			ResultFile:       DrainFileName,
@@ -190,6 +198,7 @@ func configureScenarios() {
 		{
 			AutomationTool: "virtbench fio",
 			ProvidesTR:     "TR-STOR-002",
+			ScaleParam:     "num_vms",
 			VMRange:        fioVMRange,
 			Template:       vmTemplateConfig{Param: "fio_vm_template", Embedded: fioVMTemplatePath},
 			ResultFile:     FIOFileName,
@@ -204,6 +213,7 @@ func configureScenarios() {
 		{
 			AutomationTool: "virtbench datasource-clone --single-node",
 			ProvidesTR:     "TR-VIRT-013",
+			ScaleParam:     "attempt_vms",
 			VMRange:        singleNodeVMRange,
 			Template:       vmTemplateConfig{Embedded: singleNodeVMTemplatePath},
 			ResultFile:     SummaryFileName,
@@ -222,6 +232,7 @@ func configureScenarios() {
 			// then monitor them recovering after a node failure.
 			AutomationTool: "virtbench failure-recovery",
 			ProvidesTR:     "TR-VIRT-007",
+			ScaleParam:     "vm_count",
 			VMRange:        recoveryVMRange,
 			Template:       vmTemplateConfig{Embedded: failureRecoveryVMTemplatePath},
 			ResultFile:     FailureRecoveryFileName,
@@ -290,6 +301,17 @@ func (e scenarioEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, 
 			Reason:  fmt.Sprintf("run incomplete: %d of %d VMs failed", vmCount(res, "vms_failed"), vmCount(res, "vms_total")),
 		}}, nil
 	}
+	observed, err := scenarioEvidence(tr, res)
+	if err != nil {
+		return nil, err
+	}
+	res.ObservedParams = observed
+	if tr.ID == "TR-VIRT-008" && res.Checks[checkAllEvacuated] == core.OutcomePass {
+		if !grader.HasApplicableThreshold(tr, res) {
+			res.Checks = maps.Clone(res.Checks)
+			res.Checks[checkAllEvacuated] = core.OutcomeSkip
+		}
+	}
 	graded := grader.GradeSLAs(tr, res)
 	if e.sc.AutomationTool == "virtbench fio" && vmCount(res, "vms_total") > 1 {
 		for i := range graded {
@@ -339,25 +361,19 @@ func scenarioFor(tr core.TestRequirement) (Scenario, bool) {
 }
 
 func cloneVMRange(tr core.TestRequirement) (int, int, error) {
-	start := intParam(tr, "start", 1)
-	end := intParam(tr, "num_vms", intParam(tr, "iteration_clones", 100))
-	return validateVMRange(tr, start, end)
+	return countVMRange(tr, "num_vms", intParam(tr, "iteration_clones", 100))
 }
 
 func diskOpsVMRange(tr core.TestRequirement) (int, int, error) {
-	start := intParam(tr, "start", 1)
-	end := intParam(tr, "end", intParam(tr, "count", 100))
-	return validateVMRange(tr, start, end)
+	return countVMRange(tr, "count", 100)
 }
 
 func cloneAtScaleRange(tr core.TestRequirement) (int, int, error) {
-	return validateVMRange(tr, intParam(tr, "start", 1), intParam(tr, "iteration_clones", 100))
+	return countVMRange(tr, "iteration_clones", 100)
 }
 
 func drainVMRange(tr core.TestRequirement) (int, int, error) {
-	start := intParam(tr, "start", 1)
-	end := intParam(tr, "end", intParam(tr, "count", drainDefaultCount))
-	return validateVMRange(tr, start, end)
+	return countVMRange(tr, "num_vms", drainDefaultCount)
 }
 
 func recoveryVMRange(tr core.TestRequirement) (int, int, error) {
@@ -365,5 +381,86 @@ func recoveryVMRange(tr core.TestRequirement) (int, int, error) {
 }
 
 func singleNodeVMRange(tr core.TestRequirement) (int, int, error) {
-	return validateVMRange(tr, intParam(tr, "start", 1), intParam(tr, "attempt_vms", singleNodeDefaultCount))
+	return countVMRange(tr, "attempt_vms", singleNodeDefaultCount)
+}
+
+// Count params describe a population, not the final namespace index. Legacy
+// end/count overrides must agree when a canonical catalog count is present.
+func countVMRange(tr core.TestRequirement, key string, fallback int) (int, int, error) {
+	start := intParam(tr, "start", 1)
+	n := intParam(tr, key, fallback)
+	_, canonical := tr.Params[key]
+	if end, present := tr.Params["end"]; present {
+		v, ok := core.AsInt(end)
+		if !ok || (canonical && v-start+1 != n) {
+			return 0, 0, fmt.Errorf("%s: end must agree with %s", tr.ID, key)
+		}
+		if !canonical {
+			n = v - start + 1
+		}
+	}
+	if count, present := tr.Params["count"]; present {
+		v, ok := core.AsInt(count)
+		if !ok || (canonical && v != n) {
+			return 0, 0, fmt.Errorf("%s: count must agree with %s", tr.ID, key)
+		}
+		if !canonical {
+			n = v
+		}
+	}
+	for _, key := range []string{key, "start", "end", "count"} {
+		if value, present := tr.Params[key]; present {
+			numeric, ok := core.AsInt(value)
+			if !ok || fmt.Sprint(numeric) != fmt.Sprint(value) {
+				return 0, 0, fmt.Errorf("%s: %s must be an integer", tr.ID, key)
+			}
+		}
+	}
+	if n <= 0 || start < 1 || n > int(^uint(0)>>1)-start+1 {
+		return 0, 0, fmt.Errorf("%s: invalid %s population", tr.ID, key)
+	}
+	return validateVMRange(tr, start, start+n-1)
+}
+
+func scenarioEvidence(tr core.TestRequirement, res core.TestResult) (map[string]any, error) {
+	observed := maps.Clone(res.ObservedParams)
+	if observed == nil {
+		observed = map[string]any{}
+	}
+	sc, ok := scenarioFor(tr)
+	if !ok || sc.VMRange == nil || sc.ScaleParam == "" {
+		return nil, fmt.Errorf("%s: missing workload population contract", tr.ID)
+	}
+	key := sc.ScaleParam
+	start, end, err := sc.VMRange(tr)
+	if err != nil {
+		return nil, err
+	}
+	count := metricValue(res.Metrics, "vms_total")
+	if count == 0 {
+		if n, ok := core.AsInt(observed[key]); ok {
+			count = float64(n)
+		}
+	}
+	if count <= 0 || count != float64(int(count)) {
+		return nil, fmt.Errorf("%s: missing or invalid observed VM population", tr.ID)
+	}
+	observed[key] = count
+	expected := map[string]any{key: end - start + 1}
+	if configured, present := tr.Params[key]; present {
+		expected[key] = configured
+	}
+	if err := grader.VerifyParams(expected, observed); err != nil {
+		return nil, fmt.Errorf("%s: workload population mismatch: %w", tr.ID, err)
+	}
+	if tr.AutomationTool == "virtbench fio" {
+		// profile is a declared external load scenario; VM population comes
+		// from the collected FIO results, never from that declaration.
+		profile, err := fioProfile(tr)
+		if err != nil {
+			return nil, err
+		}
+		observed["profile"] = profile
+	}
+	return observed, nil
 }

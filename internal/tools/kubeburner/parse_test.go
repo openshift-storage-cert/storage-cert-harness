@@ -104,7 +104,7 @@ func TestParseResults_TR027ReportsSnapshotsPerVolume(t *testing.T) {
 	}
 }
 
-func TestParseResults_TR027QuantilesOnlyUsesPassingJobCount(t *testing.T) {
+func TestParseResults_TR027QuantilesCannotEstablishSnapshotCount(t *testing.T) {
 	data := readFixtures(t,
 		"jobSummary.json",
 		"volumeSnapshotLatencyQuantilesMeasurement-vmsnapshot-snapshot.json")
@@ -112,14 +112,14 @@ func TestParseResults_TR027QuantilesOnlyUsesPassingJobCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseResults: %v", err)
 	}
-	if res.Native != core.OutcomePass {
-		t.Fatalf("native=%s, want pass", res.Native)
+	if res.Native != core.OutcomeFail {
+		t.Fatalf("native=%s, want fail", res.Native)
 	}
 	for _, want := range []core.Metric{
-		{Name: MetricSnapshotReadyCount, Value: 3, Unit: "count"},
-		{Name: MetricSnapshotFailedCount, Value: 0, Unit: "count"},
-		{Name: MetricSnapshotSuccessRate, Value: 100, Unit: "%"},
-		{Name: MetricSnapshotsPerVolume, Value: 3, Unit: "count"},
+		{Name: MetricSnapshotReadyCount, Value: 0, Unit: "count"},
+		{Name: MetricSnapshotFailedCount, Value: 3, Unit: "count"},
+		{Name: MetricSnapshotSuccessRate, Value: 0, Unit: "%"},
+		{Name: MetricSnapshotsPerVolume, Value: 0, Unit: "count"},
 	} {
 		if !slices.Contains(res.Metrics, want) {
 			t.Errorf("missing metric %+v in %+v", want, res.Metrics)

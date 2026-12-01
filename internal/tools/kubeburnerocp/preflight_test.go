@@ -89,7 +89,7 @@ func TestPreflightRejectsMissingWorkloadParam(t *testing.T) {
 	}
 	var failed bool
 	for _, f := range got {
-		if f.Level == "error" && strings.Contains(f.Message, `missing required param "iterations"`) {
+		if f.Level == "error" && strings.Contains(f.Message, `iterations must be a positive integer`) {
 			failed = true
 		}
 	}

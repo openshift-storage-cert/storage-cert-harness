@@ -2,6 +2,7 @@ package kubeburner
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
@@ -11,6 +12,23 @@ import (
 type snapshotEvaluator struct{}
 
 func (snapshotEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, res core.TestResult) ([]core.Verdict, error) {
+	expected := map[string]any{}
+	for _, key := range []string{"snapshot_count", "replicas"} {
+		if value, present := tr.Params[key]; present {
+			expected[key] = value
+		}
+	}
+	if scenarioFor(tr.ID).SingleSourceVolume {
+		expected["replicas"] = 1
+	}
+	if res.Native == core.OutcomePass {
+		if count, ok := res.ObservedParams["snapshot_count"].(int); !ok || count <= 0 {
+			return nil, fmt.Errorf("missing individual ready snapshot evidence")
+		}
+		if err := grader.VerifyParams(expected, res.ObservedParams); err != nil {
+			return nil, err
+		}
+	}
 	batch := core.Verdict{
 		TR:      tr.ID,
 		Item:    "native:jobs_passed",
@@ -20,6 +38,12 @@ func (snapshotEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, re
 	}
 	if batch.Outcome == "" {
 		batch.Outcome = core.OutcomeError
+	}
+	if batch.Outcome == core.OutcomePass && len(tr.Bars) > 0 {
+		if !grader.HasApplicableThreshold(tr, res) {
+			batch.Outcome = core.OutcomeSkip
+			batch.Reason = "report-only: no threshold bar for the observed workload"
+		}
 	}
 	if len(tr.SLAs) == 0 && len(tr.Checks) == 0 {
 		return []core.Verdict{batch}, nil
