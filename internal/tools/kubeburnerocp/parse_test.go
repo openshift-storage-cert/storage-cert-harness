@@ -193,11 +193,11 @@ func TestPVCDensityCatalogGrading(t *testing.T) {
 		wantSLA, wantCheck core.Outcome
 	}{
 		// synthetic pass/fail boundaries around the fixture's one-second latency.
-		{"pass", 2, false, core.OutcomePass, core.OutcomePass},
+		{"pass", 2, false, core.OutcomePass, core.OutcomeSkip},
 		// synthetic fail boundary.
-		{"latency failure", 0.5, false, core.OutcomeFail, core.OutcomePass},
+		{"latency failure", 0.5, false, core.OutcomeFail, core.OutcomeSkip},
 		// synthetic successful latency with failed workload.
-		{"job failure", 2, true, core.OutcomePass, core.OutcomeFail},
+		{"job failure", 2, true, core.OutcomeFail, core.OutcomeFail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			gate = tc.gate

@@ -105,10 +105,10 @@ func parseCollectedFIO(collected fioCollectedResults, raw []byte, trID string) (
 	if err := json.Unmarshal(collected.Summary, &summary); err != nil {
 		return nil, fmt.Errorf("virtbench: parse fio summary: %w", err)
 	}
-	if summary.TotalVMs == 0 {
+	if summary.TotalVMs <= 0 {
 		return nil, fmt.Errorf("virtbench: fio summary reports 0 VMs")
 	}
-	if summary.Successful+summary.Failed != summary.TotalVMs {
+	if summary.Successful < 0 || summary.Failed < 0 || summary.Successful+summary.Failed != summary.TotalVMs {
 		return nil, fmt.Errorf("virtbench: fio summary counts are inconsistent")
 	}
 	metrics := fioRunMetrics(summary)
@@ -166,7 +166,8 @@ func parseFIORaw(data []byte, trID string) ([]core.TestResult, error) {
 	}
 
 	return []core.TestResult{{
-		TRID: trID,
+		ObservedParams: map[string]any{"num_vms": 1},
+		TRID:           trID,
 		Metrics: []core.Metric{
 			{Name: "read_latency", Value: readP99 / 1e6, Unit: "ms", Percentile: "p99"},
 			{Name: "write_latency", Value: writeP99 / 1e6, Unit: "ms", Percentile: "p99"},
@@ -314,8 +315,11 @@ func parseSummary(metricBase map[string]string, metricOrder []string, data []byt
 	if err := json.Unmarshal(data, &s); err != nil {
 		return nil, fmt.Errorf("virtbench: parse summary: %w", err)
 	}
-	if s.TotalVMs == 0 {
+	if s.TotalVMs <= 0 {
 		return nil, fmt.Errorf("virtbench: summary reports 0 VMs (no data to grade)")
+	}
+	if s.Successful < 0 || s.Failed < 0 || s.Successful+s.Failed != s.TotalVMs {
+		return nil, fmt.Errorf("virtbench: inconsistent VM population: total=%d successful=%d failed=%d", s.TotalVMs, s.Successful, s.Failed)
 	}
 
 	byName := make(map[string]summaryMetric, len(s.Metrics))
@@ -487,6 +491,22 @@ func ParseDrain(data []byte, trID string) ([]core.TestResult, error) {
 	total, ok := before[target]
 	if !ok || total == 0 {
 		return nil, fmt.Errorf("virtbench: no VMs on target node %q in the BEFORE distribution (nothing to grade)", target)
+	}
+	beforeTotal, afterTotal := 0, 0
+	for _, count := range before {
+		if count < 0 {
+			return nil, fmt.Errorf("virtbench: invalid BEFORE VM population")
+		}
+		beforeTotal += count
+	}
+	for _, count := range after {
+		if count < 0 {
+			return nil, fmt.Errorf("virtbench: invalid AFTER VM population")
+		}
+		afterTotal += count
+	}
+	if len(after) == 0 || afterTotal < beforeTotal {
+		return nil, fmt.Errorf("virtbench: AFTER distribution does not account for the original VM population")
 	}
 	remaining := after[target]
 	evacuated := total - remaining
@@ -680,8 +700,9 @@ func ParseDiskOps(data []byte, trID string) ([]core.TestResult, error) {
 	}
 
 	return []core.TestResult{{
-		TRID:    trID,
-		Metrics: metrics,
-		Native:  native,
+		ObservedParams: map[string]any{"count": d.Summary.TotalVMs},
+		TRID:           trID,
+		Metrics:        metrics,
+		Native:         native,
 	}}, nil
 }

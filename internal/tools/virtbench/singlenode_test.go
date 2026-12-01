@@ -79,6 +79,7 @@ func TestSingleNodeCeilingComputesLuns(t *testing.T) {
 	}
 	res := core.TestResult{TRID: tr.ID, Native: core.OutcomePass, Metrics: []core.Metric{
 		{Name: "max_vms_per_node", Value: 62, Unit: "count"},
+		{Name: "vms_total", Value: 100},
 	}}
 
 	verdicts, err := singleNodeEvaluator().Evaluate(context.Background(), tr, res)
@@ -115,6 +116,7 @@ func TestSingleNodeCeilingBelowThresholdFails(t *testing.T) {
 	}
 	res := core.TestResult{TRID: tr.ID, Native: core.OutcomePass, Metrics: []core.Metric{
 		{Name: "max_vms_per_node", Value: 3, Unit: "count"},
+		{Name: "vms_total", Value: 100},
 	}}
 
 	verdicts, err := singleNodeEvaluator().Evaluate(context.Background(), tr, res)

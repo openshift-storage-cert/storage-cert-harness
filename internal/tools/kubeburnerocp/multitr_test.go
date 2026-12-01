@@ -110,7 +110,11 @@ func TestParsePVCDensityIterationCount(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(results) != 1 || results[0].Checks[pvcBoundCheck] != tc.want || results[0].Native != tc.want {
+			wantCheck := tc.want
+			if wantCheck == core.OutcomePass {
+				wantCheck = core.OutcomeSkip
+			}
+			if len(results) != 1 || results[0].Checks[pvcBoundCheck] != wantCheck || results[0].Native != tc.want {
 				t.Fatalf("unexpected parsed result: %+v", results)
 			}
 		})

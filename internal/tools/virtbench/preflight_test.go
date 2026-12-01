@@ -129,11 +129,11 @@ func TestTemplateLocalDataSourcePreflight(t *testing.T) {
 		name, namespace, selection string
 		wantNamespaces             []string
 	}{
-		{name: "omitted", wantNamespaces: []string{"my-tests-2", "my-tests-3"}},
-		{name: "empty", namespace: `namespace: ""`, wantNamespaces: []string{"my-tests-2", "my-tests-3"}},
+		{name: "omitted", wantNamespaces: []string{"my-tests-2", "my-tests-3", "my-tests-4"}},
+		{name: "empty", namespace: `namespace: ""`, wantNamespaces: []string{"my-tests-2", "my-tests-3", "my-tests-4"}},
 		{name: "qualified template", namespace: "namespace: custom-images", wantNamespaces: []string{"custom-images"}},
-		{name: "unqualified override ignored by fixed template", selection: "fedora-local", wantNamespaces: []string{"my-tests-2", "my-tests-3"}},
-		{name: "qualified override ignored by fixed template", selection: "other-images/fedora-local", wantNamespaces: []string{"my-tests-2", "my-tests-3"}},
+		{name: "unqualified override ignored by fixed template", selection: "fedora-local", wantNamespaces: []string{"my-tests-2", "my-tests-3", "my-tests-4"}},
+		{name: "qualified override ignored by fixed template", selection: "other-images/fedora-local", wantNamespaces: []string{"my-tests-2", "my-tests-3", "my-tests-4"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()

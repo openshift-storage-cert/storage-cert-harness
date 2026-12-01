@@ -240,12 +240,16 @@ type LogBundle struct {
 // SLA evaluation; Checks maps a check id to the tool's native outcome for
 // capability/suite/scenario checks. See decisions/0006.
 type TestResult struct {
-	TRID      string             `json:"tr_id"`
-	Metrics   []Metric           `json:"metrics,omitempty"`
-	Checks    map[string]Outcome `json:"checks,omitempty"`
-	Native    Outcome            `json:"native,omitempty"`
-	Artifacts []string           `json:"artifacts,omitempty"`
-	Raw       json.RawMessage    `json:"raw,omitempty"`
+	// ObservedParams records threshold conditions established by tool evidence.
+	// Never populate population counts from the requested plan: doing so would
+	// let a partial or replayed run certify an untested workload size.
+	ObservedParams map[string]any     `json:"observed_params,omitempty"`
+	TRID           string             `json:"tr_id"`
+	Metrics        []Metric           `json:"metrics,omitempty"`
+	Checks         map[string]Outcome `json:"checks,omitempty"`
+	Native         Outcome            `json:"native,omitempty"`
+	Artifacts      []string           `json:"artifacts,omitempty"`
+	Raw            json.RawMessage    `json:"raw,omitempty"`
 }
 
 // Verdict is the graded result of one scorable item (a single SLA or check)
