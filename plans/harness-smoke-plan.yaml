@@ -53,10 +53,13 @@ overrides:
     use_snapshot: true
   TR-VIRT-019:
     workload: virt-parallel
+    vms: 3
     initial_vms: 3
     increment: 0
     data_volume_count: 1
     max_iterations: 1
+    namespace: harness-smoke-virt-019
+    timeout: 20m
     skip_migration_job: false
   TR-VIRT-027:
     snapshot_count: 3
