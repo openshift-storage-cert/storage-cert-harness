@@ -21,6 +21,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/report"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
@@ -28,6 +29,7 @@ import (
 
 // job is one unit of scheduling: all selected TRs for a single automation tool.
 type job struct {
+	cleanup      *planCleanup
 	tool         string
 	trs          []core.TestRequirement
 	parallelSafe bool
@@ -39,6 +41,9 @@ type job struct {
 // as skip (not-scorable), never pass/fail. prov + schemaVersion are stamped into
 // the report.
 func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
+	if err := cfg.Cleanup.Validate(); err != nil {
+		return core.Report{}, err
+	}
 	selected, err := ResolveExecutions(trs, cfg)
 	if err != nil {
 		return core.Report{}, err
@@ -257,17 +262,33 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 		}
 	}()
 
-	jobs := groupByTool(scorable, cfg.Scheduling)
 	g := grader.New()
 
-	schedule(cfg.Concurrency, jobs, func(j job) {
+	run := func(j job) {
 		vs, ms := runToolExecutions(ctx, j, rc, g, progress)
 		resultsMu.Lock()
 		verdicts = append(verdicts, vs...)
 		measurements = append(measurements, ms...)
 		resultsMu.Unlock()
 		checkpoint(core.RunStatusRunning)
-	})
+	}
+	cleanup := planCleanup{policy: cfg.Cleanup, trackers: make(map[string]*inventory.Tracker)}
+
+	if slices.ContainsFunc(scorable, func(tr core.TestRequirement) bool { _, live := liveCluster(tr); return live }) {
+		order := make(map[string]int, len(cfg.Filter.IDs))
+		for i, id := range cfg.Filter.IDs {
+			order[id] = i
+		}
+		sort.SliceStable(scorable, func(i, j int) bool { return order[scorable[i].ID] < order[scorable[j].ID] })
+		for _, tr := range scorable {
+			if ctx.Err() != nil || cleanup.stopped != "" {
+				break
+			}
+			run(job{tool: tr.AutomationTool, trs: []core.TestRequirement{tr}, cleanup: &cleanup})
+		}
+	} else {
+		schedule(cfg.Concurrency, groupByTool(scorable, cfg.Scheduling), run)
+	}
 
 	sort.Slice(verdicts, func(i, k int) bool {
 		if verdicts[i].TR != verdicts[k].TR {
@@ -320,6 +341,9 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 		status = core.RunStatusPartial
 		reason = ctx.Err().Error()
 		recordIncident(core.Incident{ID: "run-cancelled", Type: "cancellation", Severity: "error", Message: ctx.Err().Error(), StartedAt: time.Now().UTC().Format(time.RFC3339), BlocksCertification: true, Impact: "run did not complete all selected executions"})
+	} else if cleanup.stopped != "" {
+		status = core.RunStatusPartial
+		reason = cleanup.stopped
 	} else if !allTerminal {
 		status = core.RunStatusPartial
 		reason = "run ended with queued executions"
@@ -904,7 +928,7 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 		batch := j
 		batch.trs = []core.TestRequirement{tr}
 		progress.start(tr)
-		v, m := runJobWithTimeout(ctx, batch, rc, g, timeout)
+		v, m := batch.runAttempt(ctx, rc, g, timeout)
 		if ctx.Err() != nil {
 			progress.abort(tr, core.OutcomeError)
 		} else {
@@ -932,7 +956,7 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 		batch := j
 		batch.trs = []core.TestRequirement{tr}
 		progress.start(tr)
-		v, m := runJobWithTimeout(ctx, batch, &variantRC, g, timeout)
+		v, m := batch.runAttempt(ctx, &variantRC, g, timeout)
 		if ctx.Err() != nil {
 			progress.abort(tr, core.OutcomeError)
 		} else {

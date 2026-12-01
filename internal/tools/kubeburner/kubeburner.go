@@ -3,12 +3,17 @@
 package kubeburner
 
 import (
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
 
 func init() {
 	registry.Register(stages.ToolIntegration{
+		WorkloadNamespaces: func(tr core.TestRequirement, id string) ([]string, error) {
+			return []string{resolveParams([]core.TestRequirement{tr}).NS}, nil
+		},
+		LiveCluster:  stages.DefaultCluster,
 		Name:         "kube-burner",
 		Provides:     []string{"TR-VIRT-010", "TR-VIRT-027"},
 		Preflight:    preflight{},

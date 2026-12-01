@@ -4,6 +4,7 @@ import (
 	"context"
 	crand "crypto/rand"
 	"fmt"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"math/big"
 	"strconv"
 	"strings"
@@ -78,7 +79,7 @@ func provisionFailureRecoveryVMs(ctx context.Context, rc *core.RunCtx, bag *core
 			return err
 		}
 
-		if err := ensureNamespace(ctx, kubeconfig, ns); err != nil {
+		if err := ensureNamespace(ctx, kubeconfig, ns, rc.ExecutionID); err != nil {
 			return fmt.Errorf("virtbench: create namespace %s: %w", ns, err)
 		}
 
@@ -192,14 +193,18 @@ func waitForVMRunning(ctx context.Context, kubeconfig, ns, vmName string, timeou
 }
 
 // ensureNamespace creates a namespace if it does not already exist.
-func ensureNamespace(ctx context.Context, kubeconfig, ns string) error {
+func ensureNamespace(ctx context.Context, kubeconfig, ns, executionID string) error {
 	templateSource, err := templates.ReadFile(namespaceTemplatePath)
 	if err != nil {
 		return err
 	}
-	rendered, err := manifest.Render(vmRenderer, "namespace.yaml", templateSource, map[string]any{"NAMESPACE": ns})
+	rendered, err := manifest.Render(vmRenderer, "namespace.yaml", templateSource, map[string]any{"NAMESPACE": ns, "EXECUTION_ID": executionID})
 	if err != nil {
 		return err
 	}
-	return kubectlApply(ctx, kubeconfig, string(rendered))
+	_, err = clustercheck.SnapshotCommand(ctx, kubeconfig, rendered, "create", "-f", "-")
+	if isKubectlAlreadyExists(err) {
+		return nil
+	}
+	return err
 }
