@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
 
-func TestWriteReportFilesIncludesFlatJUnit(t *testing.T) {
+func TestWriteReportFilesIncludesHTMLAndFlatJUnit(t *testing.T) {
 	dir := t.TempDir()
 	rep := core.Report{Verdicts: []core.Verdict{{TR: "EX-001", Item: "latency", Outcome: core.OutcomeFail}}}
 	if err := writeReportFiles(dir, rep, nil); err != nil {
@@ -35,6 +36,13 @@ func TestWriteReportFilesIncludesFlatJUnit(t *testing.T) {
 		if name == "report.junit.flat.xml" && (len(document.Suites) != 1 || len(document.Suites[0].Cases) != 1 || document.Suites[0].Cases[0].Classname != "EX-001") {
 			t.Fatalf("unexpected flat JUnit: %s", data)
 		}
+	}
+	html, err := os.ReadFile(filepath.Join(dir, "report.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(html), "EX-001") || !strings.Contains(string(html), "SLA failed") {
+		t.Fatalf("unexpected HTML report: %s", html)
 	}
 }
 

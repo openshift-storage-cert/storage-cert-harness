@@ -597,7 +597,7 @@ func newAttestCmd() *cobra.Command {
 	cmd.Flags().StringVar(&reportPath, "report", "", "path to an existing report.json")
 	cmd.Flags().StringVar(&attestationsPath, "attestations", "", "path to attestation JSON (self-reported, unobservable claims)")
 	cmd.Flags().StringVar(&attnQuestions, "attestation-questions", "", "path to a custom attestation question set (YAML); defaults to the built-in set")
-	cmd.Flags().StringVar(&outputDir, "output", "", "directory to write report.json / report.md / report.junit.xml (defaults to the input report directory)")
+	cmd.Flags().StringVar(&outputDir, "output", "", "directory to write report.json / report.md / report.html / report.junit.xml (defaults to the input report directory)")
 	_ = cmd.MarkFlagRequired("report")
 	return cmd
 }
@@ -626,6 +626,11 @@ func writeReportFiles(outputDir string, rep core.Report, attestations []core.Att
 	}
 	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.md"), 0o600, func(w io.Writer) error {
 		return report.WriteMarkdown(w, rep)
+	}); err != nil {
+		return err
+	}
+	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.html"), 0o600, func(w io.Writer) error {
+		return report.WriteHTML(w, rep)
 	}); err != nil {
 		return err
 	}

@@ -252,7 +252,7 @@ func TestTimeoutFailsTestAndAllowsNextJob(t *testing.T) {
 	}
 	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), SetStage: func(string, []core.TestRequirement) {}}
 	verdicts, _ := runToolExecutionsWithTimeout(t.Context(), jobs[0], rc, nil, nil, 20*time.Millisecond)
-	if len(verdicts) != 2 || verdicts[0].Outcome != core.OutcomeFail || !strings.Contains(verdicts[0].Reason, "limit") || !strings.Contains(verdicts[1].Reason, "second test ran") {
+	if len(verdicts) != 2 || verdicts[0].Outcome != core.OutcomeError || !strings.Contains(verdicts[0].Reason, "limit") || !strings.Contains(verdicts[1].Reason, "second test ran") {
 		t.Fatalf("got verdicts %+v", verdicts)
 	}
 	if len(probe.runs) != 2 || probe.runs[1] != "b" || probe.cleaned != 2 {
