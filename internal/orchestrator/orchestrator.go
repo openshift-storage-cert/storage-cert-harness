@@ -697,7 +697,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 			verdicts = nil
 			measurements = nil
 			for _, tr := range j.trs {
-				verdicts = append(verdicts, itemVerdicts(tr, core.OutcomeFail, fmt.Sprintf("test exceeded %s limit", timeout))...)
+				verdicts = append(verdicts, itemVerdicts(tr, core.OutcomeError, fmt.Sprintf("test exceeded %s limit", timeout))...)
 			}
 		}
 	}()
