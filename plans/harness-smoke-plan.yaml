@@ -42,7 +42,6 @@ overrides:
   TR-VIRT-010:
     replicas: 3
     snapshots_per_vm: 2
-    namespace: harness-smoke-snap
     max_wait: 15m
   TR-VIRT-013:
     attempt_vms: 3

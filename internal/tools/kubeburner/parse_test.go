@@ -10,7 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/catalog"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kb"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/plan"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 )
@@ -488,6 +491,30 @@ func TestSnapshotPlansUseSnapshotsPerVM(t *testing.T) {
 			t.Errorf("%s has invalid counts: %v", tc.name, err)
 		}
 	}
+}
+
+func TestHarnessSmokeUsesCatalogNamespace(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	p, err := plan.Load(filepath.Join(root, "plans", "harness-smoke-plan.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := p.Overrides["TR-VIRT-010"]["namespace"]; ok {
+		t.Fatal("smoke plan must not override the catalog namespace")
+	}
+	cat, err := catalog.Load(filepath.Join(root, "catalog.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tr := range orchestrator.ApplyOverrides(kb.FromCatalog(cat), p.Overrides) {
+		if tr.ID == "TR-VIRT-010" {
+			if got := resolveParams([]core.TestRequirement{tr}).NS; got != "kb-snap" {
+				t.Fatalf("smoke namespace prefix = %q, want kb-snap", got)
+			}
+			return
+		}
+	}
+	t.Fatal("TR-VIRT-010 missing from catalog")
 }
 
 func ptr(f float64) *float64 { return &f }
