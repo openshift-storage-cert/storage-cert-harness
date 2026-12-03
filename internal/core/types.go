@@ -81,9 +81,8 @@ type RunExecution struct {
 	StartedAt string         `json:"started_at,omitempty"`
 	EndedAt   string         `json:"ended_at,omitempty"`
 	Reason    string         `json:"reason,omitempty"`
-	// Artifacts are the result files this execution was graded from, relative
-	// to the run's working directory. They tie a verdict to the bytes behind
-	// it; absolute paths are never recorded (they leak the operator's home).
+	// Artifacts are grading inputs and execution diagnostics, relative to the
+	// run's working directory.
 	Artifacts []string `json:"artifacts,omitempty"`
 }
 
@@ -417,6 +416,7 @@ type Attestation struct {
 // added here once internal/kube is implemented.
 type RunCtx struct {
 	RunID    string
+	Scenario string
 	PartKind string // initial | resume | recovery | retry
 	WorkDir  string
 	Logger   *slog.Logger
@@ -439,9 +439,8 @@ type RunCtx struct {
 	// SetStage marks the stage currently executing for one or more TRs. The
 	// callback is used to make a stale checkpoint explain where the run stopped.
 	SetStage func(string, []TestRequirement)
-	// RecordArtifacts records the result files an execution was graded from, so
-	// a verdict in the report can be traced to the bytes behind it. The
-	// receiver makes the paths relative to WorkDir.
+	// RecordArtifacts attributes grading inputs and diagnostic files to their
+	// executions. The receiver makes paths relative to the run's work root.
 	RecordArtifacts func([]TestRequirement, []string)
 }
 
