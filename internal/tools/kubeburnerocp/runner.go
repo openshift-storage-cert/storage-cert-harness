@@ -95,7 +95,13 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 		go func(i int) {
 			defer wg.Done()
 			rc.Logger.Info("kube-burner-ocp: running", "tr", runs[i].TRID, "workload", runs[i].Workload)
-			if err := cmds[i].Run(); err != nil {
+			var err error
+			if trs[i].ID == "TR-VIRT-004" && runs[i].Workload == WorkloadVirtMigration {
+				err = runMigration(ctx, rc, trs[i], cmds[i])
+			} else {
+				err = cmds[i].Run()
+			}
+			if err != nil {
 				runs[i].RunErr = err.Error()
 				rc.Logger.Warn("kube-burner-ocp: run failed", "tr", runs[i].TRID, "err", err)
 			}
