@@ -36,7 +36,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 	}
 	p := resolveParams(trs)
 	if configured, ok := core.GetAs[Params](bag, "params"); ok {
-		p.UsePopulator = configured.UsePopulator
+		p = configured
 	}
 	if err := p.validateFor(tr.ID); err != nil {
 		return stages.RunHandle{}, err
@@ -72,7 +72,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 	cmd.Stdout = rc.ToolOutput(os.Stdout)
 	cmd.Stderr = rc.ToolOutput(os.Stderr)
 
-	rc.Logger.Info("kube-burner: running", "tr", tr.ID, "replicas", p.Replicas, "snapshot_count", p.SnapshotCount)
+	rc.Logger.Info("kube-burner: running", "tr", tr.ID, "replicas", p.Replicas, "snapshots_per_vm", p.SnapshotsPerVM, "snapshot_count", p.SnapshotCount, "namespace", p.NS)
 	runErr := ""
 	if err := cmd.Run(); err != nil {
 		runErr = err.Error()
@@ -193,6 +193,15 @@ func (teardown) Teardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) er
 	p, ok := core.GetAs[Params](bag, "params")
 	if !ok || p.NS == "" {
 		return nil
+	}
+	if p.trID == "TR-VIRT-010" {
+		owner, owned := core.GetAs[ownedNamespace](bag, "owned_namespace")
+		if !owned {
+			return nil
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancel()
+		return deleteRunNamespace(cleanupCtx, owner)
 	}
 	cli := clustercheck.KubeCLI()
 	if cli == "" {

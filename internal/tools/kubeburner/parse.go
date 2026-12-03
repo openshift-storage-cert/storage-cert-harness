@@ -16,6 +16,7 @@ const (
 	MetricSnapshotBatchCompletionTime = "snapshot_batch_completion_time"
 	MetricSnapshotRequestedCount      = "snapshot_requested_count"
 	MetricSnapshotReadyCount          = "snapshot_ready_count"
+	MetricSnapshotMeasuredCount       = "snapshot_measured_count"
 	MetricSnapshotFailedCount         = "snapshot_failed_count"
 	MetricSnapshotSuccessRate         = "snapshot_success_rate"
 	MetricSnapshotsPerVolume          = "snapshots_per_volume"
@@ -122,6 +123,9 @@ func parseResultsWithScenario(trID string, data map[string][]byte, requestedSnap
 
 	if len(perSnapshot) > 0 {
 		metrics = append(metrics, snapshotReadyMetrics(perSnapshot)...)
+		if trID == "TR-VIRT-010" {
+			metrics = append(metrics, core.Metric{Name: MetricSnapshotMeasuredCount, Value: float64(len(perSnapshot)), Unit: "count"})
+		}
 	} else if len(fallbackQuantiles) == 1 {
 		q := fallbackQuantiles[0]
 		metrics = append(metrics,

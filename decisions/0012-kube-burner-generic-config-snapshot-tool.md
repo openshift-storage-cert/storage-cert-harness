@@ -17,9 +17,12 @@ VM/snapshot templates.
 
 - Create VMs and wait for them to run, then create snapshots and wait for
   readiness. Collect kube-burner's snapshot latency measurements.
-- `replicas` is the VM count; optional `snapshot_count` is the total snapshot
-  count and defaults to `replicas`. For more snapshots than VMs, render sequential
-  jobs, each creating at most one snapshot per VM and waiting before the next job.
+- For TR-VIRT-010, `replicas` is the VM count and `snapshots_per_vm` is the
+  number of snapshots per VM (at least two). The total is their product. Render
+  sequential jobs, each creating one snapshot per VM and waiting before the
+  next job. TR-VIRT-027 retains `snapshot_count` for its single source volume.
+- TR-VIRT-010 creates a unique namespace per execution. Its `namespace` option
+  is a prefix; teardown deletes only the namespace instance created by that run.
 - Take the StorageClass from the selected backend. The threshold bundle supplies
   `snapshot_ready_time@p99`; thresholds may be committed in the clear under
   ADR-0017. Parse milliseconds and use shared unit-normalized grading.
