@@ -43,6 +43,11 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 	if err != nil {
 		return core.Report{}, err
 	}
+	return RunResolved(ctx, cfg, selected, prov, schemaVersion, rc)
+}
+
+// RunResolved executes a selection that has already been expanded and parameterized.
+func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
 	progress := newProgressTracker(rc.Logger, selected)
 
 	var scorable []core.TestRequirement
