@@ -618,20 +618,6 @@ func isInteractive(f *os.File) bool {
 }
 
 func writeReportFiles(outputDir string, rep core.Report, attestations []core.Attestation) error {
-	if rep.Status == core.RunStatusRunning {
-		return writeCheckpointFiles(outputDir, rep)
-	}
-	return writeReportFilesWithHTML(outputDir, rep, attestations, true)
-}
-
-func writeCheckpointFiles(outputDir string, rep core.Report) error {
-	if err := os.Remove(filepath.Join(outputDir, "report.html")); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return writeReportFilesWithHTML(outputDir, rep, nil, false)
-}
-
-func writeReportFilesWithHTML(outputDir string, rep core.Report, attestations []core.Attestation, includeHTML bool) error {
 	report.RefreshLifecycle(&rep)
 	if len(attestations) > 0 {
 		if err := attestation.WriteFile(filepath.Join(outputDir, "attestations.json"), attestations); err != nil {
@@ -648,7 +634,11 @@ func writeReportFilesWithHTML(outputDir string, rep core.Report, attestations []
 	}); err != nil {
 		return err
 	}
-	if includeHTML {
+	if rep.Status == core.RunStatusRunning {
+		if err := os.Remove(filepath.Join(outputDir, "report.html")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else {
 		if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.html"), 0o600, func(w io.Writer) error {
 			return report.WriteHTML(w, rep)
 		}); err != nil {

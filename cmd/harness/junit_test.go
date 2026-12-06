@@ -53,7 +53,7 @@ func TestCheckpointOmitsHTMLUntilRunFinishes(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep := core.Report{RunID: "checkpoint", Status: core.RunStatusRunning}
-	if err := writeCheckpointFiles(dir, rep); err != nil {
+	if err := writeReportFiles(dir, rep, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

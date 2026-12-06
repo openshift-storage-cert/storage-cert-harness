@@ -71,7 +71,7 @@ func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []co
 	for _, tr := range selected {
 		run := core.RunExecution{
 			TR: tr.ID, Variant: tr.Variant, State: core.ExecutionQueued,
-			UserParameters: SanitizeUserParameters(tr.UserParams),
+			UserParameters: CopyUserParameters(tr.UserParams),
 		}
 		r.Executions = append(r.Executions, run)
 	}
@@ -216,46 +216,16 @@ func ReadJSON(path string) (core.Report, error) {
 	return r, nil
 }
 
-// SanitizeUserParameters copies explicitly supplied values while redacting
-// credential-like keys before they can enter a report.
-func SanitizeUserParameters(params map[string]any) map[string]any {
+// CopyUserParameters preserves the explicitly supplied values for reporting.
+func CopyUserParameters(params map[string]any) map[string]any {
 	if len(params) == 0 {
 		return nil
 	}
-	clean := make(map[string]any, len(params))
+	copy := make(map[string]any, len(params))
 	for key, value := range params {
-		if sensitiveParameterName(key) {
-			clean[key] = "[REDACTED]"
-			continue
-		}
-		clean[key] = sanitizeParameterValue(value)
+		copy[key] = value
 	}
-	return clean
-}
-
-func sensitiveParameterName(key string) bool {
-	key = strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(key))
-	for _, marker := range []string{"secret", "password", "passwd", "token", "credential", "privatekey", "apikey", "passphrase", "authorization", "bearer"} {
-		if strings.Contains(key, marker) {
-			return true
-		}
-	}
-	return false
-}
-
-func sanitizeParameterValue(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		return SanitizeUserParameters(typed)
-	case []any:
-		clean := make([]any, len(typed))
-		for i, item := range typed {
-			clean[i] = sanitizeParameterValue(item)
-		}
-		return clean
-	default:
-		return value
-	}
+	return copy
 }
 
 // Merge combines a base report with a later one into a single certification

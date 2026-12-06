@@ -42,27 +42,27 @@ func TestBuildCertifiedLevel(t *testing.T) {
 	}
 }
 
-func TestNewRunningPreservesExplicitUserParametersAndRedactsSecrets(t *testing.T) {
+func TestNewRunningPreservesExplicitUserParameters(t *testing.T) {
 	selected := []core.TestRequirement{{
 		ID:     "TR-001",
 		Params: map[string]any{"replicas": 5, "catalog_default": "default"},
 		UserParams: map[string]any{
 			"replicas": 5,
-			"password": "do-not-write",
+			"password": "provided-value",
 			"settings": map[string]any{"api_token": "also-private", "mode": "fast"},
 		},
 	}}
 	r := NewRunning("run", "2.0", core.Provenance{}, selected, "initial", "")
 	params := r.Executions[0].UserParameters
-	if params["replicas"] != 5 || params["password"] != "[REDACTED]" {
-		t.Fatalf("explicit values not preserved or credentials not redacted: %+v", params)
+	if params["replicas"] != 5 || params["password"] != "provided-value" {
+		t.Fatalf("explicit values were not preserved: %+v", params)
 	}
 	if _, ok := params["catalog_default"]; ok {
 		t.Fatalf("catalog default appeared as a user value: %+v", params)
 	}
 	nested := params["settings"].(map[string]any)
-	if nested["api_token"] != "[REDACTED]" || nested["mode"] != "fast" {
-		t.Fatalf("nested parameters were not sanitized: %+v", nested)
+	if nested["api_token"] != "also-private" || nested["mode"] != "fast" {
+		t.Fatalf("nested parameters were not preserved: %+v", nested)
 	}
 }
 
