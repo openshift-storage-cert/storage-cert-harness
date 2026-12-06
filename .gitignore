@@ -24,6 +24,7 @@ coverage.*
 /out/
 report.json
 report.md
+report.html
 # virtbench local-exec scratch results (may contain measured run data)
 /virtbench/
 # Local live-image test inputs and outputs; kubeconfig must never be committed.

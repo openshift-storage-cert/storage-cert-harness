@@ -1,6 +1,8 @@
 package report
 
 import (
+	"encoding/json"
+	"fmt"
 	"html/template"
 	"io"
 	"sort"
@@ -16,21 +18,19 @@ var htmlReportTemplate = template.Must(template.New("report").Parse(`<!doctype h
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Certification report {{.RunID}}</title>
 <style>
-:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{max-width:1200px;margin:2rem auto;padding:0 1rem;line-height:1.5}h1{margin-bottom:.25rem}.meta{color:GrayText;margin-top:0}.summary{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;margin:1.5rem 0}table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #8886;padding:.65rem;text-align:left;vertical-align:top}th:first-child,td:first-child{width:18%}th{position:sticky;top:0;background:Canvas}th.pass{background:#176b35;color:#fff}th.fail{background:#8a6500;color:#fff}th.skip{background:#a84b00;color:#fff}th.error{background:#9b2424;color:#fff}.item{margin:.25rem 0;padding:.4rem;border-radius:.3rem;background:color-mix(in srgb, currentColor 8%, Canvas)}.item strong{display:block}.detail{font-size:.9em;white-space:pre-wrap;overflow-wrap:anywhere}.empty{color:GrayText;font-style:italic}
+:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{max-width:1250px;margin:2rem auto;padding:0 1rem;line-height:1.5}h1{margin-bottom:.25rem}.meta{color:GrayText;margin-top:0}.summary{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;margin:1.5rem 0}table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #8886;padding:.7rem;text-align:left;vertical-align:top}th{background:Canvas}th:first-child,td:first-child{width:17%}th:nth-child(2),td:nth-child(2){width:15%}th:nth-child(3),td:nth-child(3){width:43%}tbody tr.pass{background:#e8f5e9;color:#174b24}tbody tr.fail{background:#fff8e1;color:#5d4800}tbody tr.skip{background:#fff0e5;color:#743600}tbody tr.error{background:#ffebee;color:#781e27}.status{font-weight:700}.status.pass{color:#176b35}.status.fail{color:#8a6500}.status.skip{color:#a84b00}.status.error{color:#9b2424}.details{margin:0;padding-left:1.2rem}.details li+li{margin-top:.25rem}.parameter-list summary{cursor:pointer;font-weight:600}.parameter-list[open] summary{margin-bottom:.35rem}.empty{color:GrayText;font-style:italic}@media(prefers-color-scheme:dark){tbody tr.pass{background:#17381e;color:#d8f4dc}tbody tr.fail{background:#403719;color:#ffedaf}tbody tr.skip{background:#472919;color:#ffd8bc}tbody tr.error{background:#471d22;color:#ffd9dd}.status.pass{color:#91d69b}.status.fail{color:#ffd95a}.status.skip{color:#ffb076}.status.error{color:#ff9aa5}}
 </style>
 </head>
 <body>
 <h1>Certification report</h1>
 <p class="meta">Run {{.RunID}} · Status: {{.Status}} · Health: {{.Health}}</p>
 <div class="summary" aria-label="Report summary">
-<span>TR items: {{.Summary.Total}}</span><span>Passed: {{.Summary.Pass}}</span><span>SLA failed: {{.Summary.Fail}}</span><span>Skipped: {{.Summary.Skip}}</span><span>Errors: {{.Summary.Error}}</span><span>Certified level: {{.Summary.CertifiedLevel}}</span>
+<span>Verdict items: {{.Summary.Total}}</span><span>Passed: {{.Summary.Pass}}</span><span>Failed: {{.Summary.Fail}}</span><span>Skipped: {{.Summary.Skip}}</span><span>Errors: {{.Summary.Error}}</span><span>Certified level: {{.Summary.CertifiedLevel}}</span>
 </div>
 <table>
-<thead><tr><th scope="col">Test requirement</th><th scope="col" class="pass">Passed</th><th scope="col" class="fail">SLA failed</th><th scope="col" class="skip">Skipped</th><th scope="col" class="error">Error / incomplete</th></tr></thead>
+<thead><tr><th scope="col">Test requirement</th><th scope="col">Outcome</th><th scope="col">Reason</th><th scope="col">User-supplied parameters</th></tr></thead>
 <tbody>
-{{range .Rows}}<tr><th scope="row">{{.Label}}</th>
-{{range .Cells}}<td>{{if .}}<ul>{{range .}}<li class="item"><strong>{{.Item}}</strong>{{if .Detail}}<div class="detail">{{.Detail}}</div>{{end}}</li>{{end}}</ul>{{else}}<span class="empty">—</span>{{end}}</td>{{end}}
-</tr>{{else}}<tr><td colspan="5" class="empty">No test requirements are present in this report.</td></tr>{{end}}
+{{range .Rows}}<tr class="{{.Category}}"><th scope="row">{{.Label}}</th><td><span class="status {{.Category}}">{{.Outcome}}</span></td><td>{{if .Details}}<ul class="details">{{range .Details}}<li>{{.}}</li>{{end}}</ul>{{else}}<span class="empty">No additional details.</span>{{end}}</td><td>{{if .Parameters}}{{if .CollapseParameters}}<details class="parameter-list"><summary>Show all {{len .Parameters}} parameters</summary><ul class="details">{{range .Parameters}}<li>{{.}}</li>{{end}}</ul></details>{{else}}<ul class="details">{{range .Parameters}}<li>{{.}}</li>{{end}}</ul>{{end}}{{else}}<span class="empty">—</span>{{end}}</td></tr>{{else}}<tr><td colspan="4" class="empty">No test requirements are present in this report.</td></tr>{{end}}
 </tbody>
 </table>
 </body>
@@ -46,17 +46,26 @@ type htmlReportData struct {
 }
 
 type htmlReportRow struct {
-	Label string
-	Cells [4][]htmlReportItem
-}
-
-type htmlReportItem struct {
-	Item   string
-	Detail string
+	Label              string
+	Outcome            string
+	Category           string
+	Details            []string
+	Parameters         []string
+	CollapseParameters bool
+	hasPass            bool
+	hasSLAFail         bool
+	hasCheckFail       bool
+	hasTestFail        bool
+	hasOtherFail       bool
+	hasSkip            bool
+	hasError           bool
 }
 
 // WriteHTML renders one row per TR execution and preserves each graded item's outcome.
 func WriteHTML(w io.Writer, r core.Report) error {
+	if r.Status == core.RunStatusRunning {
+		return fmt.Errorf("HTML report is generated after the run finishes")
+	}
 	rowsByKey := make(map[core.ExecutionKey]*htmlReportRow)
 	keys := make([]core.ExecutionKey, 0)
 	rowFor := func(key core.ExecutionKey) *htmlReportRow {
@@ -73,19 +82,44 @@ func WriteHTML(w io.Writer, r core.Report) error {
 		keys = append(keys, key)
 		return row
 	}
+	for _, execution := range r.Executions {
+		row := rowFor(core.ExecutionKey{TR: execution.TR, Variant: execution.Variant, Scenario: execution.Scenario})
+		row.Parameters = parameterLines(execution.UserParameters)
+		row.CollapseParameters = len(row.Parameters) > 3
+	}
 	for _, v := range r.Verdicts {
-		index := outcomeColumn(v.Outcome)
-		item := htmlReportItem{Item: v.Item, Detail: verdictDetail(v)}
 		row := rowFor(core.ExecutionKey{TR: v.TR, Variant: v.Variant, Scenario: v.Scenario})
-		row.Cells[index] = append(row.Cells[index], item)
+		row.addOutcome(v.Outcome, v.Item)
+		detail := outcomeName(v.Outcome, v.Item) + " — " + v.Item
+		if why := verdictDetail(v); why != "" {
+			detail += ": " + why
+		}
+		row.Details = append(row.Details, detail)
 	}
 	for _, execution := range r.Executions {
 		key := core.ExecutionKey{TR: execution.TR, Variant: execution.Variant, Scenario: execution.Scenario}
 		row := rowFor(key)
-		if rowHasItems(row) {
+		incomplete := execution.State == core.ExecutionAborted || execution.State == core.ExecutionQueued || execution.State == core.ExecutionRunning
+		if !incomplete && len(row.Details) > 0 {
 			continue
 		}
-		row.Cells[3] = append(row.Cells[3], htmlReportItem{Item: "Test did not complete", Detail: execution.Reason})
+		row.addOutcome(core.OutcomeError, "")
+		detail := "No verdict was produced"
+		if len(row.Details) > 0 {
+			detail = "Execution did not complete"
+		}
+		switch execution.State {
+		case core.ExecutionAborted:
+			detail += "; execution aborted"
+		case core.ExecutionQueued:
+			detail += "; execution remained queued"
+		case core.ExecutionRunning:
+			detail += "; execution was still running when the run ended"
+		}
+		if execution.Reason != "" {
+			detail += ": " + execution.Reason
+		}
+		row.Details = append(row.Details, detail)
 	}
 	sort.Slice(keys, func(i, j int) bool {
 		if keys[i].TR != keys[j].TR {
@@ -98,21 +132,91 @@ func WriteHTML(w io.Writer, r core.Report) error {
 	})
 	data := htmlReportData{RunID: r.RunID, Status: r.Status, Health: r.Health, Summary: r.Summary}
 	for _, key := range keys {
-		data.Rows = append(data.Rows, *rowsByKey[key])
+		row := rowsByKey[key]
+		row.setOutcome()
+		data.Rows = append(data.Rows, *row)
 	}
 	return htmlReportTemplate.Execute(w, data)
 }
 
-func outcomeColumn(outcome core.Outcome) int {
+func (row *htmlReportRow) addOutcome(outcome core.Outcome, item string) {
 	switch outcome {
 	case core.OutcomePass:
-		return 0
+		row.hasPass = true
 	case core.OutcomeFail:
-		return 1
+		switch {
+		case strings.HasPrefix(item, "sla:"):
+			row.hasSLAFail = true
+		case strings.HasPrefix(item, "check:"):
+			row.hasCheckFail = true
+		case strings.HasPrefix(item, "native:"):
+			row.hasTestFail = true
+		default:
+			row.hasOtherFail = true
+		}
 	case core.OutcomeSkip:
-		return 2
+		row.hasSkip = true
 	default:
-		return 3
+		row.hasError = true
+	}
+}
+
+func (row *htmlReportRow) setOutcome() {
+	switch {
+	case row.hasError:
+		row.Category, row.Outcome = "error", "Error / incomplete"
+	case row.hasSLAFail || row.hasCheckFail || row.hasTestFail || row.hasOtherFail:
+		row.Category, row.Outcome = "fail", row.failureLabel()
+	case row.hasPass:
+		row.Category, row.Outcome = "pass", "Passed"
+	case row.hasSkip:
+		row.Category, row.Outcome = "skip", "Skipped"
+	default:
+		row.Category, row.Outcome = "pass", "Passed"
+	}
+}
+
+func (row *htmlReportRow) failureLabel() string {
+	count := 0
+	for _, failed := range []bool{row.hasSLAFail, row.hasCheckFail, row.hasTestFail, row.hasOtherFail} {
+		if failed {
+			count++
+		}
+	}
+	if count > 1 {
+		return "Failed"
+	}
+	switch {
+	case row.hasSLAFail:
+		return "SLA failed"
+	case row.hasCheckFail:
+		return "Check failed"
+	case row.hasTestFail:
+		return "Test failed"
+	default:
+		return "Failed"
+	}
+}
+
+func outcomeName(outcome core.Outcome, item string) string {
+	switch outcome {
+	case core.OutcomePass:
+		return "Passed"
+	case core.OutcomeFail:
+		switch {
+		case strings.HasPrefix(item, "sla:"):
+			return "SLA failed"
+		case strings.HasPrefix(item, "check:"):
+			return "Check failed"
+		case strings.HasPrefix(item, "native:"):
+			return "Test failed"
+		default:
+			return "Failed"
+		}
+	case core.OutcomeSkip:
+		return "Skipped"
+	default:
+		return "Error / incomplete"
 	}
 }
 
@@ -132,11 +236,25 @@ func verdictDetail(v core.Verdict) string {
 	return strings.Join(details, " · ")
 }
 
-func rowHasItems(row *htmlReportRow) bool {
-	for _, cell := range row.Cells {
-		if len(cell) > 0 {
-			return true
-		}
+func parameterLines(params map[string]any) []string {
+	keys := make([]string, 0, len(params))
+	for key := range params {
+		keys = append(keys, key)
 	}
-	return false
+	sort.Strings(keys)
+	lines := make([]string, 0, len(keys))
+	for _, key := range keys {
+		value := params[key]
+		if text, ok := value.(string); ok {
+			lines = append(lines, key+" = "+text)
+			continue
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			lines = append(lines, key+" = "+fmt.Sprint(value))
+			continue
+		}
+		lines = append(lines, key+" = "+string(encoded))
+	}
+	return lines
 }

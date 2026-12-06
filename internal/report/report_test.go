@@ -41,3 +41,46 @@ func TestBuildCertifiedLevel(t *testing.T) {
 		})
 	}
 }
+
+func TestNewRunningPreservesExplicitUserParametersAndRedactsSecrets(t *testing.T) {
+	selected := []core.TestRequirement{{
+		ID:     "TR-001",
+		Params: map[string]any{"replicas": 5, "catalog_default": "default"},
+		UserParams: map[string]any{
+			"replicas": 5,
+			"password": "do-not-write",
+			"settings": map[string]any{"api_token": "also-private", "mode": "fast"},
+		},
+	}}
+	r := NewRunning("run", "2.0", core.Provenance{}, selected, "initial", "")
+	params := r.Executions[0].UserParameters
+	if params["replicas"] != 5 || params["password"] != "[REDACTED]" {
+		t.Fatalf("explicit values not preserved or credentials not redacted: %+v", params)
+	}
+	if _, ok := params["catalog_default"]; ok {
+		t.Fatalf("catalog default appeared as a user value: %+v", params)
+	}
+	nested := params["settings"].(map[string]any)
+	if nested["api_token"] != "[REDACTED]" || nested["mode"] != "fast" {
+		t.Fatalf("nested parameters were not sanitized: %+v", nested)
+	}
+}
+
+func TestMergeExecutionsUsesLatestUserParameters(t *testing.T) {
+	base := []core.RunExecution{
+		{TR: "TR-001", State: core.ExecutionAborted, UserParameters: map[string]any{"replicas": 5}},
+		{TR: "TR-002", State: core.ExecutionAborted, UserParameters: map[string]any{"replicas": 3}},
+	}
+	next := []core.RunExecution{{TR: "TR-001", State: core.ExecutionCompleted}}
+
+	got := mergeExecutions(base, next)
+	if len(got) != 2 {
+		t.Fatalf("got %d executions, want 2", len(got))
+	}
+	if got[0].TR != "TR-001" || len(got[0].UserParameters) != 0 {
+		t.Fatalf("latest empty parameters were not preserved: %+v", got[0])
+	}
+	if got[1].TR != "TR-002" || got[1].UserParameters["replicas"] != 3 {
+		t.Fatalf("execution absent from latest snapshot was not retained: %+v", got[1])
+	}
+}

@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -382,6 +383,10 @@ func newRunCmd() *cobra.Command {
 				selected = orchestrator.ResumeExecutionsWithOptions(selected, *prior, cfg.Scenario, retryFailed)
 				logger.Info("continue-from: selecting incomplete executions", "previously_selected", before, "resuming", len(selected), "skipped_completed", before-len(selected), "scenario", cfg.Scenario)
 			}
+			initialExecutions, err := orchestrator.ResolveExecutions(selected, cfg)
+			if err != nil {
+				return err
+			}
 			var attestations []core.Attestation
 			switch {
 			case prior != nil && len(prior.Attestations) > 0:
@@ -412,7 +417,7 @@ func newRunCmd() *cobra.Command {
 				partKind = "resume"
 			}
 			startedAt := time.Now().UTC().Format(time.RFC3339)
-			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, selected, partKind, startedAt)
+			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, initialExecutions, partKind, startedAt)
 			for i := range initial.Executions {
 				initial.Executions[i].Scenario = cfg.Scenario
 			}
@@ -613,6 +618,20 @@ func isInteractive(f *os.File) bool {
 }
 
 func writeReportFiles(outputDir string, rep core.Report, attestations []core.Attestation) error {
+	if rep.Status == core.RunStatusRunning {
+		return writeCheckpointFiles(outputDir, rep)
+	}
+	return writeReportFilesWithHTML(outputDir, rep, attestations, true)
+}
+
+func writeCheckpointFiles(outputDir string, rep core.Report) error {
+	if err := os.Remove(filepath.Join(outputDir, "report.html")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return writeReportFilesWithHTML(outputDir, rep, nil, false)
+}
+
+func writeReportFilesWithHTML(outputDir string, rep core.Report, attestations []core.Attestation, includeHTML bool) error {
 	report.RefreshLifecycle(&rep)
 	if len(attestations) > 0 {
 		if err := attestation.WriteFile(filepath.Join(outputDir, "attestations.json"), attestations); err != nil {
@@ -629,10 +648,12 @@ func writeReportFiles(outputDir string, rep core.Report, attestations []core.Att
 	}); err != nil {
 		return err
 	}
-	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.html"), 0o600, func(w io.Writer) error {
-		return report.WriteHTML(w, rep)
-	}); err != nil {
-		return err
+	if includeHTML {
+		if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.html"), 0o600, func(w io.Writer) error {
+			return report.WriteHTML(w, rep)
+		}); err != nil {
+			return err
+		}
 	}
 	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.junit.xml"), 0o600, func(w io.Writer) error {
 		return (report.JUnitExporter{}).Export(w, rep)

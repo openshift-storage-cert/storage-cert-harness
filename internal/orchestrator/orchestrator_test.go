@@ -177,7 +177,7 @@ func TestSelectByPartnerLevel(t *testing.T) {
 }
 
 func TestApplyOverridesDoesNotMutateCatalog(t *testing.T) {
-	orig := map[string]any{"iodepth": 1}
+	orig := map[string]any{"iodepth": 1, "runtime": 120}
 	trs := []core.TestRequirement{{ID: "TR-1", Params: orig}}
 	out := applyOverrides(trs, map[string]map[string]any{
 		"TR-1": {"iodepth": 32, "runtime": 120},
@@ -185,7 +185,10 @@ func TestApplyOverridesDoesNotMutateCatalog(t *testing.T) {
 	if out[0].Params["iodepth"] != 32 || out[0].Params["runtime"] != 120 {
 		t.Fatalf("override not applied: %+v", out[0].Params)
 	}
-	if orig["iodepth"] != 1 || len(orig) != 1 {
+	if out[0].UserParams["iodepth"] != 32 || out[0].UserParams["runtime"] != 120 {
+		t.Fatalf("user-supplied values not retained: %+v", out[0].UserParams)
+	}
+	if orig["iodepth"] != 1 || orig["runtime"] != 120 || len(orig) != 2 {
 		t.Fatalf("shared catalog params were mutated: %+v", orig)
 	}
 }

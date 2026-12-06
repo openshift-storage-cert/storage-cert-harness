@@ -44,7 +44,7 @@ func (c *reportCheckpoint) Save(snapshot core.Report) {
 	if c.outputDir == "" {
 		return
 	}
-	if err := writeReportFiles(c.outputDir, merged, nil); err != nil {
+	if err := writeCheckpointFiles(c.outputDir, merged); err != nil {
 		c.lastErr = err
 	}
 }

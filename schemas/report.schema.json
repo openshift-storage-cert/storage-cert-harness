@@ -80,6 +80,11 @@
           "tr": { "type": "string" },
           "variant": { "type": "string" },
           "scenario": { "type": "string" },
+          "user_parameters": {
+            "type": "object",
+            "description": "Explicit plan or variant values supplied for this execution; catalog defaults are omitted.",
+            "additionalProperties": true
+          },
           "state": { "enum": ["queued", "running", "completed", "aborted"] },
           "outcome": { "enum": ["pass", "fail", "error", "skip"] },
           "stage": { "type": "string" },

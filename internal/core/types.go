@@ -72,15 +72,16 @@ const (
 
 // RunExecution records progress for one selected TR/variant.
 type RunExecution struct {
-	TR        string         `json:"tr"`
-	Variant   string         `json:"variant,omitempty"`
-	Scenario  string         `json:"scenario,omitempty"`
-	State     ExecutionState `json:"state"`
-	Outcome   Outcome        `json:"outcome,omitempty"`
-	Stage     string         `json:"stage,omitempty"`
-	StartedAt string         `json:"started_at,omitempty"`
-	EndedAt   string         `json:"ended_at,omitempty"`
-	Reason    string         `json:"reason,omitempty"`
+	TR             string         `json:"tr"`
+	Variant        string         `json:"variant,omitempty"`
+	Scenario       string         `json:"scenario,omitempty"`
+	UserParameters map[string]any `json:"user_parameters,omitempty"`
+	State          ExecutionState `json:"state"`
+	Outcome        Outcome        `json:"outcome,omitempty"`
+	Stage          string         `json:"stage,omitempty"`
+	StartedAt      string         `json:"started_at,omitempty"`
+	EndedAt        string         `json:"ended_at,omitempty"`
+	Reason         string         `json:"reason,omitempty"`
 	// Artifacts are the result files this execution was graded from, relative
 	// to the run's working directory. They tie a verdict to the bytes behind
 	// it; absolute paths are never recorded (they leak the operator's home).
@@ -213,6 +214,9 @@ type TestRequirement struct {
 	// Params are the resolved per-TR tool params: catalog defaults overlaid with a
 	// plan's overrides — never serialized to the KB.
 	Params map[string]any `json:"-"`
+	// UserParams contains only values explicitly supplied by plan overrides or
+	// variants; catalog defaults are intentionally excluded.
+	UserParams map[string]any `json:"-"`
 }
 
 // Metric is a single normalized measurement emitted by a ResultParser. It is

@@ -13,7 +13,7 @@ import (
 
 func TestWriteReportFilesIncludesHTMLAndFlatJUnit(t *testing.T) {
 	dir := t.TempDir()
-	rep := core.Report{Verdicts: []core.Verdict{{TR: "EX-001", Item: "latency", Outcome: core.OutcomeFail}}}
+	rep := core.Report{Verdicts: []core.Verdict{{TR: "EX-001", Item: "sla:latency", Outcome: core.OutcomeFail}}}
 	if err := writeReportFiles(dir, rep, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +43,28 @@ func TestWriteReportFilesIncludesHTMLAndFlatJUnit(t *testing.T) {
 	}
 	if !strings.Contains(string(html), "EX-001") || !strings.Contains(string(html), "SLA failed") {
 		t.Fatalf("unexpected HTML report: %s", html)
+	}
+}
+
+func TestCheckpointOmitsHTMLUntilRunFinishes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.html")
+	if err := os.WriteFile(path, []byte("stale report"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rep := core.Report{RunID: "checkpoint", Status: core.RunStatusRunning}
+	if err := writeCheckpointFiles(dir, rep); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("report.html should be absent during a running checkpoint, stat err=%v", err)
+	}
+	rep.Status = core.RunStatusComplete
+	if err := writeReportFiles(dir, rep, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("report.html was not written after the run finished: %v", err)
 	}
 }
 

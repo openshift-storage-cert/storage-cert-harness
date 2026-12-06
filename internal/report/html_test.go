@@ -9,16 +9,19 @@ import (
 
 func TestWriteHTMLGroupsItemsByTRAndOutcome(t *testing.T) {
 	r := core.Report{
-		RunID:  "html-test",
-		Status: core.RunStatusPartial,
+		RunID:   "html-test",
+		Status:  core.RunStatusPartial,
+		Summary: core.Summary{Total: 5, Pass: 1, Fail: 2, Skip: 1, Error: 1},
 		Executions: []core.RunExecution{
-			{TR: "TR-001", State: core.ExecutionAborted, Reason: "tool stopped"},
+			{TR: "TR-001", State: core.ExecutionAborted, Reason: "tool stopped", UserParameters: map[string]any{"num_vms": 100}},
+			{TR: "TR-004", State: core.ExecutionAborted, Reason: "stopped after partial output"},
 		},
 		Verdicts: []core.Verdict{
 			{TR: "TR-002", Variant: "large", Scenario: "under-pressure", Item: "sla:latency", Outcome: core.OutcomePass},
 			{TR: "TR-002", Variant: "large", Scenario: "under-pressure", Item: "check:<script>", Outcome: core.OutcomeFail, Reason: "<unsafe>"},
 			{TR: "TR-003", Item: "check:capacity", Outcome: core.OutcomeSkip, Expected: "ready", Actual: "pending"},
 			{TR: "TR-004", Item: "sla:throughput", Outcome: core.OutcomeError, Reason: "measurement recorded", Actual: "84 MiB/s"},
+			{TR: "TR-005", Item: "sla:read_throughput", Outcome: core.OutcomeFail, Reason: "below limit", Expected: ">= 500 MiB/s", Actual: "420 MiB/s"},
 		},
 	}
 	var output strings.Builder
@@ -27,9 +30,12 @@ func TestWriteHTMLGroupsItemsByTRAndOutcome(t *testing.T) {
 	}
 	html := output.String()
 	for _, want := range []string{
-		"TR-001", "tool stopped", "TR-002 [large] · under-pressure", "sla:latency",
-		"SLA failed", "check:&lt;script&gt;", "&lt;unsafe&gt;", "TR-003", "Expected: ready · Actual: pending",
-		"TR-004", "Error / incomplete", "measurement recorded · Actual: 84 MiB/s",
+		"TR-001", "tool stopped", "No verdict was produced; execution aborted", "num_vms = 100",
+		"TR-002 [large] · under-pressure", "sla:latency", "Check failed — check:&lt;script&gt;", "&lt;unsafe&gt;",
+		"TR-003", "Expected: ready · Actual: pending", "TR-004", "Error / incomplete",
+		"measurement recorded · Actual: 84 MiB/s", "Execution did not complete; execution aborted: stopped after partial output",
+		"TR-005", "SLA failed — sla:read_throughput",
+		"Actual: 420 MiB/s", "Failed: 2", "Verdict items: 5",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("HTML missing %q: %s", want, html)
@@ -37,5 +43,31 @@ func TestWriteHTMLGroupsItemsByTRAndOutcome(t *testing.T) {
 	}
 	if strings.Contains(html, "<script>") {
 		t.Fatalf("HTML did not escape report content: %s", html)
+	}
+	if strings.Count(html, "<tr class=") != 5 {
+		t.Fatalf("expected one row per TR execution, got %d rows: %s", strings.Count(html, "<tr class="), html)
+	}
+}
+
+func TestWriteHTMLPassTakesPrecedenceOverSkip(t *testing.T) {
+	r := core.Report{
+		Status: core.RunStatusComplete,
+		Verdicts: []core.Verdict{
+			{TR: "TR-006", Item: "sla:latency", Outcome: core.OutcomePass},
+			{TR: "TR-006", Item: "check:manual", Outcome: core.OutcomeSkip},
+		},
+	}
+	var output strings.Builder
+	if err := WriteHTML(&output, r); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), `<tr class="pass"><th scope="row">TR-006</th>`) {
+		t.Fatalf("mixed pass/skip execution should be shown as passed: %s", output.String())
+	}
+}
+
+func TestWriteHTMLRejectsRunningReports(t *testing.T) {
+	if err := WriteHTML(&strings.Builder{}, core.Report{Status: core.RunStatusRunning}); err == nil {
+		t.Fatal("expected running report to be rejected")
 	}
 }

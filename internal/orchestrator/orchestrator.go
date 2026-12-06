@@ -70,7 +70,10 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 	executionStates := make(map[core.ExecutionKey]core.RunExecution, len(selected))
 	for _, tr := range selected {
 		key := core.ExecutionKey{TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario}
-		executionStates[key] = core.RunExecution{TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario, State: core.ExecutionQueued}
+		executionStates[key] = core.RunExecution{
+			TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario,
+			UserParameters: report.SanitizeUserParameters(tr.UserParams), State: core.ExecutionQueued,
+		}
 	}
 	incidents := []core.Incident{}
 
@@ -479,6 +482,10 @@ func applyOverrides(trs []core.TestRequirement, overrides map[string]map[string]
 		maps.Copy(merged, out[i].Params)
 		maps.Copy(merged, ov)
 		out[i].Params = merged
+		supplied := make(map[string]any, len(out[i].UserParams)+len(ov))
+		maps.Copy(supplied, out[i].UserParams)
+		maps.Copy(supplied, ov)
+		out[i].UserParams = supplied
 	}
 	return out
 }
@@ -880,6 +887,9 @@ func ResolveExecutions(trs []core.TestRequirement, cfg config.Config) ([]core.Te
 			copyTR.Params = make(map[string]any, len(tr.Params)+len(v.Params))
 			maps.Copy(copyTR.Params, tr.Params)
 			maps.Copy(copyTR.Params, v.Params)
+			copyTR.UserParams = make(map[string]any, len(tr.UserParams)+len(v.Params))
+			maps.Copy(copyTR.UserParams, tr.UserParams)
+			maps.Copy(copyTR.UserParams, v.Params)
 			out = append(out, copyTR)
 		}
 	}

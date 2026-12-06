@@ -130,8 +130,10 @@ results for submission:
 ```
 
 The output directory contains `report.junit.xml`, `report.junit.flat.xml`, `report.json`, `report.md`, `report.html`,
-and `run.log`. Open `report.html` in a browser for a table of TR outcomes, grouped
-into passed, SLA failed, skipped, and error or incomplete results. `run.log` contains harness log messages and stdout/stderr from
+and `run.log`. `report.html` is written after the run finishes. It shows one row
+per TR execution, with outcome details and explicitly supplied plan/variant
+parameters; catalog defaults are omitted. Failed checks and tool results are
+distinguished from SLA failures in the row details. `run.log` contains harness log messages and stdout/stderr from
 the kube-burner and kube-burner-ocp subprocesses. virtbench output is included
 through the harness logger. During a run, progress messages show completed and
 remaining plan executions; add `--verbose` (or `-v`) to include running and

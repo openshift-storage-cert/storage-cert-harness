@@ -69,7 +69,10 @@ func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []co
 		},
 	}
 	for _, tr := range selected {
-		run := core.RunExecution{TR: tr.ID, Variant: tr.Variant, State: core.ExecutionQueued}
+		run := core.RunExecution{
+			TR: tr.ID, Variant: tr.Variant, State: core.ExecutionQueued,
+			UserParameters: SanitizeUserParameters(tr.UserParams),
+		}
 		r.Executions = append(r.Executions, run)
 	}
 	return r
@@ -213,6 +216,48 @@ func ReadJSON(path string) (core.Report, error) {
 	return r, nil
 }
 
+// SanitizeUserParameters copies explicitly supplied values while redacting
+// credential-like keys before they can enter a report.
+func SanitizeUserParameters(params map[string]any) map[string]any {
+	if len(params) == 0 {
+		return nil
+	}
+	clean := make(map[string]any, len(params))
+	for key, value := range params {
+		if sensitiveParameterName(key) {
+			clean[key] = "[REDACTED]"
+			continue
+		}
+		clean[key] = sanitizeParameterValue(value)
+	}
+	return clean
+}
+
+func sensitiveParameterName(key string) bool {
+	key = strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "").Replace(key))
+	for _, marker := range []string{"secret", "password", "passwd", "token", "credential", "privatekey", "apikey", "passphrase", "authorization", "bearer"} {
+		if strings.Contains(key, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func sanitizeParameterValue(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		return SanitizeUserParameters(typed)
+	case []any:
+		clean := make([]any, len(typed))
+		for i, item := range typed {
+			clean[i] = sanitizeParameterValue(item)
+		}
+		return clean
+	default:
+		return value
+	}
+}
+
 // Merge combines a base report with a later one into a single certification
 // snapshot: it unions their verdicts and measurements, re-derives the summary /
 // level rollup / certified level, and carries one shared Environment and
@@ -298,8 +343,12 @@ func mergeComposition(base, next core.Report) core.RunComposition {
 
 func mergeExecutions(base, next []core.RunExecution) []core.RunExecution {
 	byKey := map[core.ExecutionKey]core.RunExecution{}
-	for _, e := range append(append([]core.RunExecution{}, base...), next...) {
+	for _, e := range base {
 		byKey[core.ExecutionKey{TR: e.TR, Variant: e.Variant, Scenario: e.Scenario}] = e
+	}
+	for _, e := range next {
+		key := core.ExecutionKey{TR: e.TR, Variant: e.Variant, Scenario: e.Scenario}
+		byKey[key] = e
 	}
 	out := make([]core.RunExecution, 0, len(byKey))
 	for _, e := range byKey {
