@@ -95,7 +95,10 @@ type provisioner struct{}
 func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
 	if selection, ok := core.GetAs[clustercheck.SnapshotSelection](bag, "snapshot_selection"); ok && rc.Backend != nil && rc.Backend.SnapshotClass != "" {
 		// Pin the resolved class for the whole run through a private profile.
-		created, err := prepareVMStorage(ctx, selection)
+		created, err := prepareVMStorage(ctx, selection, rc.ExecutionID)
+		if created != "" && rc.TrackStorageClass != nil {
+			rc.TrackStorageClass(created)
+		}
 		bag.Set("snapshot_storage_class", created)
 		if err != nil {
 			if rc.Logger != nil {

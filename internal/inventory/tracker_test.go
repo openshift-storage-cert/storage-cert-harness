@@ -1,0 +1,561 @@
+package inventory
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	snapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
+	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/rest"
+	"k8s.io/utils/ptr"
+)
+
+func refreshInventory(ctx context.Context, execution *ExecutionInventory) Inventory {
+	execution.observer.tracker.refresh(ctx)
+	return execution.Inventory()
+}
+
+func TestTrackerUsesDeclaredResourceForWatchAndLookup(t *testing.T) {
+	paths := make(chan string, 10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		if r.URL.Query().Get("watch") == "true" {
+			path += "?watch=true"
+		}
+		paths <- path
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("watch") == "true" {
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/bird") {
+			_, _ = w.Write([]byte(`{"apiVersion":"example.test/v1","kind":"Goose","metadata":{"name":"bird"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"apiVersion":"example.test/v1","kind":"GooseList","metadata":{"resourceVersion":"1"},"items":[]}`))
+	}))
+	defer server.Close()
+	client, err := dynamic.NewForConfig(&rest.Config{Host: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind := schema.GroupVersionKind{Group: "example.test", Version: "v1", Kind: "Goose"}
+	c := Collection{Kind: kind, Resource: "geese", Namespaced: true}
+	ctx, cancel := context.WithCancel(t.Context())
+	o := &Observer{ctx: ctx, cancel: cancel, unavailable: map[string]string{}, baselineGaps: map[schema.GroupVersionKind]string{}}
+	a := &attemptTracker{Tracker: &Tracker{client: client, collections: []Collection{c}}, o: o, collections: map[string]bool{}}
+	defer o.Close()
+	a.scope("work", c, "")
+	resource, err := a.resource(kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resource.Namespace("work").Get(ctx, "bird", metav1.GetOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"/apis/example.test/v1/namespaces/work/geese": false, "/apis/example.test/v1/namespaces/work/geese?watch=true": false, "/apis/example.test/v1/namespaces/work/geese/bird": false}
+	for !want["/apis/example.test/v1/namespaces/work/geese"] || !want["/apis/example.test/v1/namespaces/work/geese?watch=true"] || !want["/apis/example.test/v1/namespaces/work/geese/bird"] {
+		select {
+		case path := <-paths:
+			if _, ok := want[path]; !ok {
+				t.Fatalf("unexpected resource path %q", path)
+			}
+			want[path] = true
+		case <-time.After(5 * time.Second):
+			t.Fatalf("missing resource requests: %v", want)
+		}
+	}
+}
+
+func TestTrackerUsesNamespaceBaselineDespiteClockSkew(t *testing.T) {
+	configMapKind := corev1.SchemeGroupVersion.WithKind("ConfigMap")
+	api := NewTrackerTestAPI(t, namespaceKind, configMapKind)
+	tracker, err := NewTracker(api.Kubeconfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker.collections = api.collections
+	existing := fixtureObject(namespaceKind, "existing")
+	api.Publish(t, watch.Added, existing)
+	ns := fixtureObject(namespaceKind, "a")
+	ex, err := tracker.Begin(t.Context(), "attempt-1", []string{existing.GetName(), ns.GetName()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ex.Close()
+	ns.SetCreationTimestamp(metav1.NewTime(time.Now().Add(-5 * time.Second)))
+	api.Publish(t, watch.Added, ns)
+	child := fixtureObject(configMapKind, "a")
+	api.Publish(t, watch.Added, child)
+
+	s := refreshInventory(t.Context(), ex)
+	want := []string{string(child.GetUID()), string(ns.GetUID())}
+	if got := uids(s.Survivors); !slices.Equal(got, want) || len(s.Gaps) != 0 {
+		t.Fatalf("survivors %v, gaps %v; want %v and no gaps", got, s.Gaps, want)
+	}
+	api.Publish(t, watch.Deleted, child)
+	api.Publish(t, watch.Deleted, ns)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	s, err = ex.WaitForDeletion(ctx)
+	if err != nil || len(s.Survivors) != 0 || !slices.Equal(uids(s.History), want) || len(s.Gaps) != 0 {
+		t.Fatalf("after deletion: history %v, survivors %v, gaps %v, err %v", uids(s.History), uids(s.Survivors), s.Gaps, err)
+	}
+}
+
+func TestDoneReflectsCurrentInventory(t *testing.T) {
+	api := NewTrackerTestAPI(t, namespaceKind)
+	tracker, err := NewTracker(api.Kubeconfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker.collections = api.collections
+	ns := fixtureObject(namespaceKind, "a")
+	execution, err := tracker.Begin(t.Context(), "attempt-1", []string{ns.GetName()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer execution.Close()
+	api.Publish(t, watch.Added, ns)
+	execution.observer.tracker.refresh(t.Context())
+	status := execution.Done()
+	if status.Done || len(status.Inventory.Survivors) != 1 {
+		t.Fatalf("live namespace: %+v", status)
+	}
+	api.Publish(t, watch.Deleted, ns)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	eventually(t, ctx, func() bool {
+		execution.observer.tracker.refresh(ctx)
+		return execution.Done().Done
+	})
+}
+
+func TestTrackerTwoDisks(t *testing.T) {
+	for _, podFirst := range []bool{true, false} {
+		t.Run(fmt.Sprint("scheduledFirst=", podFirst), func(t *testing.T) {
+			kinds := []schema.GroupVersionKind{namespaceKind, podKind, claimKind, volumeKind, attachmentKind}
+			api := NewTrackerTestAPI(t, kinds...)
+			tracker, err := NewTracker(api.Kubeconfig())
+			if err != nil {
+				t.Fatal(err)
+			}
+			tracker.collections = api.collections
+			ex, err := tracker.Begin(t.Context(), "attempt-1", []string{"namespace-a"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ex.Close()
+			ns := fixtureObject(namespaceKind, "a")
+			api.Publish(t, watch.Added, ns)
+			foreign := fixtureObject(volumeKind, "foreign")
+			api.Publish(t, watch.Added, foreign)
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "vm", Namespace: ns.GetName(), UID: "pod"}, Spec: corev1.PodSpec{NodeName: "worker"}}
+			pod.SetGroupVersionKind(podKind)
+			var claims, pvs, attachments []apiObject
+			for _, side := range []string{"a", "b"} {
+				claim := fixtureObject(claimKind, side).(*corev1.PersistentVolumeClaim)
+				claim.Namespace = ns.GetName()
+				pv := fixtureObject(volumeKind, side).(*corev1.PersistentVolume)
+				pv.Spec.ClaimRef.Namespace = claim.Namespace
+				pv.Spec.CSI = &corev1.CSIPersistentVolumeSource{VolumeHandle: side, Driver: "driver"}
+				claims = append(claims, claim)
+				pvs = append(pvs, pv)
+				va := fixtureObject(attachmentKind, side).(*storagev1.VolumeAttachment)
+				va.Name = fmt.Sprintf("csi-%x", sha256.Sum256([]byte(side+"driverworker")))
+				va.Spec.Attacher = "driver"
+				va.Spec.NodeName = "worker"
+				api.Publish(t, watch.Added, va)
+				attachments = append(attachments, va)
+				pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: side, VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: claim.Name}}})
+			}
+			if podFirst {
+				api.Publish(t, watch.Added, pod)
+			}
+			for i, claim := range claims {
+				api.Publish(t, watch.Added, claim)
+				api.Publish(t, watch.Added, pvs[i])
+			}
+			if !podFirst {
+				api.Publish(t, watch.Added, pod)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			eventually(t, ctx, func() bool {
+				ids := uids(refreshInventory(ctx, ex).Survivors)
+				return slices.Contains(ids, string(attachments[0].GetUID())) && slices.Contains(ids, string(attachments[1].GetUID()))
+			})
+			api.Publish(t, watch.Deleted, pod)
+			for i, claim := range claims {
+				api.Publish(t, watch.Deleted, claim)
+				api.Publish(t, watch.Deleted, pvs[i])
+			}
+			api.Publish(t, watch.Deleted, ns)
+			for _, va := range attachments {
+				api.Publish(t, watch.Deleted, va)
+			}
+			s, err := ex.WaitForDeletion(ctx)
+			if err != nil || len(s.Survivors) != 0 || len(s.Gaps) != 0 || len(s.History) != 8 {
+				t.Fatalf("cleanup %+v err=%v", s, err)
+			}
+			api.CheckScopedRequests(t)
+		})
+	}
+}
+
+func TestLiveTrackerBoundPV(t *testing.T) {
+	config, sc := os.Getenv("TRACKER_TEST_KUBECONFIG"), os.Getenv("TRACKER_TEST_STORAGE_CLASS")
+	if config == "" || sc == "" {
+		t.Skip("set TRACKER_TEST_KUBECONFIG and TRACKER_TEST_STORAGE_CLASS")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	tr, err := NewTracker(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.collections = slices.DeleteFunc(tr.collections, func(c Collection) bool {
+		return c.Kind != namespaceKind && c.Kind != claimKind && c.Kind != podKind && c.Kind != volumeKind && c.Kind != attachmentKind
+	})
+	name := fmt.Sprintf("tracker-test-%d", time.Now().UnixNano())
+	ex, err := tr.Begin(ctx, name, []string{name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ex.Close()
+	create := func(obj apiObject) *unstructured.Unstructured {
+		k := obj.GetObjectKind().GroupVersionKind()
+		raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := ex.observer.tracker.resource(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := &unstructured.Unstructured{Object: raw}
+		var made *unstructured.Unstructured
+		if obj.GetNamespace() == "" {
+			made, err = c.Create(ctx, u, metav1.CreateOptions{})
+		} else {
+			made, err = c.Namespace(obj.GetNamespace()).Create(ctx, u, metav1.CreateOptions{})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{ExecutionLabel: name}}}
+	ns.SetGroupVersionKind(namespaceKind)
+	uid := create(ns).GetUID()
+	del := metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}}
+	namespaces, err := ex.observer.tracker.resource(namespaceKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		err := namespaces.Delete(ctx, name, del)
+		if err != nil && !apierrors.IsNotFound(err) {
+			t.Error(err)
+		}
+	})
+	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "disk", Namespace: name}, Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: ptr.To(sc), AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Mi")}}}}
+	claim.SetGroupVersionKind(claimKind)
+	claimUID := create(claim).GetUID()
+	var pvUID types.UID
+	eventually(t, ctx, func() bool {
+		for _, r := range ex.Inventory().Survivors {
+			if r.GroupVersionKind() == volumeKind {
+				pvUID = r.UID
+				return true
+			}
+		}
+		return false
+	})
+	if err := namespaces.Delete(ctx, name, del); err != nil {
+		t.Fatal(err)
+	}
+	s, err := ex.WaitForDeletion(ctx)
+	if err != nil || len(s.Gaps) != 0 || len(s.Survivors) != 0 || !slices.Contains(uids(s.History), string(claimUID)) || !slices.Contains(uids(s.History), string(pvUID)) {
+		t.Fatalf("cleanup: %+v %v", s, err)
+	}
+	t.Logf("confirmed namespace %s, claim %s, PV %s deleted", name, claimUID, pvUID)
+}
+
+// A claim may bind after teardown has begun; its PV then holds the gate independently.
+func TestTrackerClaimBindsDuringCleanup(t *testing.T) {
+	api := NewTrackerTestAPI(t, namespaceKind, claimKind, volumeKind)
+	tracker, err := NewTracker(api.Kubeconfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker.collections = api.collections
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	ns := fixtureObject(namespaceKind, "a")
+	ex, err := tracker.Begin(ctx, "attempt-1", []string{ns.GetName()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ex.Close()
+	api.Publish(t, watch.Added, ns)
+	claim := fixtureObject(claimKind, "a").(*corev1.PersistentVolumeClaim)
+	pv := fixtureObject(volumeKind, "a")
+	claim.Spec.VolumeName = ""
+	api.Publish(t, watch.Added, claim)
+	eventually(t, ctx, func() bool { return len(refreshInventory(ctx, ex).Survivors) == 2 })
+	type result struct {
+		snapshot Inventory
+		err      error
+	}
+	done := make(chan result, 1)
+	go func() { s, err := ex.WaitForDeletion(ctx); done <- result{s, err} }()
+	claim.Spec.VolumeName = pv.GetName()
+	api.Publish(t, watch.Modified, claim)
+	api.Publish(t, watch.Added, pv)
+	api.WaitForRead(t, string(pv.GetUID()))
+	api.Publish(t, watch.Deleted, claim)
+	api.Publish(t, watch.Deleted, ns)
+	eventually(t, ctx, func() bool {
+		return slices.Equal(uids(refreshInventory(ctx, ex).Survivors), []string{string(pv.GetUID())})
+	})
+	select {
+	case got := <-done:
+		t.Fatalf("cleanup released while PV was alive: %+v", got)
+	default:
+	}
+	api.Publish(t, watch.Deleted, pv)
+	select {
+	case got := <-done:
+		if got.err != nil || len(got.snapshot.Gaps) != 0 || len(got.snapshot.Survivors) != 0 || len(got.snapshot.History) != 3 {
+			t.Fatalf("final cleanup: %+v", got)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	api.CheckScopedRequests(t)
+}
+
+func TestTrackerSharedSnapshotAndTemporaryClass(t *testing.T) {
+	api := NewTrackerTestAPI(t, namespaceKind, snapshotKind, contentKind, classKind, profileKind)
+	tr, err := NewTracker(api.Kubeconfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.collections = api.collections
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	ex, err := tr.Begin(ctx, "attempt-1", []string{"workload"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ex.Close()
+	if err := ex.TrackSnapshotNamespace("namespace-shared"); err != nil {
+		t.Fatal(err)
+	}
+	foreign := fixtureObject(snapshotKind, "other")
+	foreign.SetNamespace("namespace-shared")
+	api.Publish(t, watch.Added, foreign)
+	snap := fixtureObject(snapshotKind, "shared").(*snapshotv1.VolumeSnapshot)
+	content := fixtureObject(contentKind, "shared")
+	snap.SetLabels(map[string]string{ExecutionLabel: "attempt-1"})
+	snap.Status = &snapshotv1.VolumeSnapshotStatus{BoundVolumeSnapshotContentName: ptr.To(content.GetName())}
+	class := fixtureObject(classKind, "shared")
+	profile := fixtureObject(profileKind, "shared")
+	ex.TrackStorageClass(class.GetName())
+	owned := []apiObject{snap, content, class, profile}
+	for _, obj := range owned {
+		api.Publish(t, watch.Added, obj)
+	}
+	eventually(t, ctx, func() bool { return len(refreshInventory(ctx, ex).Survivors) == len(owned) })
+	for _, obj := range owned {
+		api.Publish(t, watch.Deleted, obj)
+	}
+	s, err := ex.WaitForDeletion(ctx)
+	if err != nil || len(s.Survivors) != 0 || len(s.History) != 4 || len(s.Gaps) != 0 {
+		t.Fatalf("cleanup %+v err=%v", s, err)
+	}
+	api.CheckScopedRequests(t)
+}
+
+func TestTrackerContinuesAfterCleanupTimeout(t *testing.T) {
+	api := NewTrackerTestAPI(t, namespaceKind, claimKind, volumeKind)
+	tracker, err := NewTracker(api.Kubeconfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker.collections = api.collections
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	first, err := tracker.Begin(ctx, "attempt-1", []string{"namespace-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	namespaceA := fixtureObject(namespaceKind, "a")
+	claimA := fixtureObject(claimKind, "a")
+	volumeA := fixtureObject(volumeKind, "a")
+	api.Publish(t, watch.Added, namespaceA)
+	api.Publish(t, watch.Added, claimA)
+	api.Publish(t, watch.Added, volumeA)
+	eventually(t, ctx, func() bool {
+		return slices.Equal(uids(first.Inventory().Survivors), []string{"Namespace-a", "PersistentVolume-a", "PersistentVolumeClaim-a"})
+	})
+
+	wait, stopWait := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stopWait()
+	if _, err := first.WaitForDeletion(wait); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected cleanup timeout, got %v", err)
+	}
+
+	second, err := tracker.Begin(ctx, "attempt-2", []string{"namespace-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	namespaceB := fixtureObject(namespaceKind, "b")
+	namespaceB.SetLabels(map[string]string{ExecutionLabel: "attempt-2"})
+	api.Publish(t, watch.Added, namespaceB)
+	eventually(t, ctx, func() bool {
+		return slices.Equal(uids(second.Inventory().Survivors), []string{"Namespace-b"})
+	})
+
+	api.Publish(t, watch.Deleted, volumeA)
+	eventually(t, ctx, func() bool {
+		inventory := first.Inventory()
+		return slices.Equal(uids(inventory.Survivors), []string{"Namespace-a", "PersistentVolumeClaim-a"}) &&
+			slices.Equal(uids(inventory.History), []string{"Namespace-a", "PersistentVolume-a", "PersistentVolumeClaim-a"})
+	})
+	if got := uids(second.Inventory().History); !slices.Equal(got, []string{"Namespace-b"}) {
+		t.Fatalf("second attempt includes first attempt resources: %v", got)
+	}
+	api.CheckScopedRequests(t)
+}
+
+func TestDoneReportsGapWithoutWaiting(t *testing.T) {
+	ledger := New("attempt-1")
+	ledger.RecordGap(claimKind, "watch history expired", nil)
+	observer := &Observer{}
+	execution := &ExecutionInventory{observer: observer, ledger: ledger}
+	status := execution.Done()
+	if !status.Done || len(status.Inventory.Gaps) != 1 {
+		t.Fatalf("completion with coverage gap: %+v", status)
+	}
+	inventory, err := execution.WaitForDeletion(t.Context())
+	if err != nil || len(inventory.Gaps) != 1 {
+		t.Fatalf("waiting with coverage gap: %+v, %v", inventory, err)
+	}
+}
+
+func TestTrackerDiscoversPVWithUIDLessClaimReference(t *testing.T) {
+	api := NewTrackerTestAPI(t, namespaceKind, claimKind, volumeKind)
+	tracker, err := NewTracker(api.Kubeconfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker.collections = api.collections
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	execution, err := tracker.Begin(ctx, "attempt-1", []string{"namespace-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer execution.Close()
+	ns := fixtureObject(namespaceKind, "a")
+	claim := fixtureObject(claimKind, "a")
+	pv := fixtureObject(volumeKind, "a").(*corev1.PersistentVolume)
+	pv.Spec.ClaimRef.UID = ""
+	api.Publish(t, watch.Added, ns)
+	api.Publish(t, watch.Added, claim)
+	api.Publish(t, watch.Added, pv)
+	eventually(t, ctx, func() bool {
+		result := refreshInventory(ctx, execution)
+		return slices.Contains(uids(result.Survivors), string(pv.UID)) && len(result.Gaps) == 0
+	})
+	api.CheckScopedRequests(t)
+}
+
+func TestTrackerReportsAndClearsUnresolvedReference(t *testing.T) {
+	api := NewTrackerTestAPI(t, namespaceKind, claimKind, volumeKind)
+	tracker, err := NewTracker(api.Kubeconfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker.collections = api.collections
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	execution, err := tracker.Begin(ctx, "attempt-1", []string{"namespace-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer execution.Close()
+	ns := fixtureObject(namespaceKind, "a")
+	claim := fixtureObject(claimKind, "a")
+	pv := fixtureObject(volumeKind, "a").(*corev1.PersistentVolume)
+	pv.Spec.ClaimRef.UID = ""
+	pv.Spec.ClaimRef.Name = "other-claim"
+	api.Publish(t, watch.Added, ns)
+	api.Publish(t, watch.Added, claim)
+	api.Publish(t, watch.Added, pv)
+	eventually(t, ctx, func() bool {
+		result := refreshInventory(ctx, execution)
+		return len(result.Gaps) == 1 && strings.Contains(result.Gaps[0], "cannot resolve") &&
+			!slices.Contains(uids(result.Survivors), string(pv.UID))
+	})
+	pv.Spec.ClaimRef.Name = claim.GetName()
+	api.Publish(t, watch.Modified, pv)
+	eventually(t, ctx, func() bool {
+		result := refreshInventory(ctx, execution)
+		return len(result.Gaps) == 0 && slices.Contains(uids(result.Survivors), string(pv.UID))
+	})
+}
+
+func TestWorkloadCollectionScopes(t *testing.T) {
+	clusterScoped := map[schema.GroupVersionKind]bool{
+		namespaceKind:  true,
+		volumeKind:     true,
+		attachmentKind: true,
+		classKind:      true,
+		profileKind:    true,
+		contentKind:    true,
+	}
+	seen := make(map[schema.GroupVersionKind]bool)
+	for _, collection := range WorkloadCollections() {
+		if seen[collection.Kind] {
+			t.Errorf("duplicate collection: %s", collection.Kind)
+		}
+		seen[collection.Kind] = true
+		if collection.Namespaced == clusterScoped[collection.Kind] {
+			t.Errorf("incorrect namespace scope for %s", collection.Kind)
+		}
+	}
+	for kind := range clusterScoped {
+		if !seen[kind] {
+			t.Errorf("missing cluster-scoped collection: %s", kind)
+		}
+	}
+}

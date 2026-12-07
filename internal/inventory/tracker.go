@@ -67,6 +67,7 @@ func (t *Tracker) NewSession(ctx context.Context, sink EventSink, labels ...stri
 	ctx, cancel := context.WithCancel(ctx)
 	o := &Observer{ctx: ctx, cancel: cancel, resolver: sink, unavailable: make(map[string]string)}
 	a := &attemptTracker{Tracker: t, o: o, executionLabels: slices.Clone(labels), wake: make(chan struct{}, 1), targets: map[TrackedLookup]types.UID{}, collections: map[string]bool{}, errors: map[TrackedLookup]string{}, queue: workqueue.NewTyped[TrackedLookup]()}
+	o.tracker = a
 	return &Session{tracker: a}, nil
 }
 

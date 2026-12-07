@@ -403,14 +403,14 @@ func TestBuildRunCmd_UsesHostBinaryRegardlessOfEnvironment(t *testing.T) {
 		t.Fatalf("write kube-burner: %v", err)
 	}
 	t.Setenv("PATH", dir)
-	cmd, err := buildRunCmd(context.Background(), &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}, nil, dir, "TR-VIRT-010")
+	cmd, err := buildRunCmd(context.Background(), &core.RunCtx{ExecutionID: "attempt-a", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}, nil, dir, "TR-VIRT-010")
 	if err != nil {
 		t.Fatalf("buildRunCmd: %v", err)
 	}
 	if filepath.Base(cmd.Path) != "kube-burner" {
 		t.Fatalf("command path = %q, want kube-burner", cmd.Path)
 	}
-	if got, want := strings.Join(cmd.Args, " "), binary+" init -c "+filepath.Join(dir, "TR-VIRT-010", "config.yaml"); got != want {
+	if got, want := strings.Join(cmd.Args, " "), binary+" init -c "+filepath.Join(dir, "TR-VIRT-010", "config.yaml")+" --uuid attempt-a"; got != want {
 		t.Errorf("command args = %q, want %q", got, want)
 	}
 }
