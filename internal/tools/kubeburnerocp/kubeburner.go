@@ -2,6 +2,7 @@
 package kubeburnerocp
 
 import (
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
@@ -23,6 +24,18 @@ func init() {
 	}
 	evals["TR-VIRT-019"] = virtParallelEvaluator{}
 	registry.Register(stages.ToolIntegration{
+		ExecutionLabel: func(core.TestRequirement) string { return "kube-burner.io/uuid" },
+		WorkloadNamespaces: func(tr core.TestRequirement, id string) ([]string, error) {
+			p := resolveParams([]core.TestRequirement{tr})
+			name := p.Workload
+			if name == WorkloadVirtParallel {
+				if override, ok := asString(p.Raw["namespace"]); ok && override != "" {
+					name = override
+				}
+			}
+			return []string{name}, nil
+		},
+		LiveCluster:       stages.DefaultCluster,
 		Name:              "kube-burner-ocp",
 		Provides:          provides,
 		Preflight:         preflight{},

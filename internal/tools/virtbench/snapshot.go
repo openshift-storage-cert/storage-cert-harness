@@ -170,7 +170,7 @@ func (c *snapshotClone) resolveSource(ctx context.Context, v map[string]any) (ma
 
 // prepare creates only new snapshots; source PVCs and DataSources are read-only.
 // Created is populated before waiting so partial failures are cleaned up too.
-func (c *snapshotClone) prepare(ctx context.Context, root string) (string, error) {
+func (c *snapshotClone) prepare(ctx context.Context, root, executionID string) (string, error) {
 	for i := range c.Volumes {
 		source, ok := c.Sources[i]
 		if !ok {
@@ -181,7 +181,7 @@ func (c *snapshotClone) prepare(ctx context.Context, root string) (string, error
 			return "", err
 		}
 		data, err := manifest.Render(vmRenderer, "volume-snapshot.yaml", templateSource, map[string]any{
-			"NAMESPACE": source.Namespace, "PVC_NAME": source.Name, "SNAPSHOT_CLASS": c.Selection.SnapshotClass,
+			"EXECUTION_ID": executionID, "NAMESPACE": source.Namespace, "PVC_NAME": source.Name, "SNAPSHOT_CLASS": c.Selection.SnapshotClass,
 		})
 		if err != nil {
 			return "", err

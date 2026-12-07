@@ -1,7 +1,6 @@
 // Package example is the reference tool integration. Copy this package to add a
 // real tool: implement the stage adapters you need, declare the tool's released
-// image and the test ids it Provides, and register it in init(). Everything
-// here runs with no live cluster so it is safe to use as a smoke test.
+// image and the test ids it Provides, and register it in init(). The default smoke test runs offline.
 //
 // Bag contract (see decisions/0003):
 //   - provisioner writes  "namespace" (string)
@@ -30,16 +29,18 @@ var sampleResults []byte
 
 func init() {
 	registry.Register(stages.ToolIntegration{
-		Name:         "example",
-		Image:        "quay.io/example/harness-example:latest",                   // overridable; fallback Containerfile only if no upstream image
-		Provides:     []string{"EX-001", "EX-002", "EX-003", "EX-004", "EX-006"}, // TR ids this integration runs
-		Preflight:    preflight{},
-		Provisioner:  provisioner{},
-		Runner:       runner{},
-		LogCollector: collector{},
-		ResultParser: parser{},
-		Teardown:     teardown{},
-		ParallelSafe: true, // offline demo tool; safe to overlap
+		Name:               "example",
+		WorkloadNamespaces: func(tr core.TestRequirement, id string) ([]string, error) { return []string{"example-" + id}, nil },
+		LiveCluster:        liveCluster,
+		Image:              "quay.io/example/harness-example:latest",                   // overridable; fallback Containerfile only if no upstream image
+		Provides:           []string{"EX-001", "EX-002", "EX-003", "EX-004", "EX-006"}, // TR ids this integration runs
+		Preflight:          preflight{},
+		Provisioner:        provisioner{},
+		Runner:             runner{},
+		LogCollector:       collector{},
+		ResultParser:       parser{},
+		Teardown:           teardown{},
+		ParallelSafe:       true, // offline demo tool; safe to overlap
 	})
 }
 
@@ -52,7 +53,12 @@ func (preflight) Check(_ context.Context, rc *core.RunCtx, _ *core.Bag, _ []core
 
 type provisioner struct{}
 
-func (provisioner) Provision(_ context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
+func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) error {
+	if len(trs) == 1 {
+		if kc, live := liveCluster(trs[0]); live {
+			return provisionCleanup(ctx, rc, bag, kc)
+		}
+	}
 	ns := "example-" + rc.RunID
 	bag.Set("namespace", ns)
 	rc.Logger.Debug("example: provisioned", "namespace", ns)
@@ -111,7 +117,10 @@ func (parser) Parse(_ context.Context, _ *core.RunCtx, _ *core.Bag, logs core.Lo
 
 type teardown struct{}
 
-func (teardown) Teardown(_ context.Context, rc *core.RunCtx, bag *core.Bag) error {
+func (teardown) Teardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) error {
+	if fixture, ok := core.GetAs[cleanupFixture](bag, "cleanup_fixture"); ok {
+		return fixture.remove(ctx)
+	}
 	if ns, ok := core.GetAs[string](bag, "namespace"); ok {
 		rc.Logger.Debug("example: torn down", "namespace", ns)
 	}

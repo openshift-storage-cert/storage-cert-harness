@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -114,5 +115,21 @@ func TestParsePVCDensityIterationCount(t *testing.T) {
 				t.Fatalf("unexpected parsed result: %+v", results)
 			}
 		})
+	}
+}
+
+func TestWorkloadCommandPassesExecutionUUID(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "kube-burner-ocp"), []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	rc := &core.RunCtx{ExecutionID: "attempt-b", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	cmd, err := buildRunCmd(t.Context(), rc, []string{"pvc-density", "--iterations=1"}, dir, "job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(cmd.Args[1:], []string{"pvc-density", "--iterations=1", "--uuid", "attempt-b"}) {
+		t.Fatal(cmd.Args)
 	}
 }

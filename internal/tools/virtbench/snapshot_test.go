@@ -69,7 +69,7 @@ spec:
 		t.Fatal(err)
 	}
 	c := &snapshotClone{Template: docs[0], Snapshots: map[string]cloneSource{"0": {Name: "existing", Namespace: "images"}}}
-	path, err := c.prepare(t.Context(), t.TempDir())
+	path, err := c.prepare(t.Context(), t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSnapshotCloneUsesExplicitClassAndPreservesBlankDisk(t *testing.T) {
 			t.Fatalf("preflight mutation/wrong context: %s", line)
 		}
 	}
-	path, err := c.prepare(context.Background(), t.TempDir())
+	path, err := c.prepare(context.Background(), t.TempDir(), "snapshot-attempt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +122,9 @@ func TestSnapshotCloneUsesExplicitClassAndPreservesBlankDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	var snapshot struct {
+		Metadata struct {
+			Labels map[string]string `yaml:"labels"`
+		} `yaml:"metadata"`
 		Spec struct {
 			Class  string `yaml:"volumeSnapshotClassName"`
 			Source struct {
@@ -132,7 +135,7 @@ func TestSnapshotCloneUsesExplicitClassAndPreservesBlankDisk(t *testing.T) {
 	if err := yaml.Unmarshal(data, &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Spec.Class != "nondefault" || snapshot.Spec.Source.PVC != "source-pvc" {
+	if snapshot.Metadata.Labels["storage-cert.openshift.io/execution-id"] != "snapshot-attempt" || snapshot.Spec.Class != "nondefault" || snapshot.Spec.Source.PVC != "source-pvc" {
 		t.Fatalf("snapshot=%s", data)
 	}
 	data, err = os.ReadFile(path)
@@ -192,7 +195,7 @@ func TestSnapshotCloneCleanupAfterWaitFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.prepare(context.Background(), t.TempDir()); err == nil {
+	if _, err := c.prepare(context.Background(), t.TempDir(), "snapshot-attempt"); err == nil {
 		t.Fatal("expected wait failure")
 	}
 	ctx, cancel := context.WithCancel(context.Background())

@@ -13,6 +13,14 @@
     "backend": { "type": "string", "description": "name of the active backend (optional)" },
     "scenario": { "type": "string", "description": "run label stamped onto every verdict (e.g. under-pressure); distinguishes merged runs of the same TR" },
     "concurrency": { "type": "integer", "minimum": 0 },
+    "cleanup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout": { "type": "string", "description": "Maximum wait after each live teardown, e.g. 15s. Defaults to 30m. Use 0s for an unlimited wait." },
+        "on_timeout": { "enum": ["stop", "continue"], "default": "continue" }
+      }
+    },
     "select": { "$ref": "#/$defs/selector" },
     "report_metrics": {
       "type": "object",

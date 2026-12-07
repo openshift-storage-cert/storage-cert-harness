@@ -5,6 +5,9 @@ metadata:
   namespace: {{ .NAMESPACE | quote }}
   labels:
     app.kubernetes.io/managed-by: storage-cert-harness
+{{- with index . "EXECUTION_ID" }}
+    storage-cert.openshift.io/execution-id: {{ . | quote }}
+{{- end }}
 spec:
   volumeSnapshotClassName: {{ .SNAPSHOT_CLASS | quote }}
   source:
