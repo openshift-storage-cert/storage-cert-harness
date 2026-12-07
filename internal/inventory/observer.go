@@ -29,14 +29,18 @@ type Collection struct {
 
 // Observer shares a plan’s collection watches across its execution inventories.
 type Observer struct {
-	resolver    EventSink
-	changed     chan struct{}
-	collections []collection
-	ctx         context.Context
-	mu          sync.Mutex
-	unavailable map[string]string
-	cancel      context.CancelFunc
-	workers     sync.WaitGroup
+	tracker      *attemptTracker
+	first        *ExecutionInventory
+	ledgers      map[string]*Ledger
+	baselineGaps map[schema.GroupVersionKind]string
+	resolver     EventSink
+	changed      chan struct{}
+	collections  []collection
+	ctx          context.Context
+	mu           sync.Mutex
+	unavailable  map[string]string
+	cancel       context.CancelFunc
+	workers      sync.WaitGroup
 }
 
 func (o *Observer) Close() {
@@ -157,6 +161,9 @@ func (o *Observer) record(event watch.EventType, item Object, seed bool) error {
 }
 
 func (o *Observer) markGap(kind schema.GroupVersionKind, reason string) {
+	if o.baselineGaps != nil {
+		o.baselineGaps[kind] = reason
+	}
 	o.resolver.MarkGap(kind, reason)
 }
 
@@ -209,6 +216,7 @@ func (o *Observer) follow(ctx context.Context, c collection, ready func()) {
 				err = o.reconcile(current, fresh, first && current == nil)
 				if err == nil {
 					current = fresh
+					delete(o.baselineGaps, c.Kind)
 					delete(o.unavailable, c.description())
 				}
 			}
