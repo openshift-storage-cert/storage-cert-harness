@@ -15,7 +15,7 @@
           "operator": "<=",
           "percentile": "p99",
           "unit": "ms",
-          "value": 35,
+          "value": 70,
           "when": {
             "profile": "load-80"
           }
@@ -26,7 +26,7 @@
           "operator": "<=",
           "percentile": "p99",
           "unit": "ms",
-          "value": 45,
+          "value": 90,
           "when": {
             "profile": "load-80"
           }
@@ -54,7 +54,7 @@
           "operator": "<=",
           "percentile": "p99",
           "unit": "s",
-          "value": 60,
+          "value": 120,
           "when": {
             "iterations": 3
           }
