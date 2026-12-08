@@ -44,6 +44,7 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 		return core.Report{}, err
 	}
 	progress := newProgressTracker(rc.Logger, selected)
+	rc.Scenario = cfg.Scenario
 
 	var scorable []core.TestRequirement
 	var verdicts []core.Verdict
@@ -177,9 +178,8 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 				executionStates[key] = execution
 			}
 			stateMu.Unlock()
-			// Persist immediately: a run that stops between collection and the
-			// next stage change would otherwise leave a report that cannot say
-			// which results had already been gathered.
+			// Checkpoint grading inputs and diagnostics immediately. A timeout
+			// in Run can bypass collection and the next stage change.
 			checkpoint(core.RunStatusRunning)
 		}
 		if externalArtifactRecorder != nil {

@@ -757,6 +757,25 @@ Keep **all files** in both trees for submission and troubleshooting.
 | `.../report/` | `report.json`, `report.md`, `report.junit.xml`, `run.log`, and any report-side artifacts the harness writes. |
 | `.../work/` | Tool workdir output (kube-burner / virtbench result files, variant subdirs, and other files created during the run). |
 
+If the TR-VIRT-004 workload starts and then fails or times out, find
+`migration-readiness.json` in that execution's
+`artifacts` array in `report.json`. Open the relative path under **that
+attempt's** profile `work/` directory. The run log also identifies the file.
+JUnit attaches the execution's artifact paths to each of its verdicts, so the
+check and the SLA can point to the same **timeout diagnostic evidence**.
+
+Match the part, benchmark UUID and watcher runid before using the observations.
+`first_observed` preserves early blocking reasons and object UIDs.
+`latest_complete` contains the last verified complete set of reads.
+`latest_partial` lists unsuccessful queries and can undercount objects.
+`last_identity_error` explains when the harness could not attribute the
+namespace to the attempt. Follow `related_uids` between events, pods, claims,
+DataVolumes and VMs. The child's markers show which jobs and waits it reached.
+If the workload completes and only the duration SLA fails, open the job
+summary linked in the execution's `artifacts`. Compare the `migrate-vms`
+elapsed time with the duration in that attempt's standalone report.
+A continued report can carry a measurement from an earlier attempt.
+
 After **load-80**:
 
 ```text

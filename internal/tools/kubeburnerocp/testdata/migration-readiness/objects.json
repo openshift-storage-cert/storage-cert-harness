@@ -1,0 +1,34 @@
+{
+  "virtualmachines": [
+    {
+      "metadata": {"name":"migrating-1","uid":"vm1","namespace":"virt-migration","labels":{"kube-burner.io/uuid":"benchmark","kube-burner.io/runid":"watcher","kube-burner.io/job":"create-migrating-vms"}},
+      "spec": {
+        "dataVolumeTemplates":[{"metadata":{"name":"root"},"spec":{"storage":{"accessModes":["ReadWriteMany"],"storageClassName":"sc-iscsi"}}}],
+        "template":{"spec":{"volumes":[{"dataVolume":{"name":"root"}},{"cloudInitNoCloud":{"userData":"private-fixture-data"}}]}}
+      },
+      "status":{"printableStatus":"Provisioning","conditions":[{"type":"Ready","status":"False","reason":"DataVolumeNotReady"}]}
+    },
+    {"metadata":{"name":"old","uid":"foreign-vm","namespace":"virt-migration","labels":{"kube-burner.io/uuid":"old","kube-burner.io/runid":"watcher","kube-burner.io/job":"create-migrating-vms"}}},
+    {"metadata":{"name":"load","uid":"load-vm","namespace":"virt-migration","labels":{"kube-burner.io/uuid":"benchmark","kube-burner.io/runid":"watcher","kube-burner.io/job":"create-load-vms"}}}
+  ],
+  "virtualmachineinstances": [
+    {"metadata":{"name":"migrating-1","uid":"vmi1","namespace":"virt-migration","ownerReferences":[{"kind":"VirtualMachine","uid":"vm1"}]},"status":{"phase":"Scheduling","conditions":[{"type":"Ready","status":"False","reason":"PodNotExists"}]}},
+    {"metadata":{"name":"foreign","uid":"foreign-vmi","namespace":"virt-migration","ownerReferences":[{"kind":"VirtualMachine","uid":"foreign-vm"}]}}
+  ],
+  "datavolumes": [
+    {"metadata":{"name":"root","uid":"dv1","namespace":"virt-migration"},"spec":{"storage":{"accessModes":["ReadWriteMany"],"storageClassName":"sc-iscsi"}},"status":{"phase":"ImportInProgress","progress":"7.0%","claimName":"import-target"}}
+  ],
+  "persistentvolumeclaims": [
+    {"metadata":{"name":"import-target","uid":"current-pvc","namespace":"virt-migration","annotations":{"volume.kubernetes.io/selected-node":"worker-2","private-annotation":"private-fixture-data"}},"spec":{"accessModes":["ReadWriteMany"],"volumeMode":"Block","storageClassName":"sc-iscsi","volumeName":"pv-iscsi"},"status":{"phase":"Bound"}}
+  ],
+  "pods": [
+    {"metadata":{"name":"zz-importer","uid":"importer","namespace":"virt-migration"},"spec":{"volumes":[{"persistentVolumeClaim":{"claimName":"import-target"}}]},"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable","lastTransitionTime":"2026-11-24T03:02:32Z","message":"Insufficient memory. private-fixture-data"}],"containerStatuses":[{"state":{"waiting":{"reason":"ContainerCreating"}}}]}},
+    {"metadata":{"name":"obsolete-importer","uid":"old-importer","namespace":"virt-migration","ownerReferences":[{"kind":"PersistentVolumeClaim","name":"import-target","uid":"old-pvc","controller":true}]},"spec":{"volumes":[{"persistentVolumeClaim":{"claimName":"import-target"}}]},"status":{"phase":"Pending"}}
+  ],
+  "events": [
+    {"metadata":{"name":"current-warning","uid":"event1","namespace":"virt-migration"},"type":"Warning","reason":"FailedMount","firstTimestamp":"2026-11-24T03:02:40Z","involvedObject":{"kind":"PersistentVolumeClaim","name":"import-target","uid":"current-pvc"},"message":"NodeStageVolume: multipath device missing. private-fixture-data"},
+    {"metadata":{"name":"pod-warning","uid":"event2","namespace":"virt-migration"},"type":"Warning","reason":"FailedScheduling","eventTime":"2026-11-24T03:02:45Z","regarding":{"kind":"Pod","name":"zz-importer","uid":"importer"},"note":"insufficient CPU: private-fixture-data"},
+    {"metadata":{"name":"stale-warning","uid":"stale-event","namespace":"virt-migration"},"type":"Warning","reason":"StaleFailure","involvedObject":{"kind":"PersistentVolumeClaim","name":"import-target","uid":"old-pvc"}},
+    {"metadata":{"name":"old-importer-warning","uid":"old-importer-event","namespace":"virt-migration"},"type":"Warning","reason":"FailedMount","firstTimestamp":"2026-11-24T02:00:00Z","involvedObject":{"kind":"Pod","name":"obsolete-importer","uid":"old-importer"}}
+  ]
+}
