@@ -3,6 +3,8 @@ package clustercheck
 import (
 	"errors"
 	"testing"
+
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
 
 func storageSnapshotCLI(t *testing.T) {
@@ -65,17 +67,21 @@ func TestMissingAndUnreadyBootSources(t *testing.T) {
 }
 
 func TestSourceClassInvestigationIsAdvisory(t *testing.T) {
-	for _, tc := range []struct{ name, kind, target, level, fragment string }{
-		{"matching PVC", "pvc", "nas", "info", "matches target"},
-		{"different PVC", "pvc", "economy", "warn", "differs from target"},
-		{"unknown snapshot class", "snapshot", "nas", "warn", "original StorageClass is unavailable"},
+	for _, tc := range []struct {
+		name, kind, target string
+		level              core.FindingLevel
+		fragment           string
+	}{
+		{"matching PVC", "pvc", "nas", core.FindingLevelInfo, "matches target"},
+		{"different PVC", "pvc", "economy", core.FindingLevelWarn, "differs from target"},
+		{"unknown snapshot class", "snapshot", "nas", core.FindingLevelWarn, "original StorageClass is unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			storageCLI(t)
 			request := StorageRequest{Identity: "root", CDI: true, Namespace: "workloads", ExpectedClass: tc.target, Claim: StorageClaim{StorageClassName: stringPointer(tc.target), AccessModes: []string{"ReadWriteMany"}, VolumeMode: "Filesystem"}, SourceKind: tc.kind, Source: storageReference{Name: "image", Namespace: "images"}}
 			got := CheckStorage(t.Context(), "", []StorageRequest{request})
 			for _, finding := range got {
-				if finding.Level == "error" {
+				if finding.Level == core.FindingLevelError {
 					t.Fatalf("source-class investigation blocked execution: %+v", got)
 				}
 			}
@@ -102,7 +108,7 @@ func TestReadySnapshotWithoutContentProvenanceDoesNotBlock(t *testing.T) {
 	ref := storageReference{Name: "image", Namespace: "images"}
 	requests := []StorageRequest{{Identity: "root", Namespace: "images", CDI: true, ExpectedClass: "nas", SourceKind: "snapshot", Source: ref, Claim: StorageClaim{StorageClassName: stringPointer("nas"), AccessModes: []string{"ReadWriteMany"}, VolumeMode: "Filesystem"}}}
 	findings := CheckStorage(t.Context(), "", requests)
-	if !findingContains(findings, "warn", "original StorageClass is unavailable") {
+	if !findingContains(findings, core.FindingLevelWarn, "original StorageClass is unavailable") {
 		t.Fatalf("unknown provenance warning missing: %+v", findings)
 	}
 	for _, f := range findings {

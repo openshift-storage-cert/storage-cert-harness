@@ -23,7 +23,7 @@ func CheckStorage(ctx context.Context, kubeconfig string, requests []StorageRequ
 	}
 	classes, err := ListStorageClasses(ctx, kubeconfig)
 	if err != nil {
-		return []core.Finding{{Level: "warn", Message: "storage preflight incomplete: " + err.Error()}}
+		return []core.Finding{{Level: core.FindingLevelWarn, Message: "storage preflight incomplete: " + err.Error()}}
 	}
 	byName := map[string]StorageClass{}
 	for _, class := range classes {
@@ -45,31 +45,31 @@ func CheckStorage(ctx context.Context, kubeconfig string, requests []StorageRequ
 			continue
 		}
 		seen[string(key)] = true
-		emit := func(level, message string) {
+		emit := func(level core.FindingLevel, message string) {
 			findings = append(findings, core.Finding{Level: level, Message: request.Identity + ": " + message})
 		}
 		target, reason := storageTarget(request, classes)
 		if target == "" {
 			if request.ExpectedClass != "" {
-				emit("error", fmt.Sprintf("no target StorageClass selected (%s); backend requires %q", reason, request.ExpectedClass))
+				emit(core.FindingLevelError, fmt.Sprintf("no target StorageClass selected (%s); backend requires %q", reason, request.ExpectedClass))
 			} else {
-				emit("warn", "no target StorageClass selected; static PV binding is not checked")
+				emit(core.FindingLevelWarn, "no target StorageClass selected; static PV binding is not checked")
 			}
 			continue
 		}
 		if _, exists := byName[target]; !exists {
-			emit("error", fmt.Sprintf("target StorageClass %q does not exist", target))
+			emit(core.FindingLevelError, fmt.Sprintf("target StorageClass %q does not exist", target))
 			continue
 		}
 		if request.ExpectedClass != "" && target != request.ExpectedClass {
-			emit("error", fmt.Sprintf("target StorageClass %q (%s) differs from selected backend %q; set storageClassName on the disk", target, reason, request.ExpectedClass))
+			emit(core.FindingLevelError, fmt.Sprintf("target StorageClass %q (%s) differs from selected backend %q; set storageClassName on the disk", target, reason, request.ExpectedClass))
 		} else {
-			emit("info", fmt.Sprintf("target StorageClass=%s (%s)", target, reason))
+			emit(core.FindingLevelInfo, fmt.Sprintf("target StorageClass=%s (%s)", target, reason))
 		}
 		claim := request.Claim
 		if request.CDIStorage && request.ContentType == "archive" {
 			if claim.VolumeMode == "Block" {
-				emit("error", "archive content cannot use Block volumeMode")
+				emit(core.FindingLevelError, "archive content cannot use Block volumeMode")
 				continue
 			}
 			claim.VolumeMode = "Filesystem"
@@ -88,23 +88,23 @@ func CheckStorage(ctx context.Context, kubeconfig string, requests []StorageRequ
 			}
 			if profileErr != nil {
 				claimResolved = false
-				level := "warn"
+				level := core.FindingLevelWarn
 				if errors.Is(profileErr, errPreflightNotFound) {
-					level = "error"
+					level = core.FindingLevelError
 				}
 				emit(level, "cannot resolve omitted disk properties: "+profileErr.Error())
 			} else {
 				claim, err = defaultStorageClaim(claim, profile)
 				if err != nil {
 					claimResolved = false
-					emit("error", fmt.Sprintf("StorageProfile %q: %v", target, err))
+					emit(core.FindingLevelError, fmt.Sprintf("StorageProfile %q: %v", target, err))
 				} else {
-					emit("info", fmt.Sprintf("CDI defaults: accessModes=%s volumeMode=%s", strings.Join(claim.AccessModes, ","), claim.VolumeMode))
+					emit(core.FindingLevelInfo, fmt.Sprintf("CDI defaults: accessModes=%s volumeMode=%s", strings.Join(claim.AccessModes, ","), claim.VolumeMode))
 				}
 			}
 		}
 		if err := validateStorageClaim(claim); claimResolved && err != nil {
-			emit("error", err.Error())
+			emit(core.FindingLevelError, err.Error())
 		}
 		if request.SourceKind != "" {
 			key := request.SourceKind + "/" + request.Source.Namespace + "/" + request.Source.Name
@@ -119,35 +119,35 @@ func CheckStorage(ctx context.Context, kubeconfig string, requests []StorageRequ
 				}
 			}
 			if sourceErr != nil {
-				level := "warn"
+				level := core.FindingLevelWarn
 				if errors.Is(sourceErr, errPreflightNotFound) || errors.Is(sourceErr, errStorageSourceNotReady) {
-					level = "error"
+					level = core.FindingLevelError
 				}
 				emit(level, "boot source validation failed: "+sourceErr.Error())
 			} else if source.Class == "" {
-				emit("warn", "source exists and is ready; original StorageClass is unavailable; source/target class compatibility could not be assessed; continuing")
+				emit(core.FindingLevelWarn, "source exists and is ready; original StorageClass is unavailable; source/target class compatibility could not be assessed; continuing")
 			} else if source.Class != target {
-				emit("warn", fmt.Sprintf("source StorageClass %q differs from target StorageClass %q; there may be a compatibility or performance issue; cloning might not be accelerated and could require host-assisted copying; continuing", source.Class, target))
+				emit(core.FindingLevelWarn, fmt.Sprintf("source StorageClass %q differs from target StorageClass %q; there may be a compatibility or performance issue; cloning might not be accelerated and could require host-assisted copying; continuing", source.Class, target))
 			} else {
-				emit("info", "source StorageClass="+source.Class+" matches target; acceleration is not verified")
+				emit(core.FindingLevelInfo, "source StorageClass="+source.Class+" matches target; acceleration is not verified")
 			}
 			if sourceErr == nil {
 				for _, note := range source.Notes {
-					emit("info", note)
+					emit(core.FindingLevelInfo, note)
 				}
 				if source.Driver != "" {
 					if source.Driver != byName[target].Provisioner {
-						level := "warn"
+						level := core.FindingLevelWarn
 						if !request.CDI {
-							level = "error"
+							level = core.FindingLevelError
 						}
 						emit(level, fmt.Sprintf("snapshot driver %q differs from target provisioner %q; direct snapshot restore is incompatible and CDI may require host-assisted copying", source.Driver, byName[target].Provisioner))
 					} else {
-						emit("info", "snapshot driver matches target provisioner; backend restore compatibility is not verified")
+						emit(core.FindingLevelInfo, "snapshot driver matches target provisioner; backend restore compatibility is not verified")
 					}
 				}
 				if source.VolumeMode != "" {
-					emit("info", "source volumeMode="+source.VolumeMode)
+					emit(core.FindingLevelInfo, "source volumeMode="+source.VolumeMode)
 				}
 				if request.CDI {
 					authKey := source.Kind + "/" + source.Reference.Namespace + "/" + source.Reference.Name
@@ -160,17 +160,17 @@ func CheckStorage(ctx context.Context, kubeconfig string, requests []StorageRequ
 					finding, checked := authorizations[authKey]
 					if !checked {
 						allowed, authErr := checkCDICloneAccess(ctx, kubeconfig, request.Namespace, source)
-						finding = core.Finding{Level: "info", Message: "CDI clone authorization permitted for current kubeconfig identity"}
+						finding = core.Finding{Level: core.FindingLevelInfo, Message: "CDI clone authorization permitted for current kubeconfig identity"}
 						if authErr != nil {
-							finding = core.Finding{Level: "warn", Message: "CDI clone authorization could not be verified: " + authErr.Error()}
+							finding = core.Finding{Level: core.FindingLevelWarn, Message: "CDI clone authorization could not be verified: " + authErr.Error()}
 						} else if !allowed {
-							finding = core.Finding{Level: "error", Message: fmt.Sprintf("current kubeconfig identity lacks CDI clone authorization in source namespace %q for %s %q", source.Reference.Namespace, source.Kind, source.Reference.Name)}
+							finding = core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("current kubeconfig identity lacks CDI clone authorization in source namespace %q for %s %q", source.Reference.Namespace, source.Kind, source.Reference.Name)}
 						}
 						authorizations[authKey] = finding
 					}
 					emit(finding.Level, finding.Message)
 				} else {
-					emit("warn", "native PVC source authorization is not covered by CDI permission checks")
+					emit(core.FindingLevelWarn, "native PVC source authorization is not covered by CDI permission checks")
 				}
 			}
 		}
@@ -180,7 +180,7 @@ func CheckStorage(ctx context.Context, kubeconfig string, requests []StorageRequ
 				scratchLoaded = true
 			}
 			if scratchErr != nil {
-				emit("warn", "scratch selection incomplete: "+scratchErr.Error())
+				emit(core.FindingLevelWarn, "scratch selection incomplete: "+scratchErr.Error())
 				continue
 			}
 			scratch := scratchConfig.Status.ScratchSpaceStorageClass
@@ -188,9 +188,9 @@ func CheckStorage(ctx context.Context, kubeconfig string, requests []StorageRequ
 				scratch = target
 			}
 			if _, exists := byName[scratch]; !exists {
-				emit("error", fmt.Sprintf("required CDI scratch StorageClass %q does not exist", scratch))
+				emit(core.FindingLevelError, fmt.Sprintf("required CDI scratch StorageClass %q does not exist", scratch))
 			} else {
-				emit("info", fmt.Sprintf("CDI scratch StorageClass=%s; requires Filesystem + ReadWriteOnce; provisioning capability is not verified", scratch))
+				emit(core.FindingLevelInfo, fmt.Sprintf("CDI scratch StorageClass=%s; requires Filesystem + ReadWriteOnce; provisioning capability is not verified", scratch))
 			}
 		}
 	}

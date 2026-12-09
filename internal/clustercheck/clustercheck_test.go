@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
 
 func TestPreflightReportsEveryClusterCheck(t *testing.T) {
@@ -26,9 +28,9 @@ func TestPreflightReportsEveryClusterCheck(t *testing.T) {
 				t.Fatalf("findings = %+v, want all 3 checks", got)
 			}
 			for i, f := range got {
-				want := "info"
+				want := core.FindingLevelInfo
 				if fail && i != 1 {
-					want = "error"
+					want = core.FindingLevelError
 				}
 				if f.Level != want {
 					t.Errorf("check %d = %+v, want %s", i, f, want)

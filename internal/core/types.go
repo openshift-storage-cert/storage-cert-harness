@@ -4,10 +4,12 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"path/filepath"
+	"sync"
 )
 
 // Outcome is the result of scoring a single item after evaluation.
@@ -271,12 +273,23 @@ type Provenance struct {
 	GeneratedDate string `json:"generated_date,omitempty"`
 }
 
+// FindingLevel is the severity of a preflight check result.
+type FindingLevel string
+
+const (
+	FindingLevelInfo  FindingLevel = "info"
+	FindingLevelError FindingLevel = "error"
+	FindingLevelSkip  FindingLevel = "skip"
+	FindingLevelWarn  FindingLevel = "warn"
+)
+
 // Finding is one preflight check result. Successful checks use info, failed
 // checks use error, and checks that did not run use skip with a reason.
 // Warning findings are non-fatal and displayed as WARN by the CLI.
 type Finding struct {
-	Level   string `json:"level"` // info | error | skip | warn
-	Message string `json:"message"`
+	Level     FindingLevel `json:"level"`
+	Message   string       `json:"message"`
+	BlocksTRs []string     `json:"-"` // TR IDs this error blocks; empty = blocks all in job
 }
 
 // Report is the certification run output.
@@ -443,6 +456,9 @@ type RunCtx struct {
 	// a verdict in the report can be traced to the bytes behind it. The
 	// receiver makes the paths relative to WorkDir.
 	RecordArtifacts func([]TestRequirement, []string)
+	// checkResults caches preflight check findings by checkID to avoid duplicate
+	// checks across tools. Used by CheckOnce().
+	checkResults *sync.Map
 }
 
 // ExecutionDir is the results root for one execution of one TR under one tool.
@@ -462,6 +478,52 @@ func (r *RunCtx) ExecutionDir(toolSubdir, trID, variant string) string {
 		leaf = trID + "." + variant
 	}
 	return filepath.Join(base, toolSubdir, leaf, r.RunID)
+}
+
+// CheckOnce executes a preflight check only if it hasn't been cached yet.
+// If a check with the given ID has already been executed, returns the cached
+// Finding. Otherwise executes the check function with the provided context,
+// caches the result, and returns it. Thread-safe for concurrent use across
+// scheduled tools.
+//
+// Error findings are not cached, allowing later calls to retry after transient
+// failures or timeout. Only successful (info), skip, and warning findings are
+// cached for reuse.
+//
+// If multiple goroutines call CheckOnce for the same checkID concurrently before
+// any result is cached, the check may execute multiple times. This is acceptable
+// for idempotent preflight checks. The first result stored wins.
+//
+// Use namespaced checkIDs to avoid collisions: "crd:<name>", "binary:<name>",
+// "storageclass:<name>", etc.
+func (r *RunCtx) CheckOnce(ctx context.Context, checkID string, check func(context.Context) Finding) Finding {
+	if r.checkResults == nil {
+		r.checkResults = &sync.Map{}
+	}
+
+	// Check cache
+	if cached, ok := r.checkResults.Load(checkID); ok {
+		return cached.(Finding)
+	}
+
+	// Execute check (might run concurrently for same checkID, but that's OK)
+	result := check(ctx)
+
+	// Only cache non-error findings; errors may be transient
+	if result.Level != FindingLevelError {
+		r.checkResults.Store(checkID, result)
+	}
+
+	return result
+}
+
+// CheckResults returns the check results cache for direct access to cached findings.
+// Useful for extracting information from cached checks beyond the Finding itself.
+func (r *RunCtx) CheckResults() *sync.Map {
+	if r.checkResults == nil {
+		r.checkResults = &sync.Map{}
+	}
+	return r.checkResults
 }
 
 // ToolOutput mirrors a subprocess stream to the terminal and, when configured,

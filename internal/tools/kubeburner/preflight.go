@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
@@ -12,81 +11,96 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 )
 
-// snapshotCRD is the KubeVirt VirtualMachineSnapshot capability this tool needs.
-var snapshotCRD = clustercheck.CRD("virtualmachinesnapshots.snapshot.kubevirt.io")
+// trCheckFuncs maps TR IDs to their specific check functions.
+var trCheckFuncs = map[string]func(context.Context, core.TestRequirement, *core.RunCtx, string) []core.Finding{
+	"TR-VIRT-010": checksForVirt010,
+	"TR-VIRT-027": checksForVirt027,
+}
 
 type preflight struct{}
 
 func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) ([]core.Finding, error) {
+	cli := clustercheck.KubeCLI()
 	var findings []core.Finding
-	needsSnapshot := false
-	// Validate every selected TR's params, not just the first.
-	for i := range trs {
-		params := resolveParams(trs[i : i+1])
-		needsSnapshot = needsSnapshot || params.SnapshotCount > 0
-		if err := params.validateFor(trs[i].ID); err != nil {
-			findings = append(findings, core.Finding{Level: "error", Message: trs[i].ID + " parameters: " + err.Error()})
-		} else {
-			findings = append(findings, core.Finding{Level: "info", Message: trs[i].ID + " parameters valid"})
+
+	// Tool-level checks (all TRs need these)
+	findings = append(findings, commonChecks(ctx, rc, cli, trs)...)
+
+	// Determine which TRs need snapshots (for snapshot resolution later)
+	var snapshotTRs []string
+	for _, tr := range trs {
+		params := resolveParams([]core.TestRequirement{tr})
+		if params.SnapshotCount > 0 {
+			snapshotTRs = append(snapshotTRs, tr.ID)
 		}
 	}
+
+	// Per-TR checks: param validation + storage prereqs for all TRs
+	for _, tr := range trs {
+		params := resolveParams([]core.TestRequirement{tr})
+
+		// Parameter validation (all TRs)
+		if err := params.validateFor(tr.ID); err != nil {
+			findings = append(findings, core.Finding{
+				Level:     core.FindingLevelError,
+				Message:   tr.ID + " parameters: " + err.Error(),
+				BlocksTRs: []string{tr.ID},
+			})
+		} else {
+			findings = append(findings, core.Finding{
+				Level:   core.FindingLevelInfo,
+				Message: tr.ID + " parameters valid",
+			})
+		}
+
+		// Storage preflight (all TRs)
+		if rc.Backend != nil && rc.Backend.StorageClass != "" {
+			storageFindings := workloadStoragePreflight(ctx, tr, rc.Backend.StorageClass)
+			for i := range storageFindings {
+				if storageFindings[i].Level == "error" {
+					storageFindings[i].BlocksTRs = []string{tr.ID}
+				}
+			}
+			findings = append(findings, storageFindings...)
+		}
+
+		// TR-specific checks (if any)
+		if checkFunc, exists := trCheckFuncs[tr.ID]; exists {
+			findings = append(findings, checkFunc(ctx, tr, rc, cli)...)
+		}
+	}
+
+	// Resolve parameters and store in Bag for later stages
 	p := resolveParams(trs)
+
+	// Extract UsePopulator from cached populator check finding
+	if popFinding, ok := rc.CheckResults().Load("populator:cdi.kubevirt.io/VolumeImportSource"); ok {
+		finding := popFinding.(core.Finding)
+		// If check succeeded (info level) and message says populator is registered (not "not registered")
+		p.UsePopulator = finding.Level == core.FindingLevelInfo && !strings.Contains(finding.Message, "not registered") && strings.Contains(finding.Message, "registered")
+	}
+
 	bag.Set("params", p)
 
+	// Snapshot class resolution if any TR needs snapshots
 	sc := ""
 	if rc.Backend != nil {
 		sc = rc.Backend.StorageClass
 	}
-	if sc == "" {
-		findings = append(findings, core.Finding{
-			Level:   "error",
-			Message: "kube-burner: storage_class required (pass --backends/--backend)",
-		})
-	} else {
-		findings = append(findings, core.Finding{Level: "info", Message: "storage_class=" + sc})
-	}
-
-	if len(trs) == 1 && trs[0].ID == "TR-VIRT-027" && p.SnapshotCount == 0 {
-		findings = append(findings, core.Finding{Level: "skip", Message: "TR-VIRT-027 snapshot readiness: reduced mode creates the source volume without snapshots; the 250-snapshot SLA will fail"})
-	}
-	if _, err := exec.LookPath("kube-burner"); err != nil {
-		findings = append(findings, core.Finding{Level: "error", Message: fmt.Sprintf("host execution needs %q on PATH: %v", "kube-burner", err)})
-	} else {
-		findings = append(findings, core.Finding{Level: "info", Message: "host binary found: kube-burner"})
-	}
-	caps := []clustercheck.Capability{clustercheck.KubeVirt, clustercheck.CDI, snapshotCRD}
-	findings = append(findings, clustercheck.Preflight(ctx, caps, sc)...)
-	if sc != "" {
-		for _, tr := range trs {
-			findings = append(findings, workloadStoragePreflight(ctx, tr, sc)...)
-		}
-	}
-	if sc != "" && needsSnapshot {
+	if sc != "" && len(snapshotTRs) > 0 {
 		selection, err := clustercheck.ResolveSnapshot(ctx, sc, rc.Backend.SnapshotClass, "", true)
 		if err != nil {
-			findings = append(findings, core.Finding{Level: "error", Message: err.Error()})
+			findings = append(findings, core.Finding{
+				Level:     core.FindingLevelError,
+				Message:   err.Error(),
+				BlocksTRs: snapshotTRs,
+			})
 		} else {
 			bag.Set("snapshot_selection", selection)
 			findings = append(findings, selection.Finding())
-			// Provisioning this storage uses "wait --for=create".
-			findings = append(findings, clustercheck.WaitForCreateSupported(ctx, ""))
 		}
 	}
-	cli := clustercheck.KubeCLI()
-	if cli == "" {
-		return append(findings, core.Finding{Level: "skip", Message: "CDI VolumeImportSource populator: neither kubectl nor oc found on PATH"}), nil
-	}
-	usePopulator, err := clustercheck.HasVolumePopulator(ctx, cli, "cdi.kubevirt.io", "VolumeImportSource")
-	if err != nil {
-		return append(findings, core.Finding{Level: "error", Message: fmt.Sprintf("kube-burner: checking CDI VolumeImportSource populator: %v", err)}), nil
-	}
-	p.UsePopulator = usePopulator
-	bag.Set("params", p)
-	if usePopulator {
-		findings = append(findings, core.Finding{Level: "info", Message: "CDI VolumeImportSource populator registered; using populator imports"})
-	} else {
-		findings = append(findings, core.Finding{Level: "info", Message: "CDI VolumeImportSource populator not registered; using legacy CDI imports"})
-	}
+
 	return findings, nil
 }
 

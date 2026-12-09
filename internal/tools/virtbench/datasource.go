@@ -270,7 +270,7 @@ func vmStoragePreflight(ctx context.Context, rc *core.RunCtx, tr core.TestRequir
 	for _, vm := range prepared {
 		disks, err := clustercheck.StorageRequests(vm.Data, storageClass(rc, tr), vm.Namespace)
 		if err != nil {
-			return []core.Finding{{Level: "error", Message: tr.ID + " storage: " + err.Error()}}
+			return []core.Finding{{Level: core.FindingLevelError, Message: tr.ID + " storage: " + err.Error()}}
 		}
 		requests = append(requests, disks...)
 	}

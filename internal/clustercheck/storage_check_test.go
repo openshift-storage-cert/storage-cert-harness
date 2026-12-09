@@ -59,7 +59,7 @@ esac
 	return dir
 }
 
-func findingContains(findings []core.Finding, level, fragment string) bool {
+func findingContains(findings []core.Finding, level core.FindingLevel, fragment string) bool {
 	for _, f := range findings {
 		if f.Level == level && strings.Contains(f.Message, fragment) {
 			return true
@@ -70,25 +70,26 @@ func findingContains(findings []core.Finding, level, fragment string) bool {
 
 func TestStoragePreflight(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		class           *string
-		expected        string
-		source          bool
-		scratch         bool
-		setup           func(*testing.T)
-		wantLevel, want string
-		noErrors        bool
+		name      string
+		class     *string
+		expected  string
+		source    bool
+		scratch   bool
+		setup     func(*testing.T)
+		wantLevel core.FindingLevel
+		want      string
+		noErrors  bool
 	}{
-		{name: "explicit target", class: stringPointer("nas"), expected: "nas", wantLevel: "info", want: "CDI defaults: accessModes=ReadWriteMany volumeMode=Filesystem", noErrors: true},
-		{name: "wrong default", expected: "nas", wantLevel: "error", want: `target StorageClass "san"`},
-		{name: "explicit empty", class: stringPointer(""), expected: "nas", wantLevel: "error", want: "no target StorageClass"},
-		{name: "nonexistent", class: stringPointer("typo"), expected: "typo", wantLevel: "error", want: "does not exist"},
-		{name: "source mismatch", class: stringPointer("economy"), expected: "economy", source: true, wantLevel: "warn", want: "cloning might not be accelerated", noErrors: true},
-		{name: "matching source", class: stringPointer("nas"), expected: "nas", source: true, wantLevel: "info", want: "matches target", noErrors: true},
-		{name: "different scratch", class: stringPointer("nas"), expected: "nas", scratch: true, wantLevel: "info", want: "scratch StorageClass=scratch", noErrors: true},
-		{name: "missing scratch", class: stringPointer("nas"), expected: "nas", scratch: true, setup: func(t *testing.T) { t.Setenv("STORAGE_CDI", `{"status":{"scratchSpaceStorageClass":"missing"}}`) }, wantLevel: "error", want: "scratch StorageClass"},
-		{name: "empty profile mode fallback", class: stringPointer("nas"), expected: "nas", setup: func(t *testing.T) { t.Setenv("STORAGE_PROFILE", `{"status":{}}`) }, wantLevel: "info", want: "volumeMode=Filesystem", noErrors: true},
-		{name: "forbidden profile incomplete", class: stringPointer("nas"), expected: "nas", setup: func(t *testing.T) { t.Setenv("PROFILE_DENIED", "true") }, wantLevel: "warn", want: "cannot resolve omitted", noErrors: true},
+		{name: "explicit target", class: stringPointer("nas"), expected: "nas", wantLevel: core.FindingLevelInfo, want: "CDI defaults: accessModes=ReadWriteMany volumeMode=Filesystem", noErrors: true},
+		{name: "wrong default", expected: "nas", wantLevel: core.FindingLevelError, want: `target StorageClass "san"`},
+		{name: "explicit empty", class: stringPointer(""), expected: "nas", wantLevel: core.FindingLevelError, want: "no target StorageClass"},
+		{name: "nonexistent", class: stringPointer("typo"), expected: "typo", wantLevel: core.FindingLevelError, want: "does not exist"},
+		{name: "source mismatch", class: stringPointer("economy"), expected: "economy", source: true, wantLevel: core.FindingLevelWarn, want: "cloning might not be accelerated", noErrors: true},
+		{name: "matching source", class: stringPointer("nas"), expected: "nas", source: true, wantLevel: core.FindingLevelInfo, want: "matches target", noErrors: true},
+		{name: "different scratch", class: stringPointer("nas"), expected: "nas", scratch: true, wantLevel: core.FindingLevelInfo, want: "scratch StorageClass=scratch", noErrors: true},
+		{name: "missing scratch", class: stringPointer("nas"), expected: "nas", scratch: true, setup: func(t *testing.T) { t.Setenv("STORAGE_CDI", `{"status":{"scratchSpaceStorageClass":"missing"}}`) }, wantLevel: core.FindingLevelError, want: "scratch StorageClass"},
+		{name: "empty profile mode fallback", class: stringPointer("nas"), expected: "nas", setup: func(t *testing.T) { t.Setenv("STORAGE_PROFILE", `{"status":{}}`) }, wantLevel: core.FindingLevelInfo, want: "volumeMode=Filesystem", noErrors: true},
+		{name: "forbidden profile incomplete", class: stringPointer("nas"), expected: "nas", setup: func(t *testing.T) { t.Setenv("PROFILE_DENIED", "true") }, wantLevel: core.FindingLevelWarn, want: "cannot resolve omitted", noErrors: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := storageCLI(t)
@@ -199,12 +200,12 @@ func TestMultipleDefaultClassesStillValidateTargetAndSource(t *testing.T) {
 	t.Setenv("AUTH_RAW", `{"status":{"allowed":false}}`)
 	request := StorageRequest{Identity: "root", Namespace: "workloads", ExpectedClass: "nas", CDIStorage: true, CDI: true, Claim: StorageClaim{AccessModes: []string{"ReadWriteMany"}, VolumeMode: "Filesystem"}, SourceKind: "DataSource", Source: storageReference{Name: "image", Namespace: "images"}}
 	findings := CheckStorage(t.Context(), "", []StorageRequest{request})
-	if !findingContains(findings, "error", `target StorageClass "economy"`) || !findingContains(findings, "error", "lacks CDI clone authorization") {
+	if !findingContains(findings, core.FindingLevelError, `target StorageClass "economy"`) || !findingContains(findings, core.FindingLevelError, "lacks CDI clone authorization") {
 		t.Fatalf("selected target or source authorization validation was skipped: %+v", findings)
 	}
 	t.Setenv("STORAGE_SOURCE", "")
 	findings = CheckStorage(t.Context(), "", []StorageRequest{request})
-	if !findingContains(findings, "error", "boot source validation failed") {
+	if !findingContains(findings, core.FindingLevelError, "boot source validation failed") {
 		t.Fatalf("missing source check skipped: %+v", findings)
 	}
 }

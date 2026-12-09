@@ -201,10 +201,10 @@ spec:
 		for _, target := range []string{nas, economy, scratch} {
 			t.Run("roles/"+aliases[source]+"_to_"+target, func(t *testing.T) {
 				findings := c.check(t, requestsFor(source, target), false, source != target)
-				if source != target && !findingContains(findings, "warn", "source StorageClass") {
+				if source != target && !findingContains(findings, core.FindingLevelWarn, "source StorageClass") {
 					t.Fatalf("expected advisory class comparison: %+v", findings)
 				}
-				if !findingContains(findings, "info", "CDI scratch StorageClass="+scratch) {
+				if !findingContains(findings, core.FindingLevelInfo, "CDI scratch StorageClass="+scratch) {
 					t.Fatalf("scratch class not assessed: %+v", findings)
 				}
 			})

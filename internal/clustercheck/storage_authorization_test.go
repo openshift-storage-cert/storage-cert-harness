@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
 
 func TestCDICloneAuthorization(t *testing.T) {
@@ -74,9 +76,13 @@ func TestAccessReviewUncertainResponse(t *testing.T) {
 }
 
 func TestStorageAuthorizationFindings(t *testing.T) {
-	for _, tc := range []struct{ name, response, level, fragment string }{
-		{"confirmed denial", `{"status":{"allowed":false}}`, "error", "lacks CDI clone authorization"},
-		{"unavailable decision", `{"status":{"evaluationError":"authorizer unavailable"}}`, "warn", "authorization could not be verified"},
+	for _, tc := range []struct {
+		name, response string
+		level          core.FindingLevel
+		fragment       string
+	}{
+		{"confirmed denial", `{"status":{"allowed":false}}`, core.FindingLevelError, "lacks CDI clone authorization"},
+		{"unavailable decision", `{"status":{"evaluationError":"authorizer unavailable"}}`, core.FindingLevelWarn, "authorization could not be verified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			storageCLI(t)

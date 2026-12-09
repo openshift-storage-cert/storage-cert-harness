@@ -190,27 +190,27 @@ func TestApplyOverridesDoesNotMutateCatalog(t *testing.T) {
 	}
 }
 
-type storageFindingProbe struct{ level string }
+type storageFindingProbe struct{ level core.FindingLevel }
 
 func (p storageFindingProbe) Check(context.Context, *core.RunCtx, *core.Bag, []core.TestRequirement) ([]core.Finding, error) {
 	return []core.Finding{{Level: p.level, Message: "source and target StorageClasses differ"}}, nil
 }
 
 func TestPreflightStorageFindingsAreLogged(t *testing.T) {
-	for _, level := range []string{"warn", "error"} {
-		t.Run(level, func(t *testing.T) {
-			name := "storage-finding-" + level
+	for _, level := range []core.FindingLevel{core.FindingLevelWarn, core.FindingLevelError} {
+		t.Run(string(level), func(t *testing.T) {
+			name := "storage-finding-" + string(level)
 			rec := &recorder{}
 			registry.Register(stages.ToolIntegration{Name: name, Preflight: storageFindingProbe{level: level}, Runner: recRunner{name: name, rec: rec}})
 			var output strings.Builder
 			rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(&output, nil)), SetStage: func(string, []core.TestRequirement) {}}
 			tr := core.TestRequirement{ID: "storage-test", AutomationTool: name}
 			runJob(t.Context(), job{tool: name, trs: []core.TestRequirement{tr}}, rc, nil)
-			if !strings.Contains(output.String(), "level="+strings.ToUpper(level)) || !strings.Contains(output.String(), "source and target StorageClasses differ") {
+			if !strings.Contains(output.String(), "level="+strings.ToUpper(string(level))) || !strings.Contains(output.String(), "source and target StorageClasses differ") {
 				t.Fatalf("missing finding: %s", output.String())
 			}
 			wantRuns := 1
-			if level == "error" {
+			if level == core.FindingLevelError {
 				wantRuns = 0
 			}
 			if rec.count("job:"+name) != wantRuns {

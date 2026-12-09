@@ -13,18 +13,18 @@ func workloadStoragePreflight(ctx context.Context, tr core.TestRequirement, stor
 	p := resolveParams([]core.TestRequirement{tr})
 	source, err := templates.ReadFile(scenarioFor(tr.ID).TemplateDir + "/vm.yaml")
 	if err != nil {
-		return []core.Finding{{Level: "error", Message: fmt.Sprintf("%s storage template: %v", tr.ID, err)}}
+		return []core.Finding{{Level: core.FindingLevelError, Message: fmt.Sprintf("%s storage template: %v", tr.ID, err)}}
 	}
 	rendered, err := manifest.Render(manifest.GoTemplate{}, "vm.yaml", source, map[string]any{
 		"Replica": 1, "storageClass": storageClass, "diskSize": p.DiskSize,
 		"vmImage": p.VMImage, "usePopulator": p.UsePopulator,
 	})
 	if err != nil {
-		return []core.Finding{{Level: "error", Message: fmt.Sprintf("%s storage render: %v", tr.ID, err)}}
+		return []core.Finding{{Level: core.FindingLevelError, Message: fmt.Sprintf("%s storage render: %v", tr.ID, err)}}
 	}
 	requests, err := clustercheck.StorageRequests(rendered, storageClass, p.NS)
 	if err != nil {
-		return []core.Finding{{Level: "error", Message: fmt.Sprintf("%s storage: %v", tr.ID, err)}}
+		return []core.Finding{{Level: core.FindingLevelError, Message: fmt.Sprintf("%s storage: %v", tr.ID, err)}}
 	}
 	clustercheck.LabelStorageRequests(requests, tr)
 	return clustercheck.CheckStorage(ctx, "", requests)

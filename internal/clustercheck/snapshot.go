@@ -129,7 +129,7 @@ func ResolveSnapshot(ctx context.Context, storageClass, configured, kubeconfig s
 }
 
 func (s SnapshotSelection) Finding() core.Finding {
-	return core.Finding{Level: "info", Message: fmt.Sprintf("storage_class=%s snapshot_class=%s", s.StorageClass, s.SnapshotClass)}
+	return core.Finding{Level: core.FindingLevelInfo, Message: fmt.Sprintf("storage_class=%s snapshot_class=%s", s.StorageClass, s.SnapshotClass)}
 }
 
 // WaitForCreateSupported reports whether the local client can run
@@ -149,13 +149,13 @@ func WaitForCreateSupported(ctx context.Context, kubeconfig string) core.Finding
 	_, err := SnapshotCommand(ctx, kubeconfig, nil,
 		"wait", "--for=create", "storageprofile/storage-cert-preflight-probe", "--timeout=0s")
 	if err != nil && strings.Contains(err.Error(), `unrecognized condition: "create"`) {
-		return core.Finding{Level: "error", Message: "kubectl/oc is too old for snapshot storage preparation: " +
+		return core.Finding{Level: core.FindingLevelError, Message: "kubectl/oc is too old for snapshot storage preparation: " +
 			`it does not support "wait --for=create" (kubectl 1.31+ / a matching oc). ` +
 			"Provisioning would fail partway through the run."}
 	}
 	// Any other outcome — a timeout, a missing object, no cluster reach — means
 	// the condition itself was understood, which is all this checks.
-	return core.Finding{Level: "info", Message: `client supports "wait --for=create"`}
+	return core.Finding{Level: core.FindingLevelInfo, Message: `client supports "wait --for=create"`}
 }
 
 func (s SnapshotSelection) CleanupVMStorage(ctx context.Context, created string) error {

@@ -71,30 +71,30 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 	dir := replayDir(trs)
 	if dir != "" {
 		if _, err := os.Stat(dir); err != nil {
-			findings = append(findings, core.Finding{Level: "error", Message: fmt.Sprintf("virtbench: replay results_dir %q not accessible: %v", dir, err)})
+			findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: replay results_dir %q not accessible: %v", dir, err)})
 		} else {
-			findings = append(findings, core.Finding{Level: "info", Message: "virtbench: replay results_dir accessible: " + dir})
+			findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: "virtbench: replay results_dir accessible: " + dir})
 		}
 	}
 
 	if dir != "" {
-		findings = append(findings, core.Finding{Level: "skip", Message: "virtbench CLI on PATH: replay mode"})
+		findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "virtbench CLI on PATH: replay mode"})
 		if len(p.sc.CommandCheck) > 0 {
-			findings = append(findings, core.Finding{Level: "skip", Message: "virtbench command " + p.sc.CommandCheck[0] + ": replay mode"})
+			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "virtbench command " + p.sc.CommandCheck[0] + ": replay mode"})
 		}
 	} else if _, err := exec.LookPath(binary); err != nil {
-		findings = append(findings, core.Finding{Level: "error", Message: "virtbench CLI not found on PATH (install per https://portworx.github.io/kubevirt-benchmark/install/, or use replay mode via the results_dir param)"})
+		findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: "virtbench CLI not found on PATH (install per https://portworx.github.io/kubevirt-benchmark/install/, or use replay mode via the results_dir param)"})
 		if len(p.sc.CommandCheck) > 0 {
-			findings = append(findings, core.Finding{Level: "skip", Message: "virtbench command " + p.sc.CommandCheck[0] + ": virtbench CLI not found on PATH"})
+			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "virtbench command " + p.sc.CommandCheck[0] + ": virtbench CLI not found on PATH"})
 		}
 	} else {
-		findings = append(findings, core.Finding{Level: "info", Message: "virtbench CLI found on PATH"})
+		findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: "virtbench CLI found on PATH"})
 		if len(p.sc.CommandCheck) > 0 {
 			cmd := exec.CommandContext(ctx, binary, p.sc.CommandCheck...) // #nosec G204 -- command checks are declared by built-in scenarios.
 			if output, err := cmd.CombinedOutput(); err != nil {
-				findings = append(findings, core.Finding{Level: "error", Message: fmt.Sprintf("virtbench: required command %q unavailable: %v: %s", p.sc.CommandCheck[0], err, strings.TrimSpace(string(output)))})
+				findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: required command %q unavailable: %v: %s", p.sc.CommandCheck[0], err, strings.TrimSpace(string(output)))})
 			} else {
-				findings = append(findings, core.Finding{Level: "info", Message: "virtbench command available: " + p.sc.CommandCheck[0]})
+				findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: "virtbench command available: " + p.sc.CommandCheck[0]})
 			}
 		}
 	}
@@ -102,10 +102,10 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 		if dir == "" {
 			refs, err := datasourcePreflight(ctx, rc, tr)
 			if err != nil {
-				findings = append(findings, core.Finding{Level: "error", Message: tr.ID + " datasource: " + err.Error()})
+				findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: tr.ID + " datasource: " + err.Error()})
 			} else {
 				for _, ref := range refs {
-					findings = append(findings, core.Finding{Level: "info", Message: fmt.Sprintf("%s datasource=%s/%s", tr.ID, ref.Namespace, ref.Name)})
+					findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: fmt.Sprintf("%s datasource=%s/%s", tr.ID, ref.Namespace, ref.Name)})
 				}
 			}
 		}
@@ -117,18 +117,18 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 		if dir == "" && usesSnapshot(tr) && strings.HasPrefix(p.sc.AutomationTool, "virtbench datasource-clone") {
 			clone, err := snapshotClonePreflight(ctx, rc, tr)
 			if err != nil {
-				findings = append(findings, core.Finding{Level: "error", Message: tr.ID + " snapshot clone: " + err.Error()})
+				findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: tr.ID + " snapshot clone: " + err.Error()})
 			} else {
 				bag.Set("snapshot_clone", clone)
 				findings = append(findings, clone.Selection.Finding())
 			}
 		}
 		if dir != "" {
-			findings = append(findings, core.Finding{Level: "skip", Message: tr.ID + " storage_class: replay mode"})
+			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: tr.ID + " storage_class: replay mode"})
 		} else if sc := storageClass(rc, tr); sc == "" && !p.sc.StorageClassOptional {
-			findings = append(findings, core.Finding{Level: "error", Message: fmt.Sprintf("virtbench: %s has no storage_class (select a --backend or set the TR 'storage_class' param)", tr.ID)})
+			findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: %s has no storage_class (select a --backend or set the TR 'storage_class' param)", tr.ID)})
 		} else {
-			findings = append(findings, core.Finding{Level: "info", Message: tr.ID + " storage_class=" + sc})
+			findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: tr.ID + " storage_class=" + sc})
 		}
 		if p.sc.Validate != nil {
 			validationTR := tr
@@ -138,11 +138,11 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 			}
 			validationTR.Params["storage_class"] = storageClass(rc, tr)
 			if dir != "" {
-				findings = append(findings, core.Finding{Level: "skip", Message: tr.ID + " scenario parameters: replay mode"})
+				findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: tr.ID + " scenario parameters: replay mode"})
 			} else if err := p.sc.Validate(validationTR); err != nil {
-				findings = append(findings, core.Finding{Level: "error", Message: tr.ID + " scenario parameters: " + err.Error()})
+				findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: tr.ID + " scenario parameters: " + err.Error()})
 			} else {
-				findings = append(findings, core.Finding{Level: "info", Message: tr.ID + " scenario parameters valid"})
+				findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: tr.ID + " scenario parameters valid"})
 			}
 		}
 	}

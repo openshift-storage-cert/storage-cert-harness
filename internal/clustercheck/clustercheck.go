@@ -50,13 +50,18 @@ func CRD(crdName string) Capability {
 	return Capability{
 		Name: crdName,
 		Check: func(ctx context.Context, cli string) core.Finding {
-			out, err := exec.CommandContext(ctx, cli, "get", "crd", crdName, "-o", "name").CombinedOutput() // #nosec G204 -- CLI is selected by cluster detection and args are structured.
-			if err != nil {
-				return core.Finding{Level: "error", Message: fmt.Sprintf("CRD %s not found: %v: %s", crdName, err, strings.TrimSpace(string(out)))}
-			}
-			return core.Finding{Level: "info", Message: fmt.Sprintf("CRD %s present", crdName)}
+			return CRDExists(ctx, cli, crdName)
 		},
 	}
+}
+
+// CRDExists checks a CRD exists on the cluster.
+func CRDExists(ctx context.Context, cli, name string) core.Finding {
+	out, err := exec.CommandContext(ctx, cli, "get", "crd", name, "-o", "name").CombinedOutput() // #nosec G204 -- CLI is selected by cluster detection and args are structured.
+	if err != nil {
+		return core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("CRD %s not found: %v: %s", name, err, strings.TrimSpace(string(out)))}
+	}
+	return core.Finding{Level: core.FindingLevelInfo, Message: fmt.Sprintf("CRD %s present", name)}
 }
 
 // Predefined capabilities.
@@ -107,16 +112,16 @@ func Preflight(ctx context.Context, caps []Capability, storageClass string) []co
 	var findings []core.Finding
 	for _, c := range caps {
 		if cli == "" {
-			findings = append(findings, core.Finding{Level: "skip", Message: c.Name + ": neither kubectl nor oc found on PATH"})
+			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: c.Name + ": neither kubectl nor oc found on PATH"})
 		} else {
 			findings = append(findings, c.Check(ctx, cli))
 		}
 	}
 	switch {
 	case storageClass == "":
-		findings = append(findings, core.Finding{Level: "skip", Message: "storage class existence: no storage_class configured"})
+		findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "storage class existence: no storage_class configured"})
 	case cli == "":
-		findings = append(findings, core.Finding{Level: "skip", Message: fmt.Sprintf("storage class %q existence: neither kubectl nor oc found on PATH", storageClass)})
+		findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: fmt.Sprintf("storage class %q existence: neither kubectl nor oc found on PATH", storageClass)})
 	default:
 		findings = append(findings, StorageClassExists(ctx, cli, storageClass))
 	}
@@ -127,7 +132,17 @@ func Preflight(ctx context.Context, caps []Capability, storageClass string) []co
 func StorageClassExists(ctx context.Context, cli, name string) core.Finding {
 	out, err := exec.CommandContext(ctx, cli, "get", "storageclass", name, "-o", "name").CombinedOutput() // #nosec G204 -- CLI is selected by cluster detection and args are structured.
 	if err != nil {
-		return core.Finding{Level: "error", Message: fmt.Sprintf("storage class %q lookup failed: %v: %s", name, err, strings.TrimSpace(string(out)))}
+		return core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("storage class %q lookup failed: %v: %s", name, err, strings.TrimSpace(string(out)))}
 	}
-	return core.Finding{Level: "info", Message: fmt.Sprintf("storage class %q present", name)}
+	return core.Finding{Level: core.FindingLevelInfo, Message: fmt.Sprintf("storage class %q present", name)}
+}
+
+func isCliOk(cli, message string) (bool, core.Finding) {
+	if cli == "" {
+		return false, core.Finding{
+			Level:   core.FindingLevelSkip,
+			Message: fmt.Sprintf("%s: neither kubectl nor oc found on PATH", message),
+		}
+	}
+	return true, core.Finding{}
 }
