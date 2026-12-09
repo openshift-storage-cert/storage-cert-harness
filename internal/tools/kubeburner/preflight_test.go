@@ -52,15 +52,15 @@ exit 0
 	t.Setenv("PATH", dir)
 	bag := core.NewBag()
 	got, err := (preflight{}).Check(context.Background(), &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "test-sc"}}, bag,
-		[]core.TestRequirement{{ID: "TR-VIRT-010", Params: map[string]any{"replicas": 1, "snapshot_count": 1}}})
+		[]core.TestRequirement{{ID: "TR-VIRT-010", Params: map[string]any{"replicas": 1, "snapshots_per_vm": 2}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 13 {
+	if len(got) != 14 {
 		t.Fatalf("findings = %+v, want parameters, storage config, binary, 3 CRDs, storage existence, snapshot class, wait --for=create support, populator", got)
 	}
 	for _, f := range got {
-		if f.Level != "info" {
+		if f.Level != "info" && (f.Level != "warn" || !strings.Contains(f.Message, "fewer than 100")) {
 			t.Errorf("finding = %+v, want pass", f)
 		}
 	}

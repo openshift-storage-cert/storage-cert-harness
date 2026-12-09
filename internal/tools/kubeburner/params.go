@@ -2,9 +2,12 @@ package kubeburner
 
 import (
 	"fmt"
+	"math"
 	"strconv"
+	"strings"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 const (
@@ -42,21 +45,30 @@ func scenarioFor(trID string) snapshotScenario {
 
 // Params are the harness-local per-TR knobs (plan overrides) that shape the kube-burner run; storage class comes from the backend, not here. See decisions/0012.
 type Params struct {
-	Replicas      int
-	SnapshotCount int
-	VMImage       string
-	DiskSize      string
-	QPS           int
-	Burst         int
-	MaxWait       string
-	NS            string
-	UsePopulator  bool
+	Replicas       int
+	SnapshotCount  int
+	SnapshotsPerVM int
+	VMImage        string
+	DiskSize       string
+	QPS            int
+	Burst          int
+	MaxWait        string
+	NS             string
+	UsePopulator   bool
 
-	snapshotCountSet bool
+	snapshotCountSet       bool
+	snapshotsPerVMSet      bool
+	invalidSnapshotsPerVM  bool
+	snapshotCountOverflow  bool
+	legacySnapshotCountSet bool
+	trID                   string
 }
 
 func resolveParams(trs []core.TestRequirement) Params {
 	p := Params{VMImage: DefaultVMImage, DiskSize: defaultDiskSize, QPS: defaultQPS, Burst: defaultBurst, MaxWait: defaultMaxWait, NS: defaultNS, UsePopulator: true}
+	if len(trs) > 0 {
+		p.trID = trs[0].ID
+	}
 	if len(trs) == 0 || trs[0].Params == nil {
 		return p
 	}
@@ -64,12 +76,37 @@ func resolveParams(trs []core.TestRequirement) Params {
 	if n, ok := core.AsInt(raw["replicas"]); ok {
 		p.Replicas = n
 	}
-	_, p.snapshotCountSet = raw["snapshot_count"]
-	if n, ok := core.AsInt(raw["snapshot_count"]); ok {
-		p.SnapshotCount = n
-	}
-	if !p.snapshotCountSet {
-		p.SnapshotCount = p.Replicas
+	if trs[0].ID == "TR-VIRT-010" {
+		_, p.legacySnapshotCountSet = raw["snapshot_count"]
+		v, present := raw["snapshots_per_vm"]
+		p.snapshotsPerVMSet = present
+		if present {
+			n, ok := core.AsInt(v)
+			if f, isFloat := v.(float64); isFloat && (math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) || f >= float64(int(^uint(0)>>1))) {
+				ok = false
+			}
+			p.invalidSnapshotsPerVM = !ok
+			if ok {
+				p.SnapshotsPerVM = n
+				if n > 0 && p.Replicas > 0 {
+					if p.Replicas > int(^uint(0)>>1)/n {
+						p.snapshotCountOverflow = true
+					} else {
+						p.SnapshotCount = p.Replicas * n
+					}
+				}
+			}
+		}
+		// TR-VIRT-010 always uses explicit sequential snapshot batches.
+		p.snapshotCountSet = true
+	} else {
+		_, p.snapshotCountSet = raw["snapshot_count"]
+		if n, ok := core.AsInt(raw["snapshot_count"]); ok {
+			p.SnapshotCount = n
+		}
+		if !p.snapshotCountSet {
+			p.SnapshotCount = p.Replicas
+		}
 	}
 	if s, ok := core.AsString(raw["disk_size"]); ok && s != "" {
 		p.DiskSize = s
@@ -100,6 +137,20 @@ func (p Params) validateFor(trID string) error {
 	scenario := scenarioFor(trID)
 	if p.Replicas < 1 {
 		return fmt.Errorf("kube-burner: param %q must be >= 1", "replicas")
+	}
+	if trID == "TR-VIRT-010" {
+		if p.legacySnapshotCountSet {
+			return fmt.Errorf("kube-burner: TR-VIRT-010 no longer accepts %q; set %q instead", "snapshot_count", "snapshots_per_vm")
+		}
+		if !p.snapshotsPerVMSet || p.invalidSnapshotsPerVM || p.SnapshotsPerVM < 2 {
+			return fmt.Errorf("kube-burner: param %q must be an integer >= 2", "snapshots_per_vm")
+		}
+		if p.snapshotCountOverflow {
+			return fmt.Errorf("kube-burner: replicas multiplied by snapshots_per_vm exceeds the supported integer range")
+		}
+		if errs := validation.IsDNS1123Label(p.NS); len(errs) != 0 {
+			return fmt.Errorf("kube-burner: invalid namespace prefix %q: %s", p.NS, strings.Join(errs, "; "))
+		}
 	}
 	if scenario.SingleSourceVolume && p.Replicas != 1 {
 		return fmt.Errorf("kube-burner: TR-VIRT-027 requires exactly one source volume (replicas=1)")

@@ -38,7 +38,9 @@ func runConfigEquivalence(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
 			p := resolveParams([]core.TestRequirement{{Params: tc.Params}})
-			trID := "TR-VIRT-010"
+			// The frozen cases exercise the shared template's historical total
+			// count transport, independently of TR-VIRT-010's plan API.
+			trID := ""
 			if tc.Name == "zero" {
 				trID = "TR-VIRT-027"
 			}

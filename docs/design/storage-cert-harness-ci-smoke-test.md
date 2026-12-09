@@ -710,8 +710,8 @@ only after re-benchmark on edge-112 and update §6.3 timing table.
 | TR-VIRT-008 | `target_node`        | CI worker node name                                   | Must exist in cluster                                      |
 | TR-VIRT-008 | `namespace_prefix`   | `harness-smoke-drain`                                 | Cleanup prefix                                             |
 | TR-VIRT-010 | `replicas`           | `3`                                                   |                                                            |
-| TR-VIRT-010 | `snapshot_count`     | `3`                                                   |                                                            |
-| TR-VIRT-010 | `namespace`          | `harness-smoke-snap`                                  |                                                            |
+| TR-VIRT-010 | `snapshots_per_vm`   | `2`                                                   | Six snapshots total; p99 is a small-sample smoke check     |
+| TR-VIRT-010 | `namespace`          | Catalog default (`kb-snap`)                           | Unique run namespace; no smoke override                    |
 | TR-VIRT-010 | `max_wait`           | `15m`                                                 | Must be ≤ 20m TR budget                                    |
 | TR-VIRT-013 | `attempt_vms`        | `3`                                                   | Ceiling probe, not cert scale                              |
 | TR-VIRT-013 | `num_disks`          | `1`                                                   |                                                            |
