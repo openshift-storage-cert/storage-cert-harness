@@ -6,6 +6,24 @@ In progress (2026-10-12 proposed; 2026-10-14 PR smoke, edge-112, lease; **2026-1
 implementation on `smoke-plan-single` — local smoke path largely wired; cluster
 lease and CI live smoke still pending). See [§13 Implementation progress](#13-implementation-progress).
 
+### Latest `tlvbm` smoke analysis (2026-12-01)
+
+The `tlvbm` smoke run used `rhos-san-fc` as configured. `TR-STOR-002` produced
+mixed latency results across three VMs: read p99 was **12.91 ms** and passed
+the **35 ms** threshold, while write p99 was **77.07 ms** and failed the
+**45 ms** threshold. The run therefore must not be reported as a clean smoke
+pass based on read latency alone.
+
+The earlier apparent scheduling hang was traced to allowing control-plane
+masters to carry the worker role. CDI importer pods for FC-backed volumes could
+then land on masters without Fibre Channel adapters, producing
+`no matching WWPN found for node` during volume mapping. The operational fix is
+to remove the worker role from masters (or otherwise constrain CDI workloads to
+FC-capable workers). This keeps FC provisioning and VM startup on nodes with
+the required WWPNs. The node-role configuration is a cluster prerequisite for
+`rhos-san-fc`; it is not a reason to silently substitute the backend storage
+class.
+
 ## Summary
 
 Define how the `storage-cert-harness` repository runs **live-cluster smoke**

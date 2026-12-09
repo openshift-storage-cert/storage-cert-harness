@@ -2,7 +2,7 @@ schema_version: "1"
 
 backends:
   - name: tlvbm
-    storage_class: rhos-san-iscsi
+    storage_class: rhos-san-fc
     snapshot_class: csi-trident-volumesnapshotclass
   - name: oc-edge-112
     vendor: trident
