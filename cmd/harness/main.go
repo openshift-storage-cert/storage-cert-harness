@@ -13,9 +13,11 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -387,6 +389,9 @@ func newRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			toolVersions := collectToolVersions(ctx, executions)
+			rc.HarnessVersion = version
+			rc.ToolVersions = toolVersions
 			var attestations []core.Attestation
 			switch {
 			case prior != nil && len(prior.Attestations) > 0:
@@ -418,6 +423,14 @@ func newRunCmd() *cobra.Command {
 			}
 			startedAt := time.Now().UTC().Format(time.RFC3339)
 			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, executions, partKind, startedAt)
+			initial.Composition.Parts[0].HarnessVersion = version
+			initial.Composition.Parts[0].ToolVersions = append([]core.ToolVersion(nil), toolVersions...)
+			if resolved != nil {
+				initial.Composition.Parts[0].Backend = resolved.Name
+				if resolved.StorageClass != "" {
+					initial.Composition.Parts[0].StorageClasses = []string{resolved.StorageClass}
+				}
+			}
 			for i := range initial.Executions {
 				initial.Executions[i].Scenario = cfg.Scenario
 			}
@@ -475,6 +488,7 @@ func newRunCmd() *cobra.Command {
 			// or when --skip-env is set.
 			switch {
 			case prior != nil:
+				rep.Environment = prior.Environment
 				logger.Info("continue-from: reusing environment from prior report", "path", continueFrom)
 			case skipEnv:
 				logger.Info("skipping environment collection (--skip-env)")
@@ -486,9 +500,9 @@ func newRunCmd() *cobra.Command {
 				if cli := clustercheck.KubeCLI(); cli != "" {
 					rep.Environment = clustercheck.CollectEnvironment(ctx, cli, scUnderTest)
 				}
-				if resolved != nil {
-					rep.Environment.Platform.Backend = resolved.Name
-				}
+			}
+			if resolved != nil {
+				rep.Environment.Platform.Backend = resolved.Name
 			}
 
 			rep.Attestations = attestations
@@ -617,8 +631,61 @@ func isInteractive(f *os.File) bool {
 	return fi.Mode()&os.ModeCharDevice != 0
 }
 
+func collectToolVersions(ctx context.Context, executions []core.TestRequirement) []core.ToolVersion {
+	registeredBinaries := map[string]bool{}
+	for _, integration := range registry.Names() {
+		if fields := strings.Fields(integration); len(fields) > 0 {
+			registeredBinaries[fields[0]] = true
+		}
+	}
+	binaries := map[string]bool{}
+	for _, execution := range executions {
+		fields := strings.Fields(execution.AutomationTool)
+		if len(fields) > 0 && registeredBinaries[fields[0]] {
+			binaries[fields[0]] = true
+		}
+	}
+	names := make([]string, 0, len(binaries))
+	for name := range binaries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	versions := make([]core.ToolVersion, 0, len(names))
+	for _, name := range names {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		for _, args := range [][]string{{"version"}, {"--version"}} {
+			versionCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			output, runErr := exec.CommandContext(versionCtx, path, args...).CombinedOutput()
+			cancel()
+			value := firstOutputLine(output)
+			if runErr != nil || value == "" {
+				continue
+			}
+			versions = append(versions, core.ToolVersion{
+				Name: name, Version: value, Source: name + " " + strings.Join(args, " "),
+			})
+			break
+		}
+	}
+	return versions
+}
+
+func firstOutputLine(output []byte) string {
+	for _, line := range strings.Split(string(output), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
 func writeReportFiles(outputDir string, rep core.Report, attestations []core.Attestation) error {
 	report.RefreshLifecycle(&rep)
+	report.CaptureRunPart(&rep)
 	if len(attestations) > 0 {
 		if err := attestation.WriteFile(filepath.Join(outputDir, "attestations.json"), attestations); err != nil {
 			return err

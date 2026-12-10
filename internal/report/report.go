@@ -78,6 +78,60 @@ func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []co
 	return r
 }
 
+// CaptureRunPart stores this run's current results alongside its part metadata.
+func CaptureRunPart(r *core.Report) {
+	if r == nil || len(r.Composition.Parts) != 1 {
+		return
+	}
+	part := r.Composition.Parts[0]
+	part.Status = r.Status
+	part.Health = r.Health
+	part.Certifiable = r.Certifiable
+	if r.Environment.Platform.Backend != "" {
+		part.Backend = r.Environment.Platform.Backend
+	}
+	part.StorageClasses = sortedUnique(append(part.StorageClasses, storageClassNames(r)...))
+	part.Summary = r.Summary
+	part.Executions = append([]core.RunExecution(nil), r.Executions...)
+	part.StorageSelections = append([]core.StorageSelection(nil), r.StorageSelections...)
+	part.Verdicts = append([]core.Verdict(nil), r.Verdicts...)
+	part.ResultsCaptured = true
+	r.Composition.Parts[0] = part
+}
+
+func storageClassNames(r *core.Report) []string {
+	names := map[string]bool{}
+	for _, storageClass := range r.Environment.Platform.StorageClasses {
+		if storageClass.Name != "" {
+			names[storageClass.Name] = true
+		}
+	}
+	for _, selection := range r.StorageSelections {
+		if selection.StorageClass != "" {
+			names[selection.StorageClass] = true
+		}
+	}
+	out := make([]string, 0, len(names))
+	for name := range names {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sortedUnique(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	unique := make([]string, 0, len(values))
+	for _, value := range values {
+		if value != "" && !seen[value] {
+			seen[value] = true
+			unique = append(unique, value)
+		}
+	}
+	sort.Strings(unique)
+	return unique
+}
+
 // RefreshLifecycle derives the run-health and certification flags from the
 // lifecycle status, verdict summary, and incidents. A completed run may be
 // degraded yet still certifiable when incidents are explicitly non-blocking.
@@ -133,6 +187,10 @@ func Finalize(r *core.Report, status core.RunStatus, reason, endedAt string) {
 	part.Status = status
 	part.EndedAt = endedAt
 	part.Reason = reason
+	if status != core.RunStatusComplete {
+		part.Health = core.RunHealthUnhealthy
+		part.Certifiable = false
+	}
 	r.Composition.PartsCount = len(r.Composition.Parts)
 	RefreshLifecycle(r)
 }
@@ -238,6 +296,8 @@ func CopyUserParameters(params map[string]any) map[string]any {
 // replaces the earlier result. It is an error to merge reports from different KB
 // commits (a report must describe one requirements origin). See ADR-0014.
 func Merge(base, next core.Report) (core.Report, error) {
+	CaptureRunPart(&base)
+	CaptureRunPart(&next)
 	bc, nc := base.Provenance.KBGitCommit, next.Provenance.KBGitCommit
 	if bc != "" && nc != "" && bc != nc {
 		return core.Report{}, fmt.Errorf("cannot merge reports from different KB commits (%s vs %s)", bc, nc)

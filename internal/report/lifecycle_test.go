@@ -99,3 +99,18 @@ func TestMergePreservesRunPartsAndIncidents(t *testing.T) {
 		t.Fatalf("incidents = %+v, want preserved incident", merged.Incidents)
 	}
 }
+
+func TestFinalizeUpdatesCurrentPartHealth(t *testing.T) {
+	r := core.Report{
+		RunID: "composed", Status: core.RunStatusRunning,
+		Composition: core.RunComposition{Parts: []core.RunPart{
+			{PartID: "completed-part", Status: core.RunStatusComplete, Health: core.RunHealthHealthy, Certifiable: true},
+			{PartID: "current-part", Status: core.RunStatusRunning, Health: core.RunHealthHealthy, Certifiable: false},
+		}},
+	}
+	Finalize(&r, core.RunStatusAbandoned, "process stopped", "2026-12-10T10:00:00Z")
+	part := r.Composition.Parts[1]
+	if part.Status != core.RunStatusAbandoned || part.Health != core.RunHealthUnhealthy || part.Certifiable {
+		t.Fatalf("finalized part lifecycle = status=%s health=%s certifiable=%t", part.Status, part.Health, part.Certifiable)
+	}
+}

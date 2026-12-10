@@ -92,12 +92,30 @@ type RunExecution struct {
 // composed report. A resumed run adds another part rather than erasing the
 // original execution history.
 type RunPart struct {
-	PartID    string    `json:"part_id"`
-	Kind      string    `json:"kind,omitempty"` // initial | resume | recovery | retry
-	StartedAt string    `json:"started_at,omitempty"`
-	EndedAt   string    `json:"ended_at,omitempty"`
-	Status    RunStatus `json:"status"`
-	Reason    string    `json:"reason,omitempty"`
+	PartID            string             `json:"part_id"`
+	Kind              string             `json:"kind,omitempty"` // initial | resume | recovery | retry
+	StartedAt         string             `json:"started_at,omitempty"`
+	EndedAt           string             `json:"ended_at,omitempty"`
+	Status            RunStatus          `json:"status"`
+	Reason            string             `json:"reason,omitempty"`
+	Health            RunHealth          `json:"health,omitempty"`
+	Certifiable       bool               `json:"certifiable,omitempty"`
+	HarnessVersion    string             `json:"harness_version,omitempty"`
+	ToolVersions      []ToolVersion      `json:"tool_versions,omitempty"`
+	Backend           string             `json:"backend,omitempty"`
+	StorageClasses    []string           `json:"storage_classes,omitempty"`
+	Summary           Summary            `json:"summary,omitempty"`
+	Executions        []RunExecution     `json:"executions,omitempty"`
+	StorageSelections []StorageSelection `json:"storage_selections,omitempty"`
+	Verdicts          []Verdict          `json:"verdicts,omitempty"`
+	ResultsCaptured   bool               `json:"results_captured,omitempty"`
+}
+
+// ToolVersion records the version observed for one executable used by a run part.
+type ToolVersion struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Source  string `json:"source,omitempty"`
 }
 
 // RunComposition describes how many independent run parts produced a report.
@@ -420,10 +438,12 @@ type Attestation struct {
 // context.Context (cancellation/deadlines). A live Kubernetes client will be
 // added here once internal/kube is implemented.
 type RunCtx struct {
-	RunID    string
-	PartKind string // initial | resume | recovery | retry
-	WorkDir  string
-	Logger   *slog.Logger
+	RunID          string
+	PartKind       string // initial | resume | recovery | retry
+	HarnessVersion string
+	ToolVersions   []ToolVersion
+	WorkDir        string
+	Logger         *slog.Logger
 	// LogOutput receives subprocess stdout/stderr when the CLI is configured to
 	// persist a complete run log. It is deliberately not part of the report.
 	LogOutput io.Writer

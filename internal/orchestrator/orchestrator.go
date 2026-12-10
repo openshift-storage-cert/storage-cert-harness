@@ -107,8 +107,20 @@ func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestReq
 			return core.ExecutionLabel(ss[i].TR, ss[i].Variant) < core.ExecutionLabel(ss[j].TR, ss[j].Variant)
 		})
 		r.Status = status
+		selectedBackend := ""
+		var storageClasses []string
+		if rc.Backend != nil {
+			selectedBackend = rc.Backend.Name
+			if rc.Backend.StorageClass != "" {
+				storageClasses = []string{rc.Backend.StorageClass}
+			}
+		}
 		r.Composition = core.RunComposition{PartsCount: 1, Parts: []core.RunPart{{
 			PartID: rc.RunID, Kind: partKind, StartedAt: startedAt, Status: status,
+			HarnessVersion: rc.HarnessVersion,
+			ToolVersions:   append([]core.ToolVersion(nil), rc.ToolVersions...),
+			Backend:        selectedBackend,
+			StorageClasses: storageClasses,
 		}}}
 		stateMu.Lock()
 		for _, execution := range executionStates {

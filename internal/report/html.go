@@ -7,6 +7,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
@@ -16,15 +17,27 @@ var htmlReportTemplate = template.Must(template.New("report").Parse(`<!doctype h
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Certification report {{.RunID}}</title>
+<title>CSI Certification Results</title>
 <style>
-:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{max-width:1250px;margin:2rem auto;padding:0 1rem;line-height:1.5}h1{margin-bottom:.25rem}.meta{color:GrayText;margin-top:0}.summary{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;margin:1.5rem 0}table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #8886;padding:.7rem;text-align:left;vertical-align:top}th{background:Canvas}th:first-child,td:first-child{width:17%}th:nth-child(2),td:nth-child(2){width:15%}th:nth-child(3),td:nth-child(3){width:43%}tbody tr.pass{background:#e8f5e9;color:#174b24}tbody tr.fail{background:#fff8e1;color:#5d4800}tbody tr.skip{background:#fff0e5;color:#743600}tbody tr.error{background:#ffebee;color:#781e27}.status{font-weight:700}.status.pass{color:#176b35}.status.fail{color:#8a6500}.status.skip{color:#a84b00}.status.error{color:#9b2424}.details{margin:0;padding-left:1.2rem}.details li+li{margin-top:.25rem}.parameter-list summary{cursor:pointer;font-weight:600}.parameter-list[open] summary{margin-bottom:.35rem}.empty{color:GrayText;font-style:italic}@media(prefers-color-scheme:dark){tbody tr.pass{background:#17381e;color:#d8f4dc}tbody tr.fail{background:#403719;color:#ffedaf}tbody tr.skip{background:#472919;color:#ffd8bc}tbody tr.error{background:#471d22;color:#ffd9dd}.status.pass{color:#91d69b}.status.fail{color:#ffd95a}.status.skip{color:#ffb076}.status.error{color:#ff9aa5}}
+:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{max-width:1250px;margin:2rem auto;padding:0 1rem;line-height:1.5}h1{margin-bottom:.25rem}.notice{padding:.75rem 1rem;border-left:4px solid #52606d;background:color-mix(in srgb,currentColor 7%,Canvas)}.run{margin:2rem 0 3rem}.run h2{border-bottom:1px solid #8886;padding-bottom:.35rem}.metadata{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}.metadata dt{font-weight:650}.metadata dd{margin:0;overflow-wrap:anywhere}.summary{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;margin:1.25rem 0}table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:1px solid #8886;padding:.7rem;text-align:left;vertical-align:top}th{background:Canvas}th:first-child,td:first-child{width:17%}th:nth-child(2),td:nth-child(2){width:15%}th:nth-child(3),td:nth-child(3){width:43%}tbody tr.pass{background:#e8f5e9;color:#174b24}tbody tr.fail{background:#fff8e1;color:#5d4800}tbody tr.skip{background:#fff0e5;color:#743600}tbody tr.error{background:#ffebee;color:#781e27}.status{font-weight:700}.status.pass{color:#176b35}.status.fail{color:#8a6500}.status.skip{color:#a84b00}.status.error{color:#9b2424}.details{margin:0;padding-left:1.2rem}.details li+li{margin-top:.25rem}.parameter-list summary{cursor:pointer;font-weight:600}.parameter-list[open] summary{margin-bottom:.35rem}.empty{color:GrayText;font-style:italic}@media(prefers-color-scheme:dark){tbody tr.pass{background:#17381e;color:#d8f4dc}tbody tr.fail{background:#403719;color:#ffedaf}tbody tr.skip{background:#472919;color:#ffd8bc}tbody tr.error{background:#471d22;color:#ffd9dd}.status.pass{color:#91d69b}.status.fail{color:#ffd95a}.status.skip{color:#ffb076}.status.error{color:#ff9aa5}}
 </style>
 </head>
 <body>
-<h1>Certification report</h1>
-<p class="meta">Run {{.RunID}} · Status: {{.Status}} · Health: {{.Health}}</p>
-<div class="summary" aria-label="Report summary">
+<h1>CSI Certification Results</h1>
+<p class="notice"><strong>For informational use by the test operator.</strong> This report is not an official certification decision and does not guarantee certification.</p>
+{{range .Runs}}<section class="run">
+<h2>{{.Label}}</h2>
+<dl class="metadata">
+<dt>Run ID</dt><dd>{{.RunID}}</dd>
+<dt>Status</dt><dd>{{.Status}}</dd>
+<dt>Started</dt><dd>{{if .StartedAt}}{{.StartedAt}}{{else}}—{{end}}</dd>
+<dt>Finished</dt><dd>{{if .EndedAt}}{{.EndedAt}}{{else}}—{{end}}</dd>
+<dt>Harness version</dt><dd>{{if .HarnessVersion}}{{.HarnessVersion}}{{else}}—{{end}}</dd>
+<dt>Backend</dt><dd>{{if .Backend}}{{.Backend}}{{else}}—{{end}}</dd>
+<dt>Storage classes</dt><dd>{{if .StorageClasses}}{{.StorageClasses}}{{else}}—{{end}}</dd>
+<dt>Tool versions</dt><dd>{{if .ToolVersions}}<ul class="details">{{range .ToolVersions}}<li>{{.Label}}: {{.Version}}</li>{{end}}</ul>{{else}}—{{end}}</dd>
+</dl>
+<div class="summary" aria-label="Run summary">
 <span>Verdict items: {{.Summary.Total}}</span><span>Passed: {{.Summary.Pass}}</span><span>Failed: {{.Summary.Fail}}</span><span>Skipped: {{.Summary.Skip}}</span><span>Errors: {{.Summary.Error}}</span><span>Certified level: {{.Summary.CertifiedLevel}}</span>
 </div>
 <table>
@@ -33,16 +46,31 @@ var htmlReportTemplate = template.Must(template.New("report").Parse(`<!doctype h
 {{range .Rows}}<tr class="{{.Category}}"><th scope="row">{{.Label}}</th><td><span class="status {{.Category}}">{{.Outcome}}</span></td><td>{{if .Details}}<ul class="details">{{range .Details}}<li>{{.}}</li>{{end}}</ul>{{else}}<span class="empty">No additional details.</span>{{end}}</td><td>{{if .Parameters}}{{if .CollapseParameters}}<details class="parameter-list"><summary>Show all {{len .Parameters}} parameters</summary><ul class="details">{{range .Parameters}}<li>{{.}}</li>{{end}}</ul></details>{{else}}<ul class="details">{{range .Parameters}}<li>{{.}}</li>{{end}}</ul>{{end}}{{else}}<span class="empty">—</span>{{end}}</td></tr>{{else}}<tr><td colspan="4" class="empty">No test requirements are present in this report.</td></tr>{{end}}
 </tbody>
 </table>
-</body>
+</section>{{end}}</body>
 </html>
 `))
 
 type htmlReportData struct {
-	RunID   string
-	Status  core.RunStatus
-	Health  core.RunHealth
-	Summary core.Summary
-	Rows    []htmlReportRow
+	Runs []htmlReportRun
+}
+
+type htmlReportRun struct {
+	Label          string
+	RunID          string
+	Status         core.RunStatus
+	StartedAt      string
+	EndedAt        string
+	HarnessVersion string
+	Backend        string
+	StorageClasses string
+	ToolVersions   []htmlToolVersion
+	Summary        core.Summary
+	Rows           []htmlReportRow
+}
+
+type htmlToolVersion struct {
+	Label   string
+	Version string
 }
 
 type htmlReportRow struct {
@@ -66,6 +94,100 @@ func WriteHTML(w io.Writer, r core.Report) error {
 	if r.Status == core.RunStatusRunning {
 		return fmt.Errorf("HTML report is generated after the run finishes")
 	}
+	parts := htmlRunParts(r)
+	data := htmlReportData{}
+	for i, part := range parts {
+		label := "Run " + string(rune('A'+i))
+		if part.Kind == "aggregate" {
+			label = "Combined results (per-run details unavailable)"
+		}
+		versions := make([]htmlToolVersion, 0, len(part.ToolVersions))
+		for _, tool := range part.ToolVersions {
+			versions = append(versions, htmlToolVersion{Label: toolLabel(tool.Name), Version: tool.Version})
+		}
+		data.Runs = append(data.Runs, htmlReportRun{
+			Label:          label,
+			RunID:          part.PartID,
+			Status:         part.Status,
+			StartedAt:      formatRunTime(part.StartedAt),
+			EndedAt:        formatRunTime(part.EndedAt),
+			HarnessVersion: part.HarnessVersion,
+			Backend:        part.Backend,
+			StorageClasses: strings.Join(part.StorageClasses, ", "),
+			ToolVersions:   versions,
+			Summary:        part.Summary,
+			Rows:           buildHTMLRows(part.Executions, part.Verdicts),
+		})
+	}
+	return htmlReportTemplate.Execute(w, data)
+}
+
+func htmlRunParts(r core.Report) []core.RunPart {
+	if len(r.Composition.Parts) == 1 {
+		CaptureRunPart(&r)
+		return r.Composition.Parts
+	}
+	if len(r.Composition.Parts) > 1 {
+		allCaptured := true
+		for _, part := range r.Composition.Parts {
+			if !part.ResultsCaptured {
+				allCaptured = false
+				break
+			}
+		}
+		if allCaptured {
+			return r.Composition.Parts
+		}
+	}
+	part := core.RunPart{
+		PartID: r.RunID, Kind: "aggregate", Status: r.Status,
+		StartedAt: firstRunStart(r.Composition.Parts), EndedAt: lastRunEnd(r.Composition.Parts),
+		Backend: r.Environment.Platform.Backend, StorageClasses: storageClassNames(&r),
+		Summary: r.Summary, Executions: r.Executions, Verdicts: r.Verdicts,
+	}
+	r.Composition = core.RunComposition{PartsCount: 1, Parts: []core.RunPart{part}}
+	return r.Composition.Parts
+}
+
+func firstRunStart(parts []core.RunPart) string {
+	for _, part := range parts {
+		if part.StartedAt != "" {
+			return part.StartedAt
+		}
+	}
+	return ""
+}
+
+func lastRunEnd(parts []core.RunPart) string {
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i].EndedAt != "" {
+			return parts[i].EndedAt
+		}
+	}
+	return ""
+}
+
+func formatRunTime(value string) string {
+	if parsed, err := time.Parse(time.RFC3339, value); err == nil {
+		return parsed.UTC().Format("2006-01-02 15:04:05 UTC")
+	}
+	return value
+}
+
+func toolLabel(name string) string {
+	switch name {
+	case "virtbench":
+		return "VirtBench"
+	case "kube-burner":
+		return "kube-burner"
+	case "kube-burner-ocp":
+		return "kube-burner-ocp"
+	default:
+		return name
+	}
+}
+
+func buildHTMLRows(executions []core.RunExecution, verdicts []core.Verdict) []htmlReportRow {
 	rowsByKey := make(map[core.ExecutionKey]*htmlReportRow)
 	keys := make([]core.ExecutionKey, 0)
 	rowFor := func(key core.ExecutionKey) *htmlReportRow {
@@ -82,12 +204,12 @@ func WriteHTML(w io.Writer, r core.Report) error {
 		keys = append(keys, key)
 		return row
 	}
-	for _, execution := range r.Executions {
+	for _, execution := range executions {
 		row := rowFor(core.ExecutionKey{TR: execution.TR, Variant: execution.Variant, Scenario: execution.Scenario})
 		row.Parameters = parameterLines(execution.UserParameters)
 		row.CollapseParameters = len(row.Parameters) > 3
 	}
-	for _, v := range r.Verdicts {
+	for _, v := range verdicts {
 		row := rowFor(core.ExecutionKey{TR: v.TR, Variant: v.Variant, Scenario: v.Scenario})
 		row.addOutcome(v.Outcome, v.Item)
 		detail := outcomeName(v.Outcome, v.Item) + " — " + v.Item
@@ -96,7 +218,7 @@ func WriteHTML(w io.Writer, r core.Report) error {
 		}
 		row.Details = append(row.Details, detail)
 	}
-	for _, execution := range r.Executions {
+	for _, execution := range executions {
 		key := core.ExecutionKey{TR: execution.TR, Variant: execution.Variant, Scenario: execution.Scenario}
 		row := rowFor(key)
 		incomplete := execution.State == core.ExecutionAborted || execution.State == core.ExecutionQueued || execution.State == core.ExecutionRunning
@@ -130,13 +252,13 @@ func WriteHTML(w io.Writer, r core.Report) error {
 		}
 		return keys[i].Scenario < keys[j].Scenario
 	})
-	data := htmlReportData{RunID: r.RunID, Status: r.Status, Health: r.Health, Summary: r.Summary}
+	rows := make([]htmlReportRow, 0, len(keys))
 	for _, key := range keys {
 		row := rowsByKey[key]
 		row.setOutcome()
-		data.Rows = append(data.Rows, *row)
+		rows = append(rows, *row)
 	}
-	return htmlReportTemplate.Execute(w, data)
+	return rows
 }
 
 func (row *htmlReportRow) addOutcome(outcome core.Outcome, item string) {
