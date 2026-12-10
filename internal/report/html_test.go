@@ -79,7 +79,7 @@ func TestWriteHTMLShowsEachContinuedRunSeparately(t *testing.T) {
 		Verdicts:   []core.Verdict{{TR: "TR-001", Item: "sla:latency", Outcome: core.OutcomeFail, Reason: "first run failed"}},
 		Environment: core.Environment{Platform: core.Platform{
 			Backend:        "backend-a",
-			StorageClasses: []core.StorageClassInfo{{Name: "class-a"}},
+			StorageClasses: []core.StorageClassInfo{{Name: "class-a", UnderTest: true}},
 		}},
 		Composition: core.RunComposition{Parts: []core.RunPart{{PartID: "run-a", Kind: "initial", StartedAt: "2026-12-01T10:00:00Z", Status: core.RunStatusPartial, HarnessVersion: "1.2.3", ToolVersions: []core.ToolVersion{{Name: "virtbench", Version: "v2.0.0"}}}}},
 	}
@@ -87,7 +87,7 @@ func TestWriteHTMLShowsEachContinuedRunSeparately(t *testing.T) {
 		RunID: "run-b", Status: core.RunStatusComplete,
 		Executions:  []core.RunExecution{{TR: "TR-001", State: core.ExecutionCompleted}},
 		Verdicts:    []core.Verdict{{TR: "TR-001", Item: "sla:latency", Outcome: core.OutcomePass, Reason: "retry passed"}},
-		Environment: core.Environment{Platform: core.Platform{Backend: "backend-b", StorageClasses: []core.StorageClassInfo{{Name: "class-a"}}}},
+		Environment: core.Environment{Platform: core.Platform{Backend: "backend-b", StorageClasses: []core.StorageClassInfo{{Name: "class-a", UnderTest: true}}}},
 		Composition: core.RunComposition{Parts: []core.RunPart{{PartID: "run-b", Kind: "resume", StartedAt: "2026-12-02T10:00:00Z", Status: core.RunStatusComplete, HarnessVersion: "1.2.4"}}},
 	}
 	merged, err := Merge(first, second)
@@ -101,8 +101,8 @@ func TestWriteHTMLShowsEachContinuedRunSeparately(t *testing.T) {
 	}
 	html := output.String()
 	for _, want := range []string{
-		"Run A", "run-a", "1.2.3", "backend-a", "class-a", "VirtBench: v2.0.0", "SLA failed — sla:latency", "first run failed",
-		"Run B", "run-b", "1.2.4", "backend-b", "class-a", "Passed — sla:latency: retry passed", "retry passed",
+		"Run 1", "run-a", "1.2.3", "backend-a", "class-a", "VirtBench: v2.0.0", "SLA failed — sla:latency", "first run failed",
+		"Run 2", "run-b", "1.2.4", "backend-b", "class-a", "Passed — sla:latency: retry passed", "retry passed",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("continued report HTML missing %q: %s", want, html)

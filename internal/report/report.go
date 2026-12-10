@@ -102,7 +102,7 @@ func CaptureRunPart(r *core.Report) {
 func storageClassNames(r *core.Report) []string {
 	names := map[string]bool{}
 	for _, storageClass := range r.Environment.Platform.StorageClasses {
-		if storageClass.Name != "" {
+		if storageClass.UnderTest && storageClass.Name != "" {
 			names[storageClass.Name] = true
 		}
 	}

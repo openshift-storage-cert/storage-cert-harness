@@ -632,17 +632,14 @@ func isInteractive(f *os.File) bool {
 }
 
 func collectToolVersions(ctx context.Context, executions []core.TestRequirement) []core.ToolVersion {
-	registeredBinaries := map[string]bool{}
-	for _, integration := range registry.Names() {
-		if fields := strings.Fields(integration); len(fields) > 0 {
-			registeredBinaries[fields[0]] = true
-		}
-	}
 	binaries := map[string]bool{}
 	for _, execution := range executions {
-		fields := strings.Fields(execution.AutomationTool)
-		if len(fields) > 0 && registeredBinaries[fields[0]] {
-			binaries[fields[0]] = true
+		integration, ok := registry.Get(execution.AutomationTool)
+		if !ok {
+			integration, ok = registry.ForTRID(execution.ID)
+		}
+		if ok && integration.VersionBinary != "" {
+			binaries[integration.VersionBinary] = true
 		}
 	}
 	names := make([]string, 0, len(binaries))

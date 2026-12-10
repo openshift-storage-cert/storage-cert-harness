@@ -33,9 +33,9 @@ var htmlReportTemplate = template.Must(template.New("report").Parse(`<!doctype h
 <dt>Started</dt><dd>{{if .StartedAt}}{{.StartedAt}}{{else}}—{{end}}</dd>
 <dt>Finished</dt><dd>{{if .EndedAt}}{{.EndedAt}}{{else}}—{{end}}</dd>
 <dt>Harness version</dt><dd>{{if .HarnessVersion}}{{.HarnessVersion}}{{else}}—{{end}}</dd>
+<dt>Tool versions</dt><dd>{{if .ToolVersions}}<ul class="details">{{range .ToolVersions}}<li>{{.Label}}: {{.Version}}</li>{{end}}</ul>{{else}}—{{end}}</dd>
 <dt>Backend</dt><dd>{{if .Backend}}{{.Backend}}{{else}}—{{end}}</dd>
 <dt>Storage classes</dt><dd>{{if .StorageClasses}}{{.StorageClasses}}{{else}}—{{end}}</dd>
-<dt>Tool versions</dt><dd>{{if .ToolVersions}}<ul class="details">{{range .ToolVersions}}<li>{{.Label}}: {{.Version}}</li>{{end}}</ul>{{else}}—{{end}}</dd>
 </dl>
 <div class="summary" aria-label="Run summary">
 <span>Verdict items: {{.Summary.Total}}</span><span>Passed: {{.Summary.Pass}}</span><span>Failed: {{.Summary.Fail}}</span><span>Skipped: {{.Summary.Skip}}</span><span>Errors: {{.Summary.Error}}</span><span>Certified level: {{.Summary.CertifiedLevel}}</span>
@@ -97,7 +97,7 @@ func WriteHTML(w io.Writer, r core.Report) error {
 	parts := htmlRunParts(r)
 	data := htmlReportData{}
 	for i, part := range parts {
-		label := "Run " + string(rune('A'+i))
+		label := fmt.Sprintf("Run %d", i+1)
 		if part.Kind == "aggregate" {
 			label = "Combined results (per-run details unavailable)"
 		}
