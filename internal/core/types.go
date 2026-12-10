@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"sort"
 )
 
 // Outcome is the result of scoring a single item after evaluation.
@@ -70,17 +71,48 @@ const (
 	ExecutionAborted   ExecutionState = "aborted"
 )
 
+// UserParameter is an explicitly supplied execution parameter formatted for reporting.
+type UserParameter struct {
+	Name  string          `json:"name"`
+	Value json.RawMessage `json:"value"`
+}
+
+// UserParameterList keeps typed values in memory and preserves object-shaped JSON compatibility.
+type UserParameterList []UserParameter
+
+func (p UserParameterList) MarshalJSON() ([]byte, error) {
+	values := make(map[string]json.RawMessage, len(p))
+	for _, parameter := range p {
+		values[parameter.Name] = parameter.Value
+	}
+	return json.Marshal(values)
+}
+
+func (p *UserParameterList) UnmarshalJSON(data []byte) error {
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(data, &values); err != nil {
+		return err
+	}
+	*p = make(UserParameterList, 0, len(values))
+	for name, rawValue := range values {
+		*p = append(*p, UserParameter{Name: name, Value: append(json.RawMessage(nil), rawValue...)})
+	}
+	sort.Slice(*p, func(i, j int) bool { return (*p)[i].Name < (*p)[j].Name })
+	return nil
+}
+
 // RunExecution records progress for one selected TR/variant.
 type RunExecution struct {
-	TR        string         `json:"tr"`
-	Variant   string         `json:"variant,omitempty"`
-	Scenario  string         `json:"scenario,omitempty"`
-	State     ExecutionState `json:"state"`
-	Outcome   Outcome        `json:"outcome,omitempty"`
-	Stage     string         `json:"stage,omitempty"`
-	StartedAt string         `json:"started_at,omitempty"`
-	EndedAt   string         `json:"ended_at,omitempty"`
-	Reason    string         `json:"reason,omitempty"`
+	TR             string            `json:"tr"`
+	Variant        string            `json:"variant,omitempty"`
+	Scenario       string            `json:"scenario,omitempty"`
+	UserParameters UserParameterList `json:"user_parameters,omitempty"`
+	State          ExecutionState    `json:"state"`
+	Outcome        Outcome           `json:"outcome,omitempty"`
+	Stage          string            `json:"stage,omitempty"`
+	StartedAt      string            `json:"started_at,omitempty"`
+	EndedAt        string            `json:"ended_at,omitempty"`
+	Reason         string            `json:"reason,omitempty"`
 	// Artifacts are the result files this execution was graded from, relative
 	// to the run's working directory. They tie a verdict to the bytes behind
 	// it; absolute paths are never recorded (they leak the operator's home).
@@ -91,12 +123,25 @@ type RunExecution struct {
 // composed report. A resumed run adds another part rather than erasing the
 // original execution history.
 type RunPart struct {
-	PartID    string    `json:"part_id"`
-	Kind      string    `json:"kind,omitempty"` // initial | resume | recovery | retry
-	StartedAt string    `json:"started_at,omitempty"`
-	EndedAt   string    `json:"ended_at,omitempty"`
-	Status    RunStatus `json:"status"`
-	Reason    string    `json:"reason,omitempty"`
+	PartID         string        `json:"part_id"`
+	Kind           string        `json:"kind,omitempty"` // initial | resume | recovery | retry
+	StartedAt      string        `json:"started_at,omitempty"`
+	EndedAt        string        `json:"ended_at,omitempty"`
+	Status         RunStatus     `json:"status"`
+	Reason         string        `json:"reason,omitempty"`
+	Health         RunHealth     `json:"health,omitempty"`
+	Certifiable    bool          `json:"certifiable,omitempty"`
+	HarnessVersion string        `json:"harness_version,omitempty"`
+	ToolVersions   []ToolVersion `json:"tool_versions,omitempty"`
+	Backend        string        `json:"backend,omitempty"`
+	StorageClasses []string      `json:"storage_classes,omitempty"`
+}
+
+// ToolVersion records the version observed for one executable used by a run part.
+type ToolVersion struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Source  string `json:"source,omitempty"`
 }
 
 // RunComposition describes how many independent run parts produced a report.
@@ -213,6 +258,9 @@ type TestRequirement struct {
 	// Params are the resolved per-TR tool params: catalog defaults overlaid with a
 	// plan's overrides — never serialized to the KB.
 	Params map[string]any `json:"-"`
+	// UserParams contains only values explicitly supplied by plan overrides or
+	// variants; catalog defaults are intentionally excluded.
+	UserParams map[string]any `json:"-"`
 }
 
 // Metric is a single normalized measurement emitted by a ResultParser. It is
@@ -416,10 +464,12 @@ type Attestation struct {
 // context.Context (cancellation/deadlines). A live Kubernetes client will be
 // added here once internal/kube is implemented.
 type RunCtx struct {
-	RunID    string
-	PartKind string // initial | resume | recovery | retry
-	WorkDir  string
-	Logger   *slog.Logger
+	RunID          string
+	PartKind       string // initial | resume | recovery | retry
+	HarnessVersion string
+	ToolVersions   []ToolVersion
+	WorkDir        string
+	Logger         *slog.Logger
 	// LogOutput receives subprocess stdout/stderr when the CLI is configured to
 	// persist a complete run log. It is deliberately not part of the report.
 	LogOutput io.Writer

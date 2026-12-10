@@ -65,7 +65,24 @@
               "started_at": { "type": "string" },
               "ended_at": { "type": "string" },
               "status": { "enum": ["running", "complete", "partial", "failed", "abandoned"] },
-              "reason": { "type": "string" }
+              "reason": { "type": "string" },
+              "health": { "enum": ["healthy", "degraded", "unhealthy"] },
+              "certifiable": { "type": "boolean" },
+              "harness_version": { "type": "string" },
+              "tool_versions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "version"],
+                  "properties": {
+                    "name": { "type": "string" },
+                    "version": { "type": "string" },
+                    "source": { "type": "string" }
+                  }
+                }
+              },
+              "backend": { "type": "string" },
+              "storage_classes": { "type": "array", "items": { "type": "string" } }
             }
           }
         }
@@ -73,26 +90,7 @@
     },
     "executions": {
       "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["tr", "state"],
-        "properties": {
-          "tr": { "type": "string" },
-          "variant": { "type": "string" },
-          "scenario": { "type": "string" },
-          "state": { "enum": ["queued", "running", "completed", "aborted"] },
-          "outcome": { "enum": ["pass", "fail", "error", "skip"] },
-          "stage": { "type": "string" },
-          "started_at": { "type": "string" },
-          "ended_at": { "type": "string" },
-          "reason": { "type": "string" },
-          "artifacts": {
-            "description": "Result files this execution was graded from, relative to the run working directory.",
-            "type": "array",
-            "items": { "type": "string" }
-          }
-        }
-      }
+      "items": { "$ref": "#/$defs/execution" }
     },
     "incidents": {
       "type": "array",
@@ -120,20 +118,7 @@
     },
     "verdicts": {
       "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["tr", "item", "outcome"],
-        "properties": {
-          "tr": { "type": "string", "description": "TR id" },
-          "scenario": { "type": "string", "description": "run label (e.g. under-pressure); distinguishes merged runs of the same TR" },
-          "variant": { "type": "string", "description": "Named plan execution, absent for default executions" },
-          "item": { "type": "string", "description": "scorable item, e.g. sla:latency_ms@p99 or check:snapshot-restore" },
-          "outcome": { "enum": ["pass", "fail", "error", "skip"] },
-          "reason": { "type": "string" },
-          "expected": { "type": "string" },
-          "actual": { "type": "string" }
-        }
-      }
+      "items": { "$ref": "#/$defs/verdict" }
     },
     "measurements": {
       "type": "array",
@@ -152,6 +137,60 @@
       }
     },
     "warnings": { "type": "array", "items": { "type": "string" } },
+    "summary": { "$ref": "#/$defs/summary" }
+  },
+  "$defs": {
+    "execution": {
+      "type": "object",
+      "required": ["tr", "state"],
+      "properties": {
+        "tr": { "type": "string" },
+        "variant": { "type": "string" },
+        "scenario": { "type": "string" },
+        "user_parameters": {
+          "type": "object",
+          "description": "Explicit plan or variant values supplied for this execution; catalog defaults are omitted.",
+          "additionalProperties": true
+        },
+        "state": { "enum": ["queued", "running", "completed", "aborted"] },
+        "outcome": { "enum": ["pass", "fail", "error", "skip"] },
+        "stage": { "type": "string" },
+        "started_at": { "type": "string" },
+        "ended_at": { "type": "string" },
+        "reason": { "type": "string" },
+        "artifacts": {
+          "description": "Result files this execution was graded from, relative to the run working directory.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "storage_selection": {
+      "type": "object",
+      "required": ["tr", "storage_class", "snapshot_class"],
+      "properties": {
+        "tr": { "type": "string" },
+        "variant": { "type": "string" },
+        "scenario": { "type": "string" },
+        "storage_class": { "type": "string" },
+        "snapshot_class": { "type": "string" },
+        "effective_storage_class": { "type": "string" }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "required": ["tr", "item", "outcome"],
+      "properties": {
+        "tr": { "type": "string" },
+        "scenario": { "type": "string" },
+        "variant": { "type": "string" },
+        "item": { "type": "string" },
+        "outcome": { "enum": ["pass", "fail", "error", "skip"] },
+        "reason": { "type": "string" },
+        "expected": { "type": "string" },
+        "actual": { "type": "string" }
+      }
+    },
     "summary": {
       "type": "object",
       "required": ["total", "pass", "fail", "error", "skip"],
@@ -160,7 +199,8 @@
         "pass": { "type": "integer" },
         "fail": { "type": "integer" },
         "error": { "type": "integer" },
-        "skip": { "type": "integer" }
+        "skip": { "type": "integer" },
+        "certified_level": { "type": "integer" }
       }
     }
   }

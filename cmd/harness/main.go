@@ -8,13 +8,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -382,6 +385,13 @@ func newRunCmd() *cobra.Command {
 				selected = orchestrator.ResumeExecutionsWithOptions(selected, *prior, cfg.Scenario, retryFailed)
 				logger.Info("continue-from: selecting incomplete executions", "previously_selected", before, "resuming", len(selected), "skipped_completed", before-len(selected), "scenario", cfg.Scenario)
 			}
+			executions, err := orchestrator.ResolveExecutions(selected, cfg)
+			if err != nil {
+				return err
+			}
+			toolVersions := collectToolVersions(ctx, executions)
+			rc.HarnessVersion = version
+			rc.ToolVersions = toolVersions
 			var attestations []core.Attestation
 			switch {
 			case prior != nil && len(prior.Attestations) > 0:
@@ -412,7 +422,15 @@ func newRunCmd() *cobra.Command {
 				partKind = "resume"
 			}
 			startedAt := time.Now().UTC().Format(time.RFC3339)
-			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, selected, partKind, startedAt)
+			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, selectedRunExecutions(executions), partKind, startedAt)
+			initial.Composition.Parts[0].HarnessVersion = version
+			initial.Composition.Parts[0].ToolVersions = append([]core.ToolVersion(nil), toolVersions...)
+			if resolved != nil {
+				initial.Composition.Parts[0].Backend = resolved.Name
+				if resolved.StorageClass != "" {
+					initial.Composition.Parts[0].StorageClasses = []string{resolved.StorageClass}
+				}
+			}
 			for i := range initial.Executions {
 				initial.Executions[i].Scenario = cfg.Scenario
 			}
@@ -449,11 +467,11 @@ func newRunCmd() *cobra.Command {
 				runCtx, cancelRun = context.WithTimeout(ctx, runTimeout)
 				defer cancelRun()
 			}
-			// selected, not trs: --continue-from narrows this list to the
+			// executions, not the full catalog: --continue-from narrows this list to the
 			// executions still outstanding, and handing the orchestrator the
 			// full catalog instead would re-derive the selection and re-run
 			// everything the prior report had already completed.
-			rep, err := orchestrator.Run(runCtx, cfg, selected, cat.Provenance, cat.SchemaVersion, rc)
+			rep, err := orchestrator.RunResolved(runCtx, cfg, executions, cat.Provenance, cat.SchemaVersion, rc)
 			if err != nil {
 				return err
 			}
@@ -481,9 +499,9 @@ func newRunCmd() *cobra.Command {
 				if cli := clustercheck.KubeCLI(); cli != "" {
 					rep.Environment = clustercheck.CollectEnvironment(ctx, cli, scUnderTest)
 				}
-				if resolved != nil {
-					rep.Environment.Platform.Backend = resolved.Name
-				}
+			}
+			if resolved != nil {
+				rep.Environment.Platform.Backend = resolved.Name
 			}
 
 			rep.Attestations = attestations
@@ -597,7 +615,7 @@ func newAttestCmd() *cobra.Command {
 	cmd.Flags().StringVar(&reportPath, "report", "", "path to an existing report.json")
 	cmd.Flags().StringVar(&attestationsPath, "attestations", "", "path to attestation JSON (self-reported, unobservable claims)")
 	cmd.Flags().StringVar(&attnQuestions, "attestation-questions", "", "path to a custom attestation question set (YAML); defaults to the built-in set")
-	cmd.Flags().StringVar(&outputDir, "output", "", "directory to write report.json / report.md / report.junit.xml (defaults to the input report directory)")
+	cmd.Flags().StringVar(&outputDir, "output", "", "directory to write report.json / report.md / report.html / report.junit.xml (defaults to the input report directory)")
 	_ = cmd.MarkFlagRequired("report")
 	return cmd
 }
@@ -610,6 +628,66 @@ func isInteractive(f *os.File) bool {
 		return false
 	}
 	return fi.Mode()&os.ModeCharDevice != 0
+}
+
+func collectToolVersions(ctx context.Context, executions []core.TestRequirement) []core.ToolVersion {
+	binaries := map[string]bool{}
+	for _, execution := range executions {
+		integration, ok := registry.Get(execution.AutomationTool)
+		if !ok {
+			integration, ok = registry.ForTRID(execution.ID)
+		}
+		if ok && integration.VersionBinary != "" {
+			binaries[integration.VersionBinary] = true
+		}
+	}
+	names := make([]string, 0, len(binaries))
+	for name := range binaries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	versions := make([]core.ToolVersion, 0, len(names))
+	for _, name := range names {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		for _, args := range [][]string{{"version"}, {"--version"}} {
+			versionCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			output, runErr := exec.CommandContext(versionCtx, path, args...).CombinedOutput()
+			cancel()
+			value := firstOutputLine(output)
+			if runErr != nil || value == "" {
+				continue
+			}
+			versions = append(versions, core.ToolVersion{
+				Name: name, Version: value, Source: name + " " + strings.Join(args, " "),
+			})
+			break
+		}
+	}
+	return versions
+}
+
+func firstOutputLine(output []byte) string {
+	for _, line := range strings.Split(string(output), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+func selectedRunExecutions(selected []core.TestRequirement) []core.RunExecution {
+	executions := make([]core.RunExecution, 0, len(selected))
+	for _, tr := range selected {
+		executions = append(executions, core.RunExecution{
+			TR: tr.ID, Variant: tr.Variant,
+			UserParameters: report.FormatUserParameters(tr.UserParams),
+		})
+	}
+	return executions
 }
 
 func writeReportFiles(outputDir string, rep core.Report, attestations []core.Attestation) error {
@@ -628,6 +706,17 @@ func writeReportFiles(outputDir string, rep core.Report, attestations []core.Att
 		return report.WriteMarkdown(w, rep)
 	}); err != nil {
 		return err
+	}
+	if rep.Status == core.RunStatusComplete {
+		htmlPath := filepath.Join(outputDir, "report.html")
+		if err := safefs.WriteWriterAtomic(htmlPath, 0o600, func(w io.Writer) error {
+			return report.WriteHTML(w, rep)
+		}); err != nil {
+			if removeErr := os.Remove(htmlPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				return fmt.Errorf("write HTML report: %w (could not remove stale HTML report: %v)", err, removeErr)
+			}
+			return fmt.Errorf("write HTML report: %w", err)
+		}
 	}
 	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.junit.xml"), 0o600, func(w io.Writer) error {
 		return (report.JUnitExporter{}).Export(w, rep)

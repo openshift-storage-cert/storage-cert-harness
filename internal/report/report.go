@@ -52,7 +52,7 @@ func Build(runID, schemaVersion string, prov core.Provenance, verdicts []core.Ve
 // NewRunning creates the durable report shell written before tool execution
 // begins. It is intentionally useful without any verdicts: if the process is
 // killed later, this file still identifies the selected work and run part.
-func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []core.TestRequirement, kind, startedAt string) core.Report {
+func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []core.RunExecution, kind, startedAt string) core.Report {
 	if startedAt == "" {
 		startedAt = time.Now().UTC().Format(time.RFC3339)
 	}
@@ -68,11 +68,44 @@ func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []co
 			Parts:      []core.RunPart{{PartID: runID, Kind: kind, StartedAt: startedAt, Status: core.RunStatusRunning}},
 		},
 	}
-	for _, tr := range selected {
-		run := core.RunExecution{TR: tr.ID, Variant: tr.Variant, State: core.ExecutionQueued}
-		r.Executions = append(r.Executions, run)
+	for _, execution := range selected {
+		execution.State = core.ExecutionQueued
+		r.Executions = append(r.Executions, execution)
 	}
 	return r
+}
+
+func storageClassNames(r *core.Report) []string {
+	names := map[string]bool{}
+	for _, storageClass := range r.Environment.Platform.StorageClasses {
+		if storageClass.UnderTest && storageClass.Name != "" {
+			names[storageClass.Name] = true
+		}
+	}
+	for _, selection := range r.StorageSelections {
+		if selection.StorageClass != "" {
+			names[selection.StorageClass] = true
+		}
+	}
+	out := make([]string, 0, len(names))
+	for name := range names {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sortedUnique(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	unique := make([]string, 0, len(values))
+	for _, value := range values {
+		if value != "" && !seen[value] {
+			seen[value] = true
+			unique = append(unique, value)
+		}
+	}
+	sort.Strings(unique)
+	return unique
 }
 
 // RefreshLifecycle derives the run-health and certification flags from the
@@ -130,6 +163,10 @@ func Finalize(r *core.Report, status core.RunStatus, reason, endedAt string) {
 	part.Status = status
 	part.EndedAt = endedAt
 	part.Reason = reason
+	if status != core.RunStatusComplete {
+		part.Health = core.RunHealthUnhealthy
+		part.Certifiable = false
+	}
 	r.Composition.PartsCount = len(r.Composition.Parts)
 	RefreshLifecycle(r)
 }
@@ -211,6 +248,27 @@ func ReadJSON(path string) (core.Report, error) {
 		return core.Report{}, fmt.Errorf("read report %s: %w", path, err)
 	}
 	return r, nil
+}
+
+// FormatUserParameters converts explicit plan values into deterministic JSON-backed report values.
+func FormatUserParameters(params map[string]any) core.UserParameterList {
+	if len(params) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(params))
+	for key := range params {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	formatted := make(core.UserParameterList, 0, len(keys))
+	for _, key := range keys {
+		encoded, err := json.Marshal(params[key])
+		if err != nil {
+			encoded, _ = json.Marshal(fmt.Sprint(params[key]))
+		}
+		formatted = append(formatted, core.UserParameter{Name: key, Value: encoded})
+	}
+	return formatted
 }
 
 // Merge combines a base report with a later one into a single certification
@@ -298,8 +356,12 @@ func mergeComposition(base, next core.Report) core.RunComposition {
 
 func mergeExecutions(base, next []core.RunExecution) []core.RunExecution {
 	byKey := map[core.ExecutionKey]core.RunExecution{}
-	for _, e := range append(append([]core.RunExecution{}, base...), next...) {
+	for _, e := range base {
 		byKey[core.ExecutionKey{TR: e.TR, Variant: e.Variant, Scenario: e.Scenario}] = e
+	}
+	for _, e := range next {
+		key := core.ExecutionKey{TR: e.TR, Variant: e.Variant, Scenario: e.Scenario}
+		byKey[key] = e
 	}
 	out := make([]core.RunExecution, 0, len(byKey))
 	for _, e := range byKey {

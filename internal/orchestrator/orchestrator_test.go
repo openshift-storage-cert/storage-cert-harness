@@ -177,7 +177,7 @@ func TestSelectByPartnerLevel(t *testing.T) {
 }
 
 func TestApplyOverridesDoesNotMutateCatalog(t *testing.T) {
-	orig := map[string]any{"iodepth": 1}
+	orig := map[string]any{"iodepth": 1, "runtime": 120}
 	trs := []core.TestRequirement{{ID: "TR-1", Params: orig}}
 	out := applyOverrides(trs, map[string]map[string]any{
 		"TR-1": {"iodepth": 32, "runtime": 120},
@@ -185,7 +185,10 @@ func TestApplyOverridesDoesNotMutateCatalog(t *testing.T) {
 	if out[0].Params["iodepth"] != 32 || out[0].Params["runtime"] != 120 {
 		t.Fatalf("override not applied: %+v", out[0].Params)
 	}
-	if orig["iodepth"] != 1 || len(orig) != 1 {
+	if out[0].UserParams["iodepth"] != 32 || out[0].UserParams["runtime"] != 120 {
+		t.Fatalf("user-supplied values not retained: %+v", out[0].UserParams)
+	}
+	if orig["iodepth"] != 1 || orig["runtime"] != 120 || len(orig) != 2 {
 		t.Fatalf("shared catalog params were mutated: %+v", orig)
 	}
 }
@@ -252,7 +255,7 @@ func TestTimeoutFailsTestAndAllowsNextJob(t *testing.T) {
 	}
 	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), SetStage: func(string, []core.TestRequirement) {}}
 	verdicts, _ := runToolExecutionsWithTimeout(t.Context(), jobs[0], rc, nil, nil, 20*time.Millisecond)
-	if len(verdicts) != 2 || verdicts[0].Outcome != core.OutcomeFail || !strings.Contains(verdicts[0].Reason, "limit") || !strings.Contains(verdicts[1].Reason, "second test ran") {
+	if len(verdicts) != 2 || verdicts[0].Outcome != core.OutcomeError || !strings.Contains(verdicts[0].Reason, "limit") || !strings.Contains(verdicts[1].Reason, "second test ran") {
 		t.Fatalf("got verdicts %+v", verdicts)
 	}
 	if len(probe.runs) != 2 || probe.runs[1] != "b" || probe.cleaned != 2 {

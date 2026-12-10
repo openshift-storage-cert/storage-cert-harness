@@ -43,6 +43,11 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 	if err != nil {
 		return core.Report{}, err
 	}
+	return RunResolved(ctx, cfg, selected, prov, schemaVersion, rc)
+}
+
+// RunResolved executes a selection that has already been expanded and parameterized.
+func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
 	progress := newProgressTracker(rc.Logger, selected)
 
 	var scorable []core.TestRequirement
@@ -70,7 +75,10 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 	executionStates := make(map[core.ExecutionKey]core.RunExecution, len(selected))
 	for _, tr := range selected {
 		key := core.ExecutionKey{TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario}
-		executionStates[key] = core.RunExecution{TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario, State: core.ExecutionQueued}
+		executionStates[key] = core.RunExecution{
+			TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario,
+			UserParameters: report.FormatUserParameters(tr.UserParams), State: core.ExecutionQueued,
+		}
 	}
 	incidents := []core.Incident{}
 
@@ -99,8 +107,20 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 			return core.ExecutionLabel(ss[i].TR, ss[i].Variant) < core.ExecutionLabel(ss[j].TR, ss[j].Variant)
 		})
 		r.Status = status
+		selectedBackend := ""
+		var storageClasses []string
+		if rc.Backend != nil {
+			selectedBackend = rc.Backend.Name
+			if rc.Backend.StorageClass != "" {
+				storageClasses = []string{rc.Backend.StorageClass}
+			}
+		}
 		r.Composition = core.RunComposition{PartsCount: 1, Parts: []core.RunPart{{
 			PartID: rc.RunID, Kind: partKind, StartedAt: startedAt, Status: status,
+			HarnessVersion: rc.HarnessVersion,
+			ToolVersions:   append([]core.ToolVersion(nil), rc.ToolVersions...),
+			Backend:        selectedBackend,
+			StorageClasses: storageClasses,
 		}}}
 		stateMu.Lock()
 		for _, execution := range executionStates {
@@ -479,6 +499,10 @@ func applyOverrides(trs []core.TestRequirement, overrides map[string]map[string]
 		maps.Copy(merged, out[i].Params)
 		maps.Copy(merged, ov)
 		out[i].Params = merged
+		supplied := make(map[string]any, len(out[i].UserParams)+len(ov))
+		maps.Copy(supplied, out[i].UserParams)
+		maps.Copy(supplied, ov)
+		out[i].UserParams = supplied
 	}
 	return out
 }
@@ -697,7 +721,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 			verdicts = nil
 			measurements = nil
 			for _, tr := range j.trs {
-				verdicts = append(verdicts, itemVerdicts(tr, core.OutcomeFail, fmt.Sprintf("test exceeded %s limit", timeout))...)
+				verdicts = append(verdicts, itemVerdicts(tr, core.OutcomeError, fmt.Sprintf("test exceeded %s limit", timeout))...)
 			}
 		}
 	}()
@@ -880,6 +904,9 @@ func ResolveExecutions(trs []core.TestRequirement, cfg config.Config) ([]core.Te
 			copyTR.Params = make(map[string]any, len(tr.Params)+len(v.Params))
 			maps.Copy(copyTR.Params, tr.Params)
 			maps.Copy(copyTR.Params, v.Params)
+			copyTR.UserParams = make(map[string]any, len(tr.UserParams)+len(v.Params))
+			maps.Copy(copyTR.UserParams, tr.UserParams)
+			maps.Copy(copyTR.UserParams, v.Params)
 			out = append(out, copyTR)
 		}
 	}

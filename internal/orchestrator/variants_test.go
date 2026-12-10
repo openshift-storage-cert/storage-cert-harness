@@ -61,6 +61,9 @@ func TestVariantsRunAndGradeIndependently(t *testing.T) {
 	if resolved[0].Params["default"] != "kept" || resolved[0].Params["override"] != "kept" || resolved[0].Params["load"] != small || resolved[1].Params["load"] != large {
 		t.Fatalf("incorrect precedence: %+v", resolved)
 	}
+	if resolved[0].UserParams["load"] != small || resolved[0].UserParams["override"] != "kept" || resolved[1].UserParams["load"] != large {
+		t.Fatalf("explicit overrides were not retained per variant: %+v", resolved)
+	}
 	resolved[0].Params["default"] = "changed"
 	if tr.Params["default"] != "kept" || resolved[1].Params["default"] != "kept" {
 		t.Fatal("parameter maps shared")
@@ -83,6 +86,9 @@ func TestVariantsRunAndGradeIndependently(t *testing.T) {
 	if outcomes["small"] != core.OutcomePass || outcomes["large"] != core.OutcomeFail {
 		t.Fatalf("results crossed variants: %v", outcomes)
 	}
+	if len(rep.Executions) != 2 || !hasUserParameter(rep.Executions[0].UserParameters, "load") || !hasUserParameter(rep.Executions[1].UserParameters, "load") {
+		t.Fatalf("execution report lost supplied variant values: %+v", rep.Executions)
+	}
 	if probe.dirs[0] == probe.dirs[1] {
 		t.Fatal("artifact directories shared")
 	}
@@ -92,6 +98,15 @@ func TestVariantsRunAndGradeIndependently(t *testing.T) {
 			t.Fatalf("artifact overwritten: %s, %v", data, err)
 		}
 	}
+}
+
+func hasUserParameter(params core.UserParameterList, name string) bool {
+	for _, parameter := range params {
+		if parameter.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func TestVariantSelectionAndErrors(t *testing.T) {
