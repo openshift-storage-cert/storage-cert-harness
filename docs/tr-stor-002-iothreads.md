@@ -13,8 +13,20 @@ This establishes the source defaults, not the effective configuration of a
 particular failed run. On December 10, 2026, both the active kubeconfig and the
 workspace kubeconfig failed read-only VMI queries with an authentication error.
 Live VM specifications, libvirt XML, and QEMU thread utilization could not be
-verified. A custom `fio_vm_template`, a different harness build, or cluster
-mutation could change the deployed configuration.
+verified in that initial investigation. A subsequent smoke attempt using a
+working TLV kubeconfig verified the deployed VM specifications; see below.
+A custom `fio_vm_template`, a different harness build, or cluster mutation
+could change the deployed configuration.
+
+The follow-up used the PR image built from `cc5c322f38f7` with builder 0.1.17
+on OpenShift 4.22.24 / OpenShift Virtualization 4.22.18. The smoke plan selected
+three FIO VMs for 50 seconds on `rhos-san-fc`; this was not the original
+10-VM certification workload. All three live VMIs retained the requested
+policy, count, and multiqueue settings. Their libvirt XML confirmed four domain
+IOThreads and a scratch disk driver with `io='native'`, `cache='none'`,
+`queues='4'`, and IOThread IDs 1 through 4. This verifies that the fix reaches
+QEMU; it does not measure thread utilization or establish a latency improvement
+against an otherwise identical untuned baseline.
 
 ## Source trail
 
@@ -67,9 +79,17 @@ direct I/O. Use a cluster version supporting supplemental pools (introduced in
 OpenShift Virtualization 4.19).
 
 Four threads are a starting configuration, not evidence that VM overhead has
-been eliminated. The guest still has 2 vCPUs and an explicit CPU request of 1;
-these threads are not pinned or backed by reserved dedicated CPUs. The existing
-CPU request also prevents automatic CPU request sizing for the pool. Host CPU
+been eliminated. The embedded template specifies 2 vCPUs and a CPU request of
+1, but the packaged Virtbench rewrites these before deployment: the December 10
+TLV smoke attempt deployed all three VMs with **4 vCPUs and a CPU request of
+4**. Each VM also retained `supplementalPool`, a count of 4, and block multiqueue.
+The packaged FIO runner identifies itself as Virtbench 2.0.0, but differs from
+the older local checkout: `DEFAULT_VM_CPUS = 4` and `prepare_deployment` calls
+`set_vm_cpus` even when `--vm-cpus` is absent. Thus the embedded YAML and the
+version string alone do not establish effective VM CPU sizing.
+
+These threads are not pinned or backed by reserved dedicated CPUs. The explicit
+CPU request prevents automatic CPU request sizing for the pool. Host CPU
 contention and guest scheduling can still affect latency. Custom
 `fio_vm_template` files retain their own settings and must include equivalent
 tuning when desired. Existing VMs need to be recreated by a run using the fixed
