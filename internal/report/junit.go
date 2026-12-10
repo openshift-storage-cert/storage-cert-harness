@@ -279,6 +279,25 @@ func runProperties(r core.Report) *juProps {
 	if len(parts) > 0 {
 		p.add("harness.composition.parts", join(parts))
 	}
+	for partIndex, part := range r.Composition.Parts {
+		base := fmt.Sprintf("harness.composition.part.%d", partIndex+1)
+		p.add(base+".id", part.PartID)
+		p.add(base+".kind", part.Kind)
+		p.add(base+".status", string(part.Status))
+		addRunProperty(p, base+".started_at", part.StartedAt)
+		addRunProperty(p, base+".ended_at", part.EndedAt)
+		addRunProperty(p, base+".harness_version", part.HarnessVersion)
+		addRunProperty(p, base+".backend", part.Backend)
+		for storageClassIndex, storageClass := range part.StorageClasses {
+			p.add(fmt.Sprintf("%s.storage_classes.%d", base, storageClassIndex+1), storageClass)
+		}
+		for toolIndex, tool := range part.ToolVersions {
+			toolBase := fmt.Sprintf("%s.tool_versions.%d", base, toolIndex+1)
+			p.add(toolBase+".name", tool.Name)
+			p.add(toolBase+".version", tool.Version)
+			addRunProperty(p, toolBase+".source", tool.Source)
+		}
+	}
 	if len(r.Incidents) > 0 {
 		var ids []string
 		for _, incident := range r.Incidents {
@@ -291,6 +310,12 @@ func runProperties(r core.Report) *juProps {
 		}
 	}
 	return p
+}
+
+func addRunProperty(properties *juProps, name, value string) {
+	if value != "" {
+		properties.add(name, value)
+	}
 }
 
 // secs formats a duration in seconds for a JUnit time attribute.

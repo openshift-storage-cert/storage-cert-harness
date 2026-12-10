@@ -215,6 +215,44 @@ func TestJUnitCarriesExecutionArtifacts(t *testing.T) {
 	}
 }
 
+func TestJUnitCarriesPerRunToolMetadata(t *testing.T) {
+	r := core.Report{
+		RunID: "combined", Status: core.RunStatusComplete,
+		Composition: core.RunComposition{PartsCount: 1, Parts: []core.RunPart{{
+			PartID: "run-1", Kind: "initial", Status: core.RunStatusComplete,
+			StartedAt: "2026-12-10T10:00:00Z", EndedAt: "2026-12-10T10:30:00Z",
+			HarnessVersion: "1.2.3", Backend: "array-a", StorageClasses: []string{"gold"},
+			ToolVersions: []core.ToolVersion{{Name: "virtbench", Version: "v2.0.0", Source: "virtbench version"}},
+		}}},
+	}
+	var buf bytes.Buffer
+	if err := (JUnitExporter{}).Export(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	var root juSuites
+	if err := xml.Unmarshal(buf.Bytes(), &root); err != nil {
+		t.Fatal(err)
+	}
+	properties := map[string]string{}
+	for _, property := range root.Properties.Property {
+		properties[property.Name] = property.Value
+	}
+	for name, want := range map[string]string{
+		"harness.composition.part.1.id":                      "run-1",
+		"harness.composition.part.1.started_at":              "2026-12-10T10:00:00Z",
+		"harness.composition.part.1.harness_version":         "1.2.3",
+		"harness.composition.part.1.backend":                 "array-a",
+		"harness.composition.part.1.storage_classes.1":       "gold",
+		"harness.composition.part.1.tool_versions.1.name":    "virtbench",
+		"harness.composition.part.1.tool_versions.1.version": "v2.0.0",
+		"harness.composition.part.1.tool_versions.1.source":  "virtbench version",
+	} {
+		if properties[name] != want {
+			t.Errorf("JUnit property %q = %q, want %q", name, properties[name], want)
+		}
+	}
+}
+
 // An execution with no recorded artifacts must not emit an empty property.
 func TestJUnitOmitsArtifactsWhenNoneRecorded(t *testing.T) {
 	r := core.Report{
