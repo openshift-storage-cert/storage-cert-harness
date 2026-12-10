@@ -393,25 +393,19 @@ func verdictDetail(v core.Verdict) string {
 	return strings.Join(details, " · ")
 }
 
-func parameterLines(params map[string]any) []string {
-	keys := make([]string, 0, len(params))
-	for key := range params {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	lines := make([]string, 0, len(keys))
-	for _, key := range keys {
-		value := params[key]
-		if text, ok := value.(string); ok {
-			lines = append(lines, key+" = "+text)
-			continue
+func parameterLines(params core.UserParameterList) []string {
+	ordered := append(core.UserParameterList(nil), params...)
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Name < ordered[j].Name })
+	lines := make([]string, 0, len(ordered))
+	for _, parameter := range ordered {
+		value := string(parameter.Value)
+		if len(parameter.Value) > 0 && parameter.Value[0] == '"' {
+			var text string
+			if err := json.Unmarshal(parameter.Value, &text); err == nil {
+				value = text
+			}
 		}
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			lines = append(lines, key+" = "+fmt.Sprint(value))
-			continue
-		}
-		lines = append(lines, key+" = "+string(encoded))
+		lines = append(lines, parameter.Name+" = "+value)
 	}
 	return lines
 }

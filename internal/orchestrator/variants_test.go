@@ -86,7 +86,7 @@ func TestVariantsRunAndGradeIndependently(t *testing.T) {
 	if outcomes["small"] != core.OutcomePass || outcomes["large"] != core.OutcomeFail {
 		t.Fatalf("results crossed variants: %v", outcomes)
 	}
-	if len(rep.Executions) != 2 || rep.Executions[0].UserParameters["load"] == nil || rep.Executions[1].UserParameters["load"] == nil {
+	if len(rep.Executions) != 2 || !hasUserParameter(rep.Executions[0].UserParameters, "load") || !hasUserParameter(rep.Executions[1].UserParameters, "load") {
 		t.Fatalf("execution report lost supplied variant values: %+v", rep.Executions)
 	}
 	if probe.dirs[0] == probe.dirs[1] {
@@ -98,6 +98,15 @@ func TestVariantsRunAndGradeIndependently(t *testing.T) {
 			t.Fatalf("artifact overwritten: %s, %v", data, err)
 		}
 	}
+}
+
+func hasUserParameter(params core.UserParameterList, name string) bool {
+	for _, parameter := range params {
+		if parameter.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func TestVariantSelectionAndErrors(t *testing.T) {

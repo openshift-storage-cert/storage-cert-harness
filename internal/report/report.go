@@ -52,7 +52,7 @@ func Build(runID, schemaVersion string, prov core.Provenance, verdicts []core.Ve
 // NewRunning creates the durable report shell written before tool execution
 // begins. It is intentionally useful without any verdicts: if the process is
 // killed later, this file still identifies the selected work and run part.
-func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []core.TestRequirement, kind, startedAt string) core.Report {
+func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []core.RunExecution, kind, startedAt string) core.Report {
 	if startedAt == "" {
 		startedAt = time.Now().UTC().Format(time.RFC3339)
 	}
@@ -68,12 +68,9 @@ func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []co
 			Parts:      []core.RunPart{{PartID: runID, Kind: kind, StartedAt: startedAt, Status: core.RunStatusRunning}},
 		},
 	}
-	for _, tr := range selected {
-		run := core.RunExecution{
-			TR: tr.ID, Variant: tr.Variant, State: core.ExecutionQueued,
-			UserParameters: CopyUserParameters(tr.UserParams),
-		}
-		r.Executions = append(r.Executions, run)
+	for _, execution := range selected {
+		execution.State = core.ExecutionQueued
+		r.Executions = append(r.Executions, execution)
 	}
 	return r
 }
@@ -253,16 +250,25 @@ func ReadJSON(path string) (core.Report, error) {
 	return r, nil
 }
 
-// CopyUserParameters preserves the explicitly supplied values for reporting.
-func CopyUserParameters(params map[string]any) map[string]any {
+// FormatUserParameters converts explicit plan values into deterministic JSON-backed report values.
+func FormatUserParameters(params map[string]any) core.UserParameterList {
 	if len(params) == 0 {
 		return nil
 	}
-	copy := make(map[string]any, len(params))
-	for key, value := range params {
-		copy[key] = value
+	keys := make([]string, 0, len(params))
+	for key := range params {
+		keys = append(keys, key)
 	}
-	return copy
+	sort.Strings(keys)
+	formatted := make(core.UserParameterList, 0, len(keys))
+	for _, key := range keys {
+		encoded, err := json.Marshal(params[key])
+		if err != nil {
+			encoded, _ = json.Marshal(fmt.Sprint(params[key]))
+		}
+		formatted = append(formatted, core.UserParameter{Name: key, Value: encoded})
+	}
+	return formatted
 }
 
 // Merge combines a base report with a later one into a single certification

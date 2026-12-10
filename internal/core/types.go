@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"sort"
 )
 
 // Outcome is the result of scoring a single item after evaluation.
@@ -70,18 +71,48 @@ const (
 	ExecutionAborted   ExecutionState = "aborted"
 )
 
+// UserParameter is an explicitly supplied execution parameter formatted for reporting.
+type UserParameter struct {
+	Name  string          `json:"name"`
+	Value json.RawMessage `json:"value"`
+}
+
+// UserParameterList keeps typed values in memory and preserves object-shaped JSON compatibility.
+type UserParameterList []UserParameter
+
+func (p UserParameterList) MarshalJSON() ([]byte, error) {
+	values := make(map[string]json.RawMessage, len(p))
+	for _, parameter := range p {
+		values[parameter.Name] = parameter.Value
+	}
+	return json.Marshal(values)
+}
+
+func (p *UserParameterList) UnmarshalJSON(data []byte) error {
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(data, &values); err != nil {
+		return err
+	}
+	*p = make(UserParameterList, 0, len(values))
+	for name, rawValue := range values {
+		*p = append(*p, UserParameter{Name: name, Value: append(json.RawMessage(nil), rawValue...)})
+	}
+	sort.Slice(*p, func(i, j int) bool { return (*p)[i].Name < (*p)[j].Name })
+	return nil
+}
+
 // RunExecution records progress for one selected TR/variant.
 type RunExecution struct {
-	TR             string         `json:"tr"`
-	Variant        string         `json:"variant,omitempty"`
-	Scenario       string         `json:"scenario,omitempty"`
-	UserParameters map[string]any `json:"user_parameters,omitempty"`
-	State          ExecutionState `json:"state"`
-	Outcome        Outcome        `json:"outcome,omitempty"`
-	Stage          string         `json:"stage,omitempty"`
-	StartedAt      string         `json:"started_at,omitempty"`
-	EndedAt        string         `json:"ended_at,omitempty"`
-	Reason         string         `json:"reason,omitempty"`
+	TR             string            `json:"tr"`
+	Variant        string            `json:"variant,omitempty"`
+	Scenario       string            `json:"scenario,omitempty"`
+	UserParameters UserParameterList `json:"user_parameters,omitempty"`
+	State          ExecutionState    `json:"state"`
+	Outcome        Outcome           `json:"outcome,omitempty"`
+	Stage          string            `json:"stage,omitempty"`
+	StartedAt      string            `json:"started_at,omitempty"`
+	EndedAt        string            `json:"ended_at,omitempty"`
+	Reason         string            `json:"reason,omitempty"`
 	// Artifacts are the result files this execution was graded from, relative
 	// to the run's working directory. They tie a verdict to the bytes behind
 	// it; absolute paths are never recorded (they leak the operator's home).

@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -13,7 +14,7 @@ func TestWriteHTMLGroupsItemsByTRAndOutcome(t *testing.T) {
 		Status:  core.RunStatusComplete,
 		Summary: core.Summary{Total: 5, Pass: 1, Fail: 2, Skip: 1, Error: 1},
 		Executions: []core.RunExecution{
-			{TR: "TR-001", State: core.ExecutionAborted, Reason: "tool stopped", UserParameters: map[string]any{"num_vms": 100}},
+			{TR: "TR-001", State: core.ExecutionAborted, Reason: "tool stopped", UserParameters: core.UserParameterList{{Name: "num_vms", Value: json.RawMessage("100")}}},
 			{TR: "TR-004", State: core.ExecutionAborted, Reason: "stopped after partial output"},
 		},
 		Verdicts: []core.Verdict{
@@ -77,7 +78,7 @@ func TestWriteHTMLRejectsNonCompletedReports(t *testing.T) {
 func TestWriteHTMLUsesFinalMergedReportWithoutCopyingPerRunResults(t *testing.T) {
 	first := core.Report{
 		RunID: "run-a", Status: core.RunStatusPartial,
-		Executions: []core.RunExecution{{TR: "TR-001", State: core.ExecutionCompleted, UserParameters: map[string]any{"num_vms": 100}}},
+		Executions: []core.RunExecution{{TR: "TR-001", State: core.ExecutionCompleted, UserParameters: core.UserParameterList{{Name: "num_vms", Value: json.RawMessage("100")}}}},
 		Verdicts:   []core.Verdict{{TR: "TR-001", Item: "sla:latency", Outcome: core.OutcomeFail, Reason: "first run failed"}},
 		Environment: core.Environment{Platform: core.Platform{
 			Backend:        "backend-a",

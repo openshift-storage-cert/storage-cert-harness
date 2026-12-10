@@ -77,7 +77,7 @@ func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestReq
 		key := core.ExecutionKey{TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario}
 		executionStates[key] = core.RunExecution{
 			TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario,
-			UserParameters: report.CopyUserParameters(tr.UserParams), State: core.ExecutionQueued,
+			UserParameters: report.FormatUserParameters(tr.UserParams), State: core.ExecutionQueued,
 		}
 	}
 	incidents := []core.Incident{}

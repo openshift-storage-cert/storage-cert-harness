@@ -422,7 +422,7 @@ func newRunCmd() *cobra.Command {
 				partKind = "resume"
 			}
 			startedAt := time.Now().UTC().Format(time.RFC3339)
-			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, executions, partKind, startedAt)
+			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, selectedRunExecutions(executions), partKind, startedAt)
 			initial.Composition.Parts[0].HarnessVersion = version
 			initial.Composition.Parts[0].ToolVersions = append([]core.ToolVersion(nil), toolVersions...)
 			if resolved != nil {
@@ -679,6 +679,17 @@ func firstOutputLine(output []byte) string {
 	return ""
 }
 
+func selectedRunExecutions(selected []core.TestRequirement) []core.RunExecution {
+	executions := make([]core.RunExecution, 0, len(selected))
+	for _, tr := range selected {
+		executions = append(executions, core.RunExecution{
+			TR: tr.ID, Variant: tr.Variant,
+			UserParameters: report.FormatUserParameters(tr.UserParams),
+		})
+	}
+	return executions
+}
+
 func writeReportFiles(outputDir string, rep core.Report, attestations []core.Attestation) error {
 	report.RefreshLifecycle(&rep)
 	if len(attestations) > 0 {
@@ -696,11 +707,7 @@ func writeReportFiles(outputDir string, rep core.Report, attestations []core.Att
 	}); err != nil {
 		return err
 	}
-	if rep.Status != core.RunStatusComplete {
-		if err := os.Remove(filepath.Join(outputDir, "report.html")); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove stale HTML report: %w", err)
-		}
-	} else {
+	if rep.Status == core.RunStatusComplete {
 		htmlPath := filepath.Join(outputDir, "report.html")
 		if err := safefs.WriteWriterAtomic(htmlPath, 0o600, func(w io.Writer) error {
 			return report.WriteHTML(w, rep)

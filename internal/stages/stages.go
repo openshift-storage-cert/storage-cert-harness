@@ -71,7 +71,7 @@ type Evaluator interface {
 type ToolIntegration struct {
 	Name          string
 	Image         string
-	VersionBinary string   // Optional executable that reports this tool's version.
+	VersionBinary string   // Optional executable used to query this integration's version.
 	Provides      []string // TR ids this integration can run
 	Preflight     Preflight
 	Provisioner   Provisioner
