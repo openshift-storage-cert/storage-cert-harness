@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -114,6 +115,9 @@ func WriteHTML(w io.Writer, r core.Report) error {
 	if runCount == 0 {
 		runCount = r.Composition.PartsCount
 	}
+	if len(parts) > 0 {
+		parts[0].ToolVersions = toolVersionsFromJUnitMetadata(runProperties(r))
+	}
 	for _, part := range parts {
 		label := fmt.Sprintf("Final report (%d run(s))", runCount)
 		if runCount == 0 {
@@ -157,12 +161,62 @@ func htmlRunParts(r core.Report) []htmlFinalRun {
 				part.Backend = run.Backend
 			}
 			part.StorageClasses = append(part.StorageClasses, run.StorageClasses...)
-			part.ToolVersions = append(part.ToolVersions, run.ToolVersions...)
 		}
 	}
 	part.StorageClasses = sortedUnique(part.StorageClasses)
-	part.ToolVersions = uniqueToolVersions(part.ToolVersions)
 	return []htmlFinalRun{part}
+}
+
+func toolVersionsFromJUnitMetadata(properties *juProps) []core.ToolVersion {
+	type toolKey struct{ part, tool int }
+	versions := map[toolKey]*core.ToolVersion{}
+	const prefix = "harness.composition.part."
+	for _, property := range properties.Property {
+		if !strings.HasPrefix(property.Name, prefix) {
+			continue
+		}
+		path := strings.Split(strings.TrimPrefix(property.Name, prefix), ".")
+		if len(path) != 4 || path[1] != "tool_versions" {
+			continue
+		}
+		partIndex, partErr := strconv.Atoi(path[0])
+		toolIndex, toolErr := strconv.Atoi(path[2])
+		if partErr != nil || toolErr != nil {
+			continue
+		}
+		key := toolKey{part: partIndex, tool: toolIndex}
+		version := versions[key]
+		if version == nil {
+			version = &core.ToolVersion{}
+			versions[key] = version
+		}
+		switch path[3] {
+		case "name":
+			version.Name = property.Value
+		case "version":
+			version.Version = property.Value
+		case "source":
+			version.Source = property.Value
+		}
+	}
+	keys := make([]toolKey, 0, len(versions))
+	for key := range versions {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].part == keys[j].part {
+			return keys[i].tool < keys[j].tool
+		}
+		return keys[i].part < keys[j].part
+	})
+	result := make([]core.ToolVersion, 0, len(keys))
+	for _, key := range keys {
+		version := versions[key]
+		if version.Name != "" && version.Version != "" {
+			result = append(result, *version)
+		}
+	}
+	return uniqueToolVersions(result)
 }
 
 func uniqueToolVersions(versions []core.ToolVersion) []core.ToolVersion {
