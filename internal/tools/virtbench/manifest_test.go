@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/manifest"
 )
@@ -136,6 +138,42 @@ exit 1
 	if err != nil || bytes.Contains(data, []byte("{{")) || !bytes.Contains(data, []byte("runtime=600")) {
 		t.Fatalf("process received unrendered input: %s error=%v", data, err)
 	}
+	// Check the manifest actually handed to Virtbench: enabling the policy
+	// without multiqueue/native I/O would not exercise the measured disk's pool.
+	var vm struct {
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Domain struct {
+						Policy  string `yaml:"ioThreadsPolicy"`
+						Threads struct {
+							Count int `yaml:"supplementalPoolThreadCount"`
+						} `yaml:"ioThreads"`
+						Devices struct {
+							Multiqueue bool `yaml:"blockMultiQueue"`
+							Disks      []struct {
+								Name, Cache, IO string
+								Disk            struct{ Bus string }
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if err := yaml.Unmarshal(data, &vm); err != nil {
+		t.Fatal(err)
+	}
+	domain := vm.Spec.Template.Spec.Domain
+	if domain.Policy != "supplementalPool" || domain.Threads.Count != 4 || !domain.Devices.Multiqueue {
+		t.Fatalf("FIO VM lacks supplemental IOThreads/multiqueue: %+v", domain)
+	}
+	for _, disk := range domain.Devices.Disks {
+		if disk.Name == "scratchdisk" && disk.Disk.Bus == "virtio" && disk.IO == "native" && disk.Cache == "none" {
+			return
+		}
+	}
+	t.Fatal("FIO scratch disk must use virtio with native I/O and cache=none")
 }
 
 func TestInvalidManifestNeverStartsVirtbench(t *testing.T) {
