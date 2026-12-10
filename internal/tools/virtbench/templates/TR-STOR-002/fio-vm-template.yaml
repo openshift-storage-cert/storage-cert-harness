@@ -1,6 +1,6 @@
 # Derived from portworx/kubevirt-benchmark v2.0.0 under Apache-2.0.
 # This harness-owned profile requests the exact latency percentile required by
-# the FIO parser. Other VM settings match the upstream template.
+# the FIO parser and enables multiple IOThreads for the measured data disk.
 apiVersion: kubevirt.io/v1
 kind: VirtualMachine
 metadata:
@@ -40,13 +40,21 @@ spec:
       domain:
         cpu:
           cores: 2
+        ioThreadsPolicy: supplementalPool
+        ioThreads:
+          supplementalPoolThreadCount: 4
         devices:
+          blockMultiQueue: true
           disks:
             - name: rootdisk
               bootOrder: 1
               disk:
                 bus: virtio
             - name: scratchdisk
+              # Native I/O and virtio multiqueue allow the supplemental pool
+              # to service the measured disk, including on filesystem PVCs.
+              cache: none
+              io: native
               disk:
                 bus: virtio
             - name: cloudinitdisk
