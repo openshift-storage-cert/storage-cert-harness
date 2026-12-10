@@ -68,6 +68,20 @@ type htmlReportRun struct {
 	Rows           []htmlReportRow
 }
 
+type htmlFinalRun struct {
+	PartID         string
+	Status         core.RunStatus
+	StartedAt      string
+	EndedAt        string
+	HarnessVersion string
+	Backend        string
+	StorageClasses []string
+	ToolVersions   []core.ToolVersion
+	Summary        core.Summary
+	Executions     []core.RunExecution
+	Verdicts       []core.Verdict
+}
+
 type htmlToolVersion struct {
 	Label   string
 	Version string
@@ -91,15 +105,19 @@ type htmlReportRow struct {
 
 // WriteHTML renders one row per TR execution and preserves each graded item's outcome.
 func WriteHTML(w io.Writer, r core.Report) error {
-	if r.Status == core.RunStatusRunning {
-		return fmt.Errorf("HTML report is generated after the run finishes")
+	if r.Status != core.RunStatusComplete {
+		return fmt.Errorf("HTML report is generated only for completed runs")
 	}
 	parts := htmlRunParts(r)
 	data := htmlReportData{}
-	for i, part := range parts {
-		label := fmt.Sprintf("Run %d", i+1)
-		if part.Kind == "aggregate" {
-			label = "Combined results (per-run details unavailable)"
+	runCount := len(r.Composition.Parts)
+	if runCount == 0 {
+		runCount = r.Composition.PartsCount
+	}
+	for _, part := range parts {
+		label := fmt.Sprintf("Final report (%d run(s))", runCount)
+		if runCount == 0 {
+			label = "Final report"
 		}
 		versions := make([]htmlToolVersion, 0, len(part.ToolVersions))
 		for _, tool := range part.ToolVersions {
@@ -122,31 +140,48 @@ func WriteHTML(w io.Writer, r core.Report) error {
 	return htmlReportTemplate.Execute(w, data)
 }
 
-func htmlRunParts(r core.Report) []core.RunPart {
-	if len(r.Composition.Parts) == 1 {
-		CaptureRunPart(&r)
-		return r.Composition.Parts
-	}
-	if len(r.Composition.Parts) > 1 {
-		allCaptured := true
-		for _, part := range r.Composition.Parts {
-			if !part.ResultsCaptured {
-				allCaptured = false
-				break
-			}
-		}
-		if allCaptured {
-			return r.Composition.Parts
-		}
-	}
-	part := core.RunPart{
-		PartID: r.RunID, Kind: "aggregate", Status: r.Status,
-		StartedAt: firstRunStart(r.Composition.Parts), EndedAt: lastRunEnd(r.Composition.Parts),
-		Backend: r.Environment.Platform.Backend, StorageClasses: storageClassNames(&r),
+func htmlRunParts(r core.Report) []htmlFinalRun {
+	part := htmlFinalRun{
+		PartID: r.RunID, Status: r.Status, Backend: r.Environment.Platform.Backend,
 		Summary: r.Summary, Executions: r.Executions, Verdicts: r.Verdicts,
+		StorageClasses: storageClassNames(&r),
 	}
-	r.Composition = core.RunComposition{PartsCount: 1, Parts: []core.RunPart{part}}
-	return r.Composition.Parts
+	if len(r.Composition.Parts) > 0 {
+		part.StartedAt = firstRunStart(r.Composition.Parts)
+		part.EndedAt = lastRunEnd(r.Composition.Parts)
+		for _, run := range r.Composition.Parts {
+			if run.HarnessVersion != "" {
+				part.HarnessVersion = run.HarnessVersion
+			}
+			if part.Backend == "" && run.Backend != "" {
+				part.Backend = run.Backend
+			}
+			part.StorageClasses = append(part.StorageClasses, run.StorageClasses...)
+			part.ToolVersions = append(part.ToolVersions, run.ToolVersions...)
+		}
+	}
+	part.StorageClasses = sortedUnique(part.StorageClasses)
+	part.ToolVersions = uniqueToolVersions(part.ToolVersions)
+	return []htmlFinalRun{part}
+}
+
+func uniqueToolVersions(versions []core.ToolVersion) []core.ToolVersion {
+	seen := map[string]bool{}
+	unique := make([]core.ToolVersion, 0, len(versions))
+	for _, version := range versions {
+		key := version.Name + "\x00" + version.Version
+		if !seen[key] {
+			seen[key] = true
+			unique = append(unique, version)
+		}
+	}
+	sort.Slice(unique, func(i, j int) bool {
+		if unique[i].Name == unique[j].Name {
+			return unique[i].Version < unique[j].Version
+		}
+		return unique[i].Name < unique[j].Name
+	})
+	return unique
 }
 
 func firstRunStart(parts []core.RunPart) string {

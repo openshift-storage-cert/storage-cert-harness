@@ -92,23 +92,18 @@ type RunExecution struct {
 // composed report. A resumed run adds another part rather than erasing the
 // original execution history.
 type RunPart struct {
-	PartID            string             `json:"part_id"`
-	Kind              string             `json:"kind,omitempty"` // initial | resume | recovery | retry
-	StartedAt         string             `json:"started_at,omitempty"`
-	EndedAt           string             `json:"ended_at,omitempty"`
-	Status            RunStatus          `json:"status"`
-	Reason            string             `json:"reason,omitempty"`
-	Health            RunHealth          `json:"health,omitempty"`
-	Certifiable       bool               `json:"certifiable,omitempty"`
-	HarnessVersion    string             `json:"harness_version,omitempty"`
-	ToolVersions      []ToolVersion      `json:"tool_versions,omitempty"`
-	Backend           string             `json:"backend,omitempty"`
-	StorageClasses    []string           `json:"storage_classes,omitempty"`
-	Summary           Summary            `json:"summary,omitempty"`
-	Executions        []RunExecution     `json:"executions,omitempty"`
-	StorageSelections []StorageSelection `json:"storage_selections,omitempty"`
-	Verdicts          []Verdict          `json:"verdicts,omitempty"`
-	ResultsCaptured   bool               `json:"results_captured,omitempty"`
+	PartID         string        `json:"part_id"`
+	Kind           string        `json:"kind,omitempty"` // initial | resume | recovery | retry
+	StartedAt      string        `json:"started_at,omitempty"`
+	EndedAt        string        `json:"ended_at,omitempty"`
+	Status         RunStatus     `json:"status"`
+	Reason         string        `json:"reason,omitempty"`
+	Health         RunHealth     `json:"health,omitempty"`
+	Certifiable    bool          `json:"certifiable,omitempty"`
+	HarnessVersion string        `json:"harness_version,omitempty"`
+	ToolVersions   []ToolVersion `json:"tool_versions,omitempty"`
+	Backend        string        `json:"backend,omitempty"`
+	StorageClasses []string      `json:"storage_classes,omitempty"`
 }
 
 // ToolVersion records the version observed for one executable used by a run part.

@@ -82,12 +82,7 @@
                 }
               },
               "backend": { "type": "string" },
-              "storage_classes": { "type": "array", "items": { "type": "string" } },
-              "results_captured": { "type": "boolean" },
-              "summary": { "$ref": "#/$defs/summary" },
-              "executions": { "type": "array", "items": { "$ref": "#/$defs/execution" } },
-              "storage_selections": { "type": "array", "items": { "$ref": "#/$defs/storage_selection" } },
-              "verdicts": { "type": "array", "items": { "$ref": "#/$defs/verdict" } }
+              "storage_classes": { "type": "array", "items": { "type": "string" } }
             }
           }
         }

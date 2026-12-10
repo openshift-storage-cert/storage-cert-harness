@@ -10,7 +10,7 @@ import (
 func TestWriteHTMLGroupsItemsByTRAndOutcome(t *testing.T) {
 	r := core.Report{
 		RunID:   "html-test",
-		Status:  core.RunStatusPartial,
+		Status:  core.RunStatusComplete,
 		Summary: core.Summary{Total: 5, Pass: 1, Fail: 2, Skip: 1, Error: 1},
 		Executions: []core.RunExecution{
 			{TR: "TR-001", State: core.ExecutionAborted, Reason: "tool stopped", UserParameters: map[string]any{"num_vms": 100}},
@@ -66,13 +66,15 @@ func TestWriteHTMLPassTakesPrecedenceOverSkip(t *testing.T) {
 	}
 }
 
-func TestWriteHTMLRejectsRunningReports(t *testing.T) {
-	if err := WriteHTML(&strings.Builder{}, core.Report{Status: core.RunStatusRunning}); err == nil {
-		t.Fatal("expected running report to be rejected")
+func TestWriteHTMLRejectsNonCompletedReports(t *testing.T) {
+	for _, status := range []core.RunStatus{core.RunStatusRunning, core.RunStatusPartial, core.RunStatusFailed, core.RunStatusAbandoned} {
+		if err := WriteHTML(&strings.Builder{}, core.Report{Status: status}); err == nil {
+			t.Errorf("expected %s report to be rejected", status)
+		}
 	}
 }
 
-func TestWriteHTMLShowsEachContinuedRunSeparately(t *testing.T) {
+func TestWriteHTMLUsesFinalMergedReportWithoutCopyingPerRunResults(t *testing.T) {
 	first := core.Report{
 		RunID: "run-a", Status: core.RunStatusPartial,
 		Executions: []core.RunExecution{{TR: "TR-001", State: core.ExecutionCompleted, UserParameters: map[string]any{"num_vms": 100}}},
@@ -101,12 +103,15 @@ func TestWriteHTMLShowsEachContinuedRunSeparately(t *testing.T) {
 	}
 	html := output.String()
 	for _, want := range []string{
-		"Run 1", "run-a", "1.2.3", "backend-a", "class-a", "VirtBench: v2.0.0", "SLA failed — sla:latency", "first run failed",
-		"Run 2", "run-b", "1.2.4", "backend-b", "class-a", "Passed — sla:latency: retry passed", "retry passed",
+		"Final report (2 run(s))", "run-a", "1.2.4", "backend-a", "class-a", "VirtBench: v2.0.0",
+		"Passed — sla:latency: retry passed", "retry passed",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("continued report HTML missing %q: %s", want, html)
 		}
+	}
+	if strings.Contains(html, "first run failed") || strings.Count(html, "<table>") != 1 {
+		t.Fatalf("final HTML should contain one aggregate result table: %s", html)
 	}
 }
 
@@ -115,7 +120,7 @@ func TestWriteHTMLUsesAggregateForLegacyComposedReports(t *testing.T) {
 		RunID: "legacy-composed", Status: core.RunStatusComplete,
 		Composition: core.RunComposition{Parts: []core.RunPart{
 			{PartID: "old-run-a", Status: core.RunStatusPartial},
-			{PartID: "new-run-b", Status: core.RunStatusComplete, ResultsCaptured: true, Executions: []core.RunExecution{{TR: "TR-002", State: core.ExecutionCompleted}}},
+			{PartID: "new-run-b", Status: core.RunStatusComplete},
 		}},
 		Executions: []core.RunExecution{{TR: "TR-001", State: core.ExecutionCompleted}},
 		Verdicts:   []core.Verdict{{TR: "TR-001", Item: "check:legacy", Outcome: core.OutcomeFail, Reason: "retained aggregate result"}},
@@ -124,7 +129,7 @@ func TestWriteHTMLUsesAggregateForLegacyComposedReports(t *testing.T) {
 	if err := WriteHTML(&output, r); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "Combined results (per-run details unavailable)") || !strings.Contains(output.String(), "retained aggregate result") {
+	if !strings.Contains(output.String(), "Final report (2 run(s))") || !strings.Contains(output.String(), "retained aggregate result") {
 		t.Fatalf("legacy composed report should retain its aggregate results: %s", output.String())
 	}
 }

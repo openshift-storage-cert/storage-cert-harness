@@ -78,27 +78,6 @@ func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []co
 	return r
 }
 
-// CaptureRunPart stores this run's current results alongside its part metadata.
-func CaptureRunPart(r *core.Report) {
-	if r == nil || len(r.Composition.Parts) != 1 {
-		return
-	}
-	part := r.Composition.Parts[0]
-	part.Status = r.Status
-	part.Health = r.Health
-	part.Certifiable = r.Certifiable
-	if r.Environment.Platform.Backend != "" {
-		part.Backend = r.Environment.Platform.Backend
-	}
-	part.StorageClasses = sortedUnique(append(part.StorageClasses, storageClassNames(r)...))
-	part.Summary = r.Summary
-	part.Executions = append([]core.RunExecution(nil), r.Executions...)
-	part.StorageSelections = append([]core.StorageSelection(nil), r.StorageSelections...)
-	part.Verdicts = append([]core.Verdict(nil), r.Verdicts...)
-	part.ResultsCaptured = true
-	r.Composition.Parts[0] = part
-}
-
 func storageClassNames(r *core.Report) []string {
 	names := map[string]bool{}
 	for _, storageClass := range r.Environment.Platform.StorageClasses {
@@ -296,8 +275,6 @@ func CopyUserParameters(params map[string]any) map[string]any {
 // replaces the earlier result. It is an error to merge reports from different KB
 // commits (a report must describe one requirements origin). See ADR-0014.
 func Merge(base, next core.Report) (core.Report, error) {
-	CaptureRunPart(&base)
-	CaptureRunPart(&next)
 	bc, nc := base.Provenance.KBGitCommit, next.Provenance.KBGitCommit
 	if bc != "" && nc != "" && bc != nc {
 		return core.Report{}, fmt.Errorf("cannot merge reports from different KB commits (%s vs %s)", bc, nc)

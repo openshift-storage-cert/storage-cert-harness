@@ -488,7 +488,6 @@ func newRunCmd() *cobra.Command {
 			// or when --skip-env is set.
 			switch {
 			case prior != nil:
-				rep.Environment = prior.Environment
 				logger.Info("continue-from: reusing environment from prior report", "path", continueFrom)
 			case skipEnv:
 				logger.Info("skipping environment collection (--skip-env)")
@@ -682,7 +681,6 @@ func firstOutputLine(output []byte) string {
 
 func writeReportFiles(outputDir string, rep core.Report, attestations []core.Attestation) error {
 	report.RefreshLifecycle(&rep)
-	report.CaptureRunPart(&rep)
 	if len(attestations) > 0 {
 		if err := attestation.WriteFile(filepath.Join(outputDir, "attestations.json"), attestations); err != nil {
 			return err
@@ -698,15 +696,19 @@ func writeReportFiles(outputDir string, rep core.Report, attestations []core.Att
 	}); err != nil {
 		return err
 	}
-	if rep.Status == core.RunStatusRunning {
+	if rep.Status != core.RunStatusComplete {
 		if err := os.Remove(filepath.Join(outputDir, "report.html")); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return fmt.Errorf("remove stale HTML report: %w", err)
 		}
 	} else {
-		if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.html"), 0o600, func(w io.Writer) error {
+		htmlPath := filepath.Join(outputDir, "report.html")
+		if err := safefs.WriteWriterAtomic(htmlPath, 0o600, func(w io.Writer) error {
 			return report.WriteHTML(w, rep)
 		}); err != nil {
-			return err
+			if removeErr := os.Remove(htmlPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				return fmt.Errorf("write HTML report: %w (could not remove stale HTML report: %v)", err, removeErr)
+			}
+			return fmt.Errorf("write HTML report: %w", err)
 		}
 	}
 	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.junit.xml"), 0o600, func(w io.Writer) error {
