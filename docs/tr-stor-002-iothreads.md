@@ -28,6 +28,16 @@ IOThreads and a scratch disk driver with `io='native'`, `cache='none'`,
 QEMU; it does not measure thread utilization or establish a latency improvement
 against an otherwise identical untuned baseline.
 
+A baseline smoke rerun supplied the exact pre-fix template from the main commit
+above through `fio_vm_template`, while keeping the PR image and workload
+settings unchanged. All three baseline VMIs still had 4 vCPUs and CPU request
+4, but no IOThreads policy/count or multiqueue setting. Their libvirt XML had
+no domain IOThreads or scratch disk thread mappings. Native I/O and cache mode
+were already `native` and `none` on these block PVCs, so those effective modes
+were the same in both configurations. Baseline and tuned VMI specifications,
+libvirt XML, raw FIO output, and the measured comparison are retained as local
+run artifacts, outside the tracked repository.
+
 ## Source trail
 
 | Evidence | Source |
