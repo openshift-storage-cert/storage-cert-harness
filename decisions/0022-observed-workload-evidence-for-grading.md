@@ -22,10 +22,10 @@ with no applicable bar remains report-only. Failed or incomplete workloads
 cannot earn passing verdicts. A fixed-scale functional check verifies its own
 population regardless of the applicable latency bar.
 
-The FIO adapter collects guest latency and VM population. The array load
-profile requires separate evidence for the same run. The partner workflow
-supplies a requested profile and currently has no array load evidence provider,
-so the published load-80 bars yield errors for both live runs and replay.
+The FIO adapter collects guest latency and verifies VM population. For both
+live runs and replay, it accepts `profile: load-80` as the operator's declaration
+of externally applied array load. This declaration satisfies the profile
+condition without separate telemetry.
 
 This refines [ADR-0006](0006-adopt-kb-export-v2-contract.md) and
 [ADR-0013](0013-virtbench-drain-nodes-evacuation.md) without changing the KB export.

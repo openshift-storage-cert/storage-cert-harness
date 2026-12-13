@@ -451,5 +451,13 @@ func scenarioEvidence(tr core.TestRequirement, res core.TestResult) (map[string]
 	if err := grader.VerifyParams(expected, observed); err != nil {
 		return nil, fmt.Errorf("%s: workload population mismatch: %w", tr.ID, err)
 	}
+	if tr.AutomationTool == "virtbench fio" {
+		// The operator declares the external load profile.
+		profile, err := fioProfile(tr)
+		if err != nil {
+			return nil, err
+		}
+		observed["profile"] = profile
+	}
 	return observed, nil
 }

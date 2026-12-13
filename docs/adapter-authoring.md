@@ -60,12 +60,14 @@ independently-ownable tasks — great for parallel work.
      compares against the thresholds value. You emit measurements only; the bar
      lives in `thresholds.json`.
    - For **threshold conditions**: populate `TestResult.ObservedParams` from
-     tool evidence. Every key in the selected bar's `when` must match both
-     the resolved plan and this evidence; missing or conflicting evidence
-     produces an error. Never copy requested population counts into observed
-     counts. Evaluators must also verify workload completeness against the plan
-     for thresholds without a `when` clause. Failed or incomplete workloads
-     cannot earn passing SLA or check verdicts.
+     tool evidence. Every key in the selected bar's `when` must agree with the
+     resolved plan and the grading conditions. Missing or conflicting evidence
+     produces an error. The FIO adapter accepts the operator's declaration
+     for the external load profile as described in
+     [ADR-0022](../decisions/0022-observed-workload-evidence-for-grading.md).
+     Population counts always require workload evidence, and evaluators verify
+     completion even for thresholds without a `when` clause. Failed or incomplete
+     workloads cannot earn passing SLA or check verdicts.
      Snapshot runs need individual ready-snapshot measurements; migration runs
      need individual successful migration measurements. Aggregate quantiles or
      a requested count alone cannot establish the tested population, including

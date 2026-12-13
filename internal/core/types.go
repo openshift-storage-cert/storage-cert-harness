@@ -240,7 +240,7 @@ type LogBundle struct {
 // SLA evaluation; Checks maps a check id to the tool's native outcome for
 // capability/suite/scenario checks. See decisions/0006.
 type TestResult struct {
-	// ObservedParams records threshold conditions established by workload evidence.
+	// ObservedParams carries grading conditions established by evidence or an explicit declaration.
 	ObservedParams map[string]any     `json:"observed_params,omitempty"`
 	TRID           string             `json:"tr_id"`
 	Metrics        []Metric           `json:"metrics,omitempty"`
