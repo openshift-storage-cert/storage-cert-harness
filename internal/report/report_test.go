@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -39,5 +40,56 @@ func TestBuildCertifiedLevel(t *testing.T) {
 				t.Fatalf("certified level = %d, want %d (levels=%+v)", r.Summary.CertifiedLevel, c.want, r.Levels)
 			}
 		})
+	}
+}
+
+func TestNewRunningPreservesExplicitUserParameters(t *testing.T) {
+	selected := []core.RunExecution{{
+		TR: "TR-001",
+		UserParameters: FormatUserParameters(map[string]any{
+			"replicas":   5,
+			"boot_image": "rhel9",
+			"settings":   map[string]any{"transport": "fast", "mode": "safe"},
+		}),
+	}}
+	r := NewRunning("run", "2.0", core.Provenance{}, selected, "initial", "")
+	params := map[string]string{}
+	for _, parameter := range r.Executions[0].UserParameters {
+		params[parameter.Name] = string(parameter.Value)
+	}
+	if params["replicas"] != "5" || params["boot_image"] != `"rhel9"` {
+		t.Fatalf("explicit values were not preserved: %+v", params)
+	}
+	if params["settings"] != `{"mode":"safe","transport":"fast"}` {
+		t.Fatalf("nested parameter was not formatted as JSON: %+v", params)
+	}
+}
+
+func TestMergeExecutionsUsesLatestUserParameters(t *testing.T) {
+	base := []core.RunExecution{
+		{TR: "TR-001", State: core.ExecutionAborted, UserParameters: core.UserParameterList{{Name: "replicas", Value: json.RawMessage("5")}}},
+		{TR: "TR-002", State: core.ExecutionAborted, UserParameters: core.UserParameterList{{Name: "replicas", Value: json.RawMessage("3")}}},
+	}
+	next := []core.RunExecution{{TR: "TR-001", State: core.ExecutionCompleted}}
+
+	got := mergeExecutions(base, next)
+	if len(got) != 2 {
+		t.Fatalf("got %d executions, want 2", len(got))
+	}
+	if got[0].TR != "TR-001" || len(got[0].UserParameters) != 0 {
+		t.Fatalf("latest empty parameters were not preserved: %+v", got[0])
+	}
+	if got[1].TR != "TR-002" || got[1].UserParameters[0].Name != "replicas" || string(got[1].UserParameters[0].Value) != "3" {
+		t.Fatalf("execution absent from latest snapshot was not retained: %+v", got[1])
+	}
+}
+
+func TestRunExecutionReadsUserParameterArray(t *testing.T) {
+	var execution core.RunExecution
+	if err := json.Unmarshal([]byte(`{"tr":"TR-001","state":"aborted","user_parameters":[{"name":"mode","value":"fast"},{"name":"replicas","value":5}]}`), &execution); err != nil {
+		t.Fatal(err)
+	}
+	if len(execution.UserParameters) != 2 || execution.UserParameters[0].Name != "mode" || string(execution.UserParameters[0].Value) != `"fast"` || execution.UserParameters[1].Name != "replicas" || string(execution.UserParameters[1].Value) != "5" {
+		t.Fatalf("parameters did not decode into typed values: %+v", execution.UserParameters)
 	}
 }

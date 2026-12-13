@@ -85,3 +85,28 @@ func TestMergeReRunReplacesSameScenario(t *testing.T) {
 		t.Fatalf("later run should win, got %s", m.Verdicts[0].Outcome)
 	}
 }
+
+func TestMergeCompletedRetryReplacesAllPriorExecutionResults(t *testing.T) {
+	base := Build("first", "2.0", core.Provenance{}, []core.Verdict{
+		{TR: "TR-VIRT-001", Level: 3, Item: "native:all_vms_succeeded", Outcome: core.OutcomeFail, Reason: "one VM did not start"},
+	})
+	base.Executions = []core.RunExecution{{TR: "TR-VIRT-001", State: core.ExecutionCompleted}}
+	base.Measurements = []core.Measurement{{TR: "TR-VIRT-001", Name: "old-attempt", Value: 1}}
+
+	next := Build("retry", "2.0", core.Provenance{}, []core.Verdict{
+		{TR: "TR-VIRT-001", Level: 3, Item: "sla:boot_time", Outcome: core.OutcomePass},
+	})
+	next.Executions = []core.RunExecution{{TR: "TR-VIRT-001", State: core.ExecutionCompleted}}
+	next.Measurements = []core.Measurement{{TR: "TR-VIRT-001", Name: "new-attempt", Value: 2}}
+
+	merged, err := Merge(base, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(merged.Verdicts) != 1 || merged.Verdicts[0].Item != "sla:boot_time" || merged.Verdicts[0].Outcome != core.OutcomePass {
+		t.Fatalf("completed retry retained stale verdicts: %+v", merged.Verdicts)
+	}
+	if len(merged.Measurements) != 1 || merged.Measurements[0].Name != "new-attempt" {
+		t.Fatalf("completed retry retained stale measurements: %+v", merged.Measurements)
+	}
+}
