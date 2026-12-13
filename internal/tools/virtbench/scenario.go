@@ -245,15 +245,16 @@ func init() {
 	registry.RegisterSetup(sharedSSHSetup)
 	for _, sc := range scenarios {
 		registry.Register(stages.ToolIntegration{
-			Name:         sc.AutomationTool,
-			Image:        "", // no upstream image; phase-1 local-exec (decisions/0007)
-			Provides:     []string{sc.ProvidesTR},
-			Preflight:    preflight{sc},
-			Provisioner:  provisioner{sc},
-			Runner:       runner{sc},
-			LogCollector: collector{sc},
-			ResultParser: parser{sc},
-			Teardown:     teardown{sc},
+			Name:          sc.AutomationTool,
+			VersionBinary: "virtbench",
+			Image:         "", // no upstream image; phase-1 local-exec (decisions/0007)
+			Provides:      []string{sc.ProvidesTR},
+			Preflight:     preflight{sc},
+			Provisioner:   provisioner{sc},
+			Runner:        runner{sc},
+			LogCollector:  collector{sc},
+			ResultParser:  parser{sc},
+			Teardown:      teardown{sc},
 
 			// virtbench drives a whole cluster's storage/virt stack at scale; never
 			// overlap it with another job.

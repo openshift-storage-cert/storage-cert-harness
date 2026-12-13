@@ -24,6 +24,7 @@ func init() {
 	evals["TR-VIRT-019"] = virtParallelEvaluator{}
 	registry.Register(stages.ToolIntegration{
 		Name:              "kube-burner-ocp",
+		VersionBinary:     "kube-burner-ocp",
 		Provides:          provides,
 		Preflight:         preflight{},
 		Provisioner:       provisioner{},

@@ -69,15 +69,16 @@ type Evaluator interface {
 // container image (overridable); we run that image rather than compiling the
 // tool into the harness. See decisions/0003.
 type ToolIntegration struct {
-	Name         string
-	Image        string
-	Provides     []string // TR ids this integration can run
-	Preflight    Preflight
-	Provisioner  Provisioner
-	Runner       Runner
-	LogCollector LogCollector
-	ResultParser ResultParser
-	Teardown     Teardown
+	Name          string
+	Image         string
+	VersionBinary string   // Optional executable used to query this integration's version.
+	Provides      []string // TR ids this integration can run
+	Preflight     Preflight
+	Provisioner   Provisioner
+	Runner        Runner
+	LogCollector  LogCollector
+	ResultParser  ResultParser
+	Teardown      Teardown
 
 	// Scheduling defaults (a plan may override per run — see config.ToolSchedule).
 	// ParallelSafe true lets this tool's job overlap other parallel-safe jobs.

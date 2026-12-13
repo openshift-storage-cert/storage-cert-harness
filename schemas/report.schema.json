@@ -65,7 +65,22 @@
               "started_at": { "type": "string" },
               "ended_at": { "type": "string" },
               "status": { "enum": ["running", "complete", "partial", "failed", "abandoned"] },
-              "reason": { "type": "string" }
+              "reason": { "type": "string" },
+              "harness_version": { "type": "string" },
+              "tool_versions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "version"],
+                  "properties": {
+                    "name": { "type": "string" },
+                    "version": { "type": "string" },
+                    "source": { "type": "string" }
+                  }
+                }
+              },
+              "backend": { "type": "string" },
+              "storage_classes": { "type": "array", "items": { "type": "string" } }
             }
           }
         }

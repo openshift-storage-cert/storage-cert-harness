@@ -12,9 +12,11 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -382,6 +384,9 @@ func newRunCmd() *cobra.Command {
 				selected = orchestrator.ResumeExecutionsWithOptions(selected, *prior, cfg.Scenario, retryFailed)
 				logger.Info("continue-from: selecting incomplete executions", "previously_selected", before, "resuming", len(selected), "skipped_completed", before-len(selected), "scenario", cfg.Scenario)
 			}
+			toolVersions := collectToolVersions(ctx, selected)
+			rc.HarnessVersion = version
+			rc.ToolVersions = append([]core.ToolVersion(nil), toolVersions...)
 			var attestations []core.Attestation
 			switch {
 			case prior != nil && len(prior.Attestations) > 0:
@@ -413,6 +418,14 @@ func newRunCmd() *cobra.Command {
 			}
 			startedAt := time.Now().UTC().Format(time.RFC3339)
 			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, selected, partKind, startedAt)
+			initial.Composition.Parts[0].HarnessVersion = version
+			initial.Composition.Parts[0].ToolVersions = append([]core.ToolVersion(nil), toolVersions...)
+			if resolved != nil {
+				initial.Composition.Parts[0].Backend = resolved.Name
+				if resolved.StorageClass != "" {
+					initial.Composition.Parts[0].StorageClasses = []string{resolved.StorageClass}
+				}
+			}
 			for i := range initial.Executions {
 				initial.Executions[i].Scenario = cfg.Scenario
 			}
@@ -610,6 +623,55 @@ func isInteractive(f *os.File) bool {
 		return false
 	}
 	return fi.Mode()&os.ModeCharDevice != 0
+}
+
+func collectToolVersions(ctx context.Context, selected []core.TestRequirement) []core.ToolVersion {
+	binaries := map[string]bool{}
+	for _, tr := range selected {
+		integration, ok := registry.Get(tr.AutomationTool)
+		if !ok {
+			integration, ok = registry.ForTRID(tr.ID)
+		}
+		if ok && integration.VersionBinary != "" {
+			binaries[integration.VersionBinary] = true
+		}
+	}
+	names := make([]string, 0, len(binaries))
+	for name := range binaries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	versions := make([]core.ToolVersion, 0, len(names))
+	for _, name := range names {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		for _, args := range [][]string{{"version"}, {"--version"}} {
+			versionCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			output, runErr := exec.CommandContext(versionCtx, path, args...).CombinedOutput()
+			cancel()
+			value := firstOutputLine(output)
+			if runErr != nil || value == "" {
+				continue
+			}
+			versions = append(versions, core.ToolVersion{
+				Name: name, Version: value, Source: name + " " + strings.Join(args, " "),
+			})
+			break
+		}
+	}
+	return versions
+}
+
+func firstOutputLine(output []byte) string {
+	for _, line := range strings.Split(string(output), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 func writeReportFiles(outputDir string, rep core.Report, attestations []core.Attestation) error {
