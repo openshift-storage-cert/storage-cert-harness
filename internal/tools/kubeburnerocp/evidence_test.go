@@ -94,6 +94,7 @@ func TestMigrationRequiresEveryIteration(t *testing.T) {
 		want    core.Outcome
 	}{
 		{"complete", `[{"metricName":"vmimLatencyMeasurement","uuid":"run","namespace":"ns","vmiName":"vm","jobName":"migrate-vms","vmimName":"migration-1","succeededLatency":1},{"metricName":"vmimLatencyMeasurement","uuid":"run","namespace":"ns","vmiName":"vm-2","jobName":"migrate-vms","vmimName":"migration-2","succeededLatency":1}]`, core.OutcomePass},
+		{"blank VM identity", `[{"metricName":"vmimLatencyMeasurement","uuid":"run","namespace":"","vmiName":"","jobName":"migrate-vms","vmimName":"migration-1","succeededLatency":1},{"metricName":"vmimLatencyMeasurement","uuid":"run","namespace":"ns","vmiName":"vm-2","jobName":"migrate-vms","vmimName":"migration-2","succeededLatency":1}]`, core.OutcomeError},
 		{"VM from another creation iteration missing", `[{"metricName":"vmimLatencyMeasurement","uuid":"run","namespace":"ns","vmiName":"vm","jobName":"migrate-vms","vmimName":"migration-1","succeededLatency":1}]`, core.OutcomeError},
 		{"duplicate is not another migration", `[{"metricName":"vmimLatencyMeasurement","uuid":"run","namespace":"ns","vmiName":"vm","jobName":"migrate-vms","vmimName":"migration-1","succeededLatency":1},{"metricName":"vmimLatencyMeasurement","uuid":"run","namespace":"ns","vmiName":"vm","jobName":"migrate-vms","vmimName":"migration-1","succeededLatency":1}]`, core.OutcomeError},
 	} {

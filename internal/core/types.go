@@ -240,9 +240,7 @@ type LogBundle struct {
 // SLA evaluation; Checks maps a check id to the tool's native outcome for
 // capability/suite/scenario checks. See decisions/0006.
 type TestResult struct {
-	// ObservedParams records threshold conditions established by tool evidence.
-	// Never populate population counts from the requested plan: doing so would
-	// let a partial or replayed run certify an untested workload size.
+	// ObservedParams records threshold conditions established by workload evidence.
 	ObservedParams map[string]any     `json:"observed_params,omitempty"`
 	TRID           string             `json:"tr_id"`
 	Metrics        []Metric           `json:"metrics,omitempty"`

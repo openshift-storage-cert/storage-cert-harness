@@ -19,6 +19,8 @@ func TestCanonicalPopulationRange(t *testing.T) {
 		{"offset counts VMs", map[string]any{"num_vms": 100, "start": 99}, 99, 198, false},
 		{"conflicting old end", map[string]any{"num_vms": 100, "end": 2}, 0, 0, true},
 		{"conflicting old count", map[string]any{"num_vms": 100, "count": 2}, 0, 0, true},
+		{"legacy aliases agree", map[string]any{"start": 2, "end": 4, "count": 3}, 2, 4, false},
+		{"legacy aliases conflict", map[string]any{"start": 2, "end": 4, "count": 2}, 0, 0, true},
 		{"consistent end", map[string]any{"num_vms": 2, "start": 2, "end": 3}, 2, 3, false},
 		{"zero", map[string]any{"num_vms": 0}, 0, 0, true},
 		{"fractional", map[string]any{"num_vms": 2.5}, 0, 0, true},
@@ -72,11 +74,54 @@ func TestDrainRequiresVMsAfterDrain(t *testing.T) {
 func TestClonePercentileRequiresCompleteSamples(t *testing.T) {
 	sc, _ := scenarioFor(core.TestRequirement{ID: "TR-VIRT-018"})
 	bag := core.NewBag()
-	_, err := (parser{sc: sc}).Parse(context.Background(), nil, bag, core.LogBundle{Data: map[string][]byte{
-		SummaryFileName:     []byte(`{"total_vms":100,"successful":100,"failed":0}`),
-		DetailCloneFileName: []byte(`[{"clone_duration_sec":1},{"clone_duration_sec":2}]`),
-	}})
-	if err == nil || !strings.Contains(err.Error(), "samples cover 2 VMs") {
-		t.Fatalf("partial percentile evidence: %v", err)
+	for _, tc := range []struct{ name, detail, wantError string }{
+		{"complete", `[{"namespace":"vm-1","clone_duration_sec":1},{"namespace":"vm-2","clone_duration_sec":2}]`, ""},
+		{"missing details", "", "missing details file"},
+		{"missing sample", `[{"namespace":"vm-1","clone_duration_sec":1}]`, "samples cover 1 VMs"},
+		{"duplicate VM", `[{"namespace":"vm-1","clone_duration_sec":1},{"namespace":"vm-1","clone_duration_sec":2}]`, "duplicate clone sample"},
+		{"missing identity", `[{"namespace":"vm-1","clone_duration_sec":1},{"clone_duration_sec":2}]`, "missing VM namespace"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := core.LogBundle{Data: map[string][]byte{
+				SummaryFileName: []byte(`{"total_vms":2,"successful":2,"failed":0}`),
+			}}
+			if tc.detail != "" {
+				logs.Data[DetailCloneFileName] = []byte(tc.detail)
+			}
+			got, err := (parser{sc: sc}).Parse(context.Background(), nil, bag, logs)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("expected %q, got %v", tc.wantError, err)
+				}
+			} else if err != nil || metricValue(got[0].Metrics[len(got[0].Metrics)-1:], "clone_duration") != 2 {
+				t.Fatalf("results=%+v err=%v", got, err)
+			}
+		})
+	}
+}
+
+func TestDrainCheckScaleIndependentOfThreshold(t *testing.T) {
+	sc, _ := scenarioFor(core.TestRequirement{ID: "TR-VIRT-008"})
+	limit := 10.0
+	for _, n := range []int{2, 50, 51} {
+		tr := core.TestRequirement{ID: sc.ProvidesTR, AutomationTool: sc.AutomationTool,
+			Params: map[string]any{"num_vms": n},
+			SLAs:   []core.SLA{{Metric: "evacuation_time"}},
+			Bars: []core.SLA{{Metric: "evacuation_time", Unit: "s", Operator: "<=", Value: &limit,
+				When: map[string]any{"num_vms": n}}},
+			Checks: []core.Check{{ID: checkAllEvacuated, Kind: core.CheckCapability}},
+		}
+		res := core.TestResult{Native: core.OutcomePass,
+			Metrics: []core.Metric{{Name: "vms_total", Value: float64(n)}, {Name: "evacuation_time", Value: 1, Unit: "s"}},
+			Checks:  map[string]core.Outcome{checkAllEvacuated: core.OutcomePass},
+		}
+		wantCheck := core.OutcomeSkip
+		if n == 50 {
+			wantCheck = core.OutcomePass
+		}
+		vs, err := (scenarioEvaluator{sc: sc}).Evaluate(context.Background(), tr, res)
+		if err != nil || len(vs) != 2 || vs[0].Outcome != core.OutcomePass || vs[1].Outcome != wantCheck {
+			t.Errorf("n=%d verdicts=%+v err=%v", n, vs, err)
+		}
 	}
 }

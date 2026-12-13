@@ -77,8 +77,7 @@ func asString(v any) (string, bool) {
 	}
 }
 
-// concurrency describes the complete parallel migration population. Upstream
-// creates iterations * iteration_vms VMs and migrates that population once.
+// Upstream migrates the entire iterations * iteration_vms population in one job.
 func virtMigrationParams(raw map[string]any) (map[string]any, error) {
 	p := maps.Clone(raw)
 	if p == nil {

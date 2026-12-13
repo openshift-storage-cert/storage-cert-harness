@@ -11,6 +11,7 @@ import (
 const (
 	migrateJobName        = "migrate-vms"
 	pvcBoundCheck         = "pvc-1000-bound"
+	pvcBoundCheckCount    = 1000
 	virtParallelCheck     = "parallel-lifecycle-20"
 	virtParallelMetric    = "lifecycle_completion_time"
 	virtParallelJobPrefix = "virt-parallel-"
@@ -29,8 +30,11 @@ func mapPVCDensityResults(summaries []jobSummary, data map[string][]byte, result
 			outcome = core.OutcomePass
 		}
 		result.Checks[pvcBoundCheck] = outcome
+		if outcome == core.OutcomeFail {
+			result.Native = core.OutcomeFail
+		}
 		result.ObservedParams = map[string]any{"iterations": s.JobConfig.JobIterations}
-		if outcome == core.OutcomePass && s.JobConfig.JobIterations != 1000 {
+		if outcome == core.OutcomePass && s.JobConfig.JobIterations != pvcBoundCheckCount {
 			result.Checks[pvcBoundCheck] = core.OutcomeSkip
 		}
 		result.Metrics = append(result.Metrics,
@@ -113,8 +117,7 @@ func mapVirtParallelResults(summaries []jobSummary, data map[string][]byte, resu
 		evidence.Reason = "one or more kube-burner jobs failed"
 	}
 	result.Native = evidence.Outcome
-	// Below the check's scale a clean run proves nothing about 20 VMs, but a
-	// broken one is still worth reporting.
+	// Report successful runs at other scales as skips for the 20-VM check.
 	if evidence.Outcome == core.OutcomePass && !virtParallelReachesCheckScale(summaries) {
 		result.Checks[virtParallelCheck] = core.OutcomeSkip
 	} else {

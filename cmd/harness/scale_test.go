@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/catalog"
@@ -18,9 +19,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/tools/virtbench"
 )
 
-// Each published TR must have a production parser/evaluator regression here.
-// Counts and latency samples are generated independently of the requested plan,
-// so retaining a catalog default cannot silently turn a small run into a pass.
+// Exercise every published TR with workload evidence generated independently of the plan.
 func TestCatalogCertificationEvidence(t *testing.T) {
 	c, err := catalog.Load("../../catalog.json")
 	if err != nil {
@@ -75,6 +74,25 @@ func TestCatalogCertificationEvidence(t *testing.T) {
 			}
 			grade := func(tr core.TestRequirement, res core.TestResult) []core.Verdict {
 				return grader.New().GradeTR(context.Background(), tr, res, tool.Evaluators)
+			}
+			if tr.ID == "TR-STOR-002" {
+				t.Run("FIO artifacts lack external load evidence", func(t *testing.T) {
+					res, err := certificationFixture(t, tr, tc.count)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, v := range grade(tr, res) {
+						if v.Outcome != core.OutcomeError || !strings.Contains(v.Reason, "missing evidence for profile") {
+							t.Errorf("FIO profile verdict: %+v", v)
+						}
+					}
+				})
+				adapterGrade := grade
+				grade = func(tr core.TestRequirement, res core.TestResult) []core.Verdict {
+					// Supply synthetic profile evidence to isolate population and numeric grading.
+					res.ObservedParams = map[string]any{"profile": "load-80"}
+					return adapterGrade(tr, res)
+				}
 			}
 			t.Run("matching evidence", func(t *testing.T) {
 				res, err := certificationFixture(t, tr, tc.count)
@@ -157,8 +175,7 @@ func TestCatalogCertificationEvidence(t *testing.T) {
 				if tc.conditional {
 					requireNoPass(t, vs)
 				} else {
-					// An unscoped latency gate remains applicable to a complete smaller
-					// workload. Its numeric limit must still be satisfied.
+					// A complete smaller workload can still meet an unscoped population gate.
 					for _, v := range vs {
 						if v.Outcome != core.OutcomePass && v.Outcome != core.OutcomeSkip {
 							t.Fatalf("complete reduced run: %+v", vs)

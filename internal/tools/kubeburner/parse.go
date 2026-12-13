@@ -209,10 +209,11 @@ func kubeBurnerPercentile(sorted []float64, percentile float64) int {
 }
 
 func readySnapshotCount(rows []snapshotLatency) int {
-	ready := map[string]bool{}
+	type snapshotID struct{ namespace, name string }
+	ready := map[snapshotID]struct{}{}
 	for _, row := range rows {
 		if row.VSName != "" {
-			ready[row.VSName] = true
+			ready[snapshotID{row.Namespace, row.VSName}] = struct{}{}
 		}
 	}
 	return len(ready)

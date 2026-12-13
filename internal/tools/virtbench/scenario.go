@@ -84,9 +84,8 @@ type Scenario struct {
 	// a file that cannot be found — or named unambiguously — fails the
 	// execution rather than quietly dropping the metric it gates.
 	DetailFile string
-	// DetailParse turns DetailFile's bytes into extra metrics appended to the
-	// TR's result. Only called when DetailFile was collected.
-	DetailParse func(data []byte) ([]core.Metric, error)
+	// DetailParse returns metrics and the number of distinct VMs measured.
+	DetailParse func(data []byte) ([]core.Metric, int, error)
 	// DeriveMetrics computes metrics the parser can't, because they depend on TR
 	// params the parser never sees (it gets only result bytes). The default
 	// evaluator appends them before grading — single-node's max_luns_per_node is
@@ -178,7 +177,7 @@ func configureScenarios() {
 			// TR-018's gate is p99 clone provisioning; compute it from the per-VM
 			// samples (the summary carries only avg/max/min).
 			DetailFile:  DetailCloneFileName,
-			DetailParse: func(data []byte) ([]core.Metric, error) { return ClonePercentiles(data, []string{"p99"}) },
+			DetailParse: func(data []byte) ([]core.Metric, int, error) { return clonePercentiles(data, []string{"p99"}) },
 		},
 		{
 			AutomationTool:   "virtbench vm-ops drain-nodes",
@@ -306,15 +305,16 @@ func (e scenarioEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, 
 		return nil, err
 	}
 	res.ObservedParams = observed
-	if tr.ID == "TR-VIRT-008" && res.Checks[checkAllEvacuated] == core.OutcomePass {
-		if !grader.HasApplicableThreshold(tr, res) {
-			res.Checks = maps.Clone(res.Checks)
-			res.Checks[checkAllEvacuated] = core.OutcomeSkip
-		}
+	if tr.ID == "TR-VIRT-008" && res.Checks[checkAllEvacuated] == core.OutcomePass && vmCount(res, "vms_total") != drainCheckVMs {
+		res.Checks = maps.Clone(res.Checks)
+		res.Checks[checkAllEvacuated] = core.OutcomeSkip
 	}
 	graded := grader.GradeSLAs(tr, res)
 	if e.sc.AutomationTool == "virtbench fio" && vmCount(res, "vms_total") > 1 {
 		for i := range graded {
+			if graded[i].Outcome == core.OutcomeError {
+				continue
+			}
 			if graded[i].Item == "sla:read_latency@p99" || graded[i].Item == "sla:write_latency@p99" {
 				graded[i].Reason = fmt.Sprintf("worst per-VM p99 across %d VMs", vmCount(res, "vms_total"))
 			}
@@ -384,27 +384,25 @@ func singleNodeVMRange(tr core.TestRequirement) (int, int, error) {
 	return countVMRange(tr, "attempt_vms", singleNodeDefaultCount)
 }
 
-// Count params describe a population, not the final namespace index. Legacy
-// end/count overrides must agree when a canonical catalog count is present.
+// Count params describe a population, and legacy range aliases must agree.
 func countVMRange(tr core.TestRequirement, key string, fallback int) (int, int, error) {
 	start := intParam(tr, "start", 1)
 	n := intParam(tr, key, fallback)
-	_, canonical := tr.Params[key]
+	_, hasPopulation := tr.Params[key]
 	if end, present := tr.Params["end"]; present {
 		v, ok := core.AsInt(end)
-		if !ok || (canonical && v-start+1 != n) {
+		if !ok || start < 1 || v < start || (hasPopulation && v-start+1 != n) {
 			return 0, 0, fmt.Errorf("%s: end must agree with %s", tr.ID, key)
 		}
-		if !canonical {
-			n = v - start + 1
-		}
+		n = v - start + 1
+		hasPopulation = true
 	}
 	if count, present := tr.Params["count"]; present {
 		v, ok := core.AsInt(count)
-		if !ok || (canonical && v != n) {
-			return 0, 0, fmt.Errorf("%s: count must agree with %s", tr.ID, key)
+		if !ok || (hasPopulation && v != n) {
+			return 0, 0, fmt.Errorf("%s: count must agree with the configured VM range", tr.ID)
 		}
-		if !canonical {
+		if !hasPopulation {
 			n = v
 		}
 	}
@@ -452,15 +450,6 @@ func scenarioEvidence(tr core.TestRequirement, res core.TestResult) (map[string]
 	}
 	if err := grader.VerifyParams(expected, observed); err != nil {
 		return nil, fmt.Errorf("%s: workload population mismatch: %w", tr.ID, err)
-	}
-	if tr.AutomationTool == "virtbench fio" {
-		// profile is a declared external load scenario; VM population comes
-		// from the collected FIO results, never from that declaration.
-		profile, err := fioProfile(tr)
-		if err != nil {
-			return nil, err
-		}
-		observed["profile"] = profile
 	}
 	return observed, nil
 }

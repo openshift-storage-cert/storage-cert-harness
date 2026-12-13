@@ -10,26 +10,20 @@
       "id": "TR-STOR-002",
       "sla": [
         {
-          "condition": "load-80, 4K random read",
+          "condition": "smoke, 4K random read",
           "metric": "read_latency",
           "operator": "<=",
           "percentile": "p99",
           "unit": "ms",
-          "value": 70,
-          "when": {
-            "profile": "load-80"
-          }
+          "value": 70
         },
         {
-          "condition": "load-80, 4K random write",
+          "condition": "smoke, 4K random write",
           "metric": "write_latency",
           "operator": "<=",
           "percentile": "p99",
           "unit": "ms",
-          "value": 90,
-          "when": {
-            "profile": "load-80"
-          }
+          "value": 90
         }
       ],
       "sla_status": "defined"

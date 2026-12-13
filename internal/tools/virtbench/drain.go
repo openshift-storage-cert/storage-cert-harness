@@ -26,7 +26,8 @@ import (
 const (
 	drainNSPrefix       = "virtbench-drain"
 	drainTemplateFile   = "rhel9-vm-drain.yaml"
-	drainDefaultCount   = 10  // default VM count (a plan input)
+	drainDefaultCount   = 10 // default VM count (a plan input)
+	drainCheckVMs       = 50
 	drainDefaultTimeout = 600 // drain-nodes --timeout default (seconds)
 )
 

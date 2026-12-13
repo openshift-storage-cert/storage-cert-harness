@@ -951,7 +951,9 @@ pass does not guarantee certification pass.
 | Podman volume / mount errors | Scripts use **absolute** paths for `work/` and `report/`; run from repo root; do not substitute relative `-v` paths manually |
 
 For load-80, maintain external ~80% load for the **entire** `partner-cert-load-80`
-window. Removing load early can fail storage criteria even when the harness exits cleanly.
+window. The current adapter records guest FIO metrics and VM counts. It emits
+`missing evidence for profile` for the published load-80 thresholds until
+run-specific array load evidence is available to the harness.
 
 ### Packaging errors
 

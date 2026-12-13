@@ -221,11 +221,9 @@ type summaryMetric struct {
 	Count  int      `json:"count"`
 }
 
-// detailEntry is one per-VM row from the datasource-clone detailed results file
-// (utils/common.py save_results detailed JSON). Only clone_duration_sec is read;
-// the summary file carries avg/max/min, this file carries the raw samples a
-// percentile needs.
+// detailEntry is one per-VM row from the datasource-clone details file.
 type detailEntry struct {
+	Namespace        string   `json:"namespace"`
 	CloneDurationSec *float64 `json:"clone_duration_sec"`
 }
 
@@ -369,25 +367,37 @@ func parseSummary(metricBase map[string]string, metricOrder []string, data []byt
 	}}, nil
 }
 
-// ClonePercentiles computes percentile metrics for clone_duration from the per-VM
-// detailed results array. Each label in pcts (e.g. "p99") becomes one
-// clone_duration@<pct> metric (unit s). Returns nil when the file has no samples.
+// ClonePercentiles computes clone-duration percentiles from distinct per-VM samples.
 func ClonePercentiles(data []byte, pcts []string) ([]core.Metric, error) {
+	metrics, _, err := clonePercentiles(data, pcts)
+	return metrics, err
+}
+
+func clonePercentiles(data []byte, pcts []string) ([]core.Metric, int, error) {
 	if len(data) == 0 {
-		return nil, nil
+		return nil, 0, nil
 	}
 	var rows []detailEntry
 	if err := json.Unmarshal(data, &rows); err != nil {
-		return nil, fmt.Errorf("virtbench: parse detailed results: %w", err)
+		return nil, 0, fmt.Errorf("virtbench: parse detailed results: %w", err)
 	}
 	var samples []float64
+	seen := make(map[string]bool, len(rows))
 	for _, r := range rows {
-		if r.CloneDurationSec != nil {
-			samples = append(samples, *r.CloneDurationSec)
+		if r.CloneDurationSec == nil {
+			continue
 		}
+		if strings.TrimSpace(r.Namespace) == "" {
+			return nil, 0, fmt.Errorf("virtbench: clone sample missing VM namespace")
+		}
+		if seen[r.Namespace] {
+			return nil, 0, fmt.Errorf("virtbench: duplicate clone sample for VM namespace %q", r.Namespace)
+		}
+		seen[r.Namespace] = true
+		samples = append(samples, *r.CloneDurationSec)
 	}
 	if len(samples) == 0 {
-		return nil, nil
+		return nil, 0, nil
 	}
 	sort.Float64s(samples)
 	var out []core.Metric
@@ -398,7 +408,7 @@ func ClonePercentiles(data []byte, pcts []string) ([]core.Metric, error) {
 		}
 		out = append(out, core.Metric{Name: "clone_duration", Percentile: p, Value: percentile(samples, frac), Unit: "s"})
 	}
-	return out, nil
+	return out, len(samples), nil
 }
 
 // parsePercentile turns a "pNN" label into a 0..1 fraction ("p99" -> 0.99).

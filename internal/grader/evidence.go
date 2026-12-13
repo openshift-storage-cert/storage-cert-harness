@@ -7,9 +7,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
 
-// VerifyParams checks requested conditions against evidence without falling back
-// to catalog defaults. Adapters also use it for workload completeness when an
-// SLA has no when clause.
+// VerifyParams requires evidence matching each requested condition.
 func VerifyParams(expected, observed map[string]any) error {
 	keys := make([]string, 0, len(expected))
 	for key := range expected {
@@ -28,8 +26,7 @@ func VerifyParams(expected, observed map[string]any) error {
 	return nil
 }
 
-// HasApplicableThreshold reports whether a public bar applies to both the
-// requested workload and its evidence.
+// HasApplicableThreshold checks bar applicability against both the plan and the evidence.
 func HasApplicableThreshold(tr core.TestRequirement, res core.TestResult) bool {
 	for _, bar := range tr.Bars {
 		if bar.Value != nil && VerifyParams(bar.When, tr.Params) == nil && VerifyParams(bar.When, res.ObservedParams) == nil {
@@ -39,8 +36,7 @@ func HasApplicableThreshold(tr core.TestRequirement, res core.TestResult) bool {
 	return false
 }
 
-// A fast metric from a failed/incomplete workload cannot earn a passing SLA or
-// check. Keep report-only skips and already failing verdicts intact.
+// guardNative suppresses passes when the workload did not complete successfully.
 func guardNative(vs []core.Verdict, native core.Outcome) []core.Verdict {
 	if native == "" || native == core.OutcomePass {
 		return vs
