@@ -26,14 +26,14 @@ fi
 # Two independent gates: forbidden tracked reports and token-shaped values in
 # editor config. Keeping them separate makes a failure actionable.
 # --- tracked forbidden filenames ---
-echo "==> tracked-files  (refuse report.json / report.md)"
+echo "==> tracked-files  (refuse report.json / report.md / report.html)"
 tracked_hits=0
 while IFS= read -r f; do
 	base="$(basename "${f}")"
 	case "${base}" in
-	report.json | report.md)
+		report.json | report.md | report.html)
 		fail "tracked harness run report: ${f}"
-		echo "      why: reports can contain graded numbers; do not commit report.json / report.md"
+		echo "      why: reports can contain graded numbers; do not commit report.json / report.md / report.html"
 		tracked_hits=$((tracked_hits + 1))
 		;;
 	esac
