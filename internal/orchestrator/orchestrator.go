@@ -99,20 +99,10 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 			return core.ExecutionLabel(ss[i].TR, ss[i].Variant) < core.ExecutionLabel(ss[j].TR, ss[j].Variant)
 		})
 		r.Status = status
-		selectedBackend := ""
-		var storageClasses []string
-		if rc.Backend != nil {
-			selectedBackend = rc.Backend.Name
-			if rc.Backend.StorageClass != "" {
-				storageClasses = []string{rc.Backend.StorageClass}
-			}
-		}
+		metadata := rc.Metadata.Clone()
 		r.Composition = core.RunComposition{PartsCount: 1, Parts: []core.RunPart{{
 			PartID: rc.RunID, Kind: partKind, StartedAt: startedAt, Status: status,
-			HarnessVersion: rc.HarnessVersion,
-			ToolVersions:   append([]core.ToolVersion(nil), rc.ToolVersions...),
-			Backend:        selectedBackend,
-			StorageClasses: storageClasses,
+			Metadata: &metadata,
 		}}}
 		stateMu.Lock()
 		for _, execution := range executionStates {

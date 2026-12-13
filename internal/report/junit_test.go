@@ -221,8 +221,10 @@ func TestJUnitCarriesPerRunToolMetadata(t *testing.T) {
 		Composition: core.RunComposition{PartsCount: 1, Parts: []core.RunPart{{
 			PartID: "run-1", Kind: "initial", Status: core.RunStatusComplete,
 			StartedAt: "2026-12-10T10:00:00Z", EndedAt: "2026-12-10T10:30:00Z",
-			HarnessVersion: "1.2.3", Backend: "array-a", StorageClasses: []string{"gold"},
-			ToolVersions: []core.ToolVersion{{Name: "virtbench", Version: "v2.0.0", Source: "virtbench version"}},
+			Metadata: &core.RunMetadata{
+				HarnessVersion: "1.2.3", Backend: "array-a", StorageClasses: []string{"gold"},
+				ToolVersions: []core.ToolVersion{{Name: "virtbench", Version: "v2.0.0", Source: "virtbench version"}},
+			},
 		}}},
 	}
 	var buf bytes.Buffer

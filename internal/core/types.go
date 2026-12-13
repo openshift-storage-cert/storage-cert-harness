@@ -93,16 +93,28 @@ type RunExecution struct {
 // composed report. A resumed run adds another part rather than erasing the
 // original execution history.
 type RunPart struct {
-	PartID         string        `json:"part_id"`
-	Kind           string        `json:"kind,omitempty"` // initial | resume | recovery | retry
-	StartedAt      string        `json:"started_at,omitempty"`
-	EndedAt        string        `json:"ended_at,omitempty"`
-	Status         RunStatus     `json:"status"`
-	Reason         string        `json:"reason,omitempty"`
+	PartID    string       `json:"part_id"`
+	Kind      string       `json:"kind,omitempty"` // initial | resume | recovery | retry
+	StartedAt string       `json:"started_at,omitempty"`
+	EndedAt   string       `json:"ended_at,omitempty"`
+	Status    RunStatus    `json:"status"`
+	Reason    string       `json:"reason,omitempty"`
+	Metadata  *RunMetadata `json:"metadata,omitempty"`
+}
+
+// RunMetadata groups the environment and tool versions observed for one run part.
+type RunMetadata struct {
 	HarnessVersion string        `json:"harness_version,omitempty"`
 	ToolVersions   []ToolVersion `json:"tool_versions,omitempty"`
 	Backend        string        `json:"backend,omitempty"`
 	StorageClasses []string      `json:"storage_classes,omitempty"`
+}
+
+// Clone copies the slice fields so a report snapshot cannot share mutable storage.
+func (m RunMetadata) Clone() RunMetadata {
+	m.ToolVersions = append([]ToolVersion(nil), m.ToolVersions...)
+	m.StorageClasses = append([]string(nil), m.StorageClasses...)
+	return m
 }
 
 // ToolVersion records the version observed for one executable used by a run part.
@@ -440,12 +452,11 @@ type Attestation struct {
 // context.Context (cancellation/deadlines). A live Kubernetes client will be
 // added here once internal/kube is implemented.
 type RunCtx struct {
-	RunID          string
-	PartKind       string // initial | resume | recovery | retry
-	HarnessVersion string
-	ToolVersions   []ToolVersion
-	WorkDir        string
-	Logger         *slog.Logger
+	RunID    string
+	PartKind string // initial | resume | recovery | retry
+	Metadata RunMetadata
+	WorkDir  string
+	Logger   *slog.Logger
 	// LogOutput receives subprocess stdout/stderr when the CLI is configured to
 	// persist a complete run log. It is deliberately not part of the report.
 	LogOutput io.Writer

@@ -385,8 +385,14 @@ func newRunCmd() *cobra.Command {
 				logger.Info("continue-from: selecting incomplete executions", "previously_selected", before, "resuming", len(selected), "skipped_completed", before-len(selected), "scenario", cfg.Scenario)
 			}
 			toolVersions := collectToolVersions(ctx, selected)
-			rc.HarnessVersion = version
-			rc.ToolVersions = append([]core.ToolVersion(nil), toolVersions...)
+			rc.Metadata.HarnessVersion = version
+			rc.Metadata.ToolVersions = append([]core.ToolVersion(nil), toolVersions...)
+			if resolved != nil {
+				rc.Metadata.Backend = resolved.Name
+				if resolved.StorageClass != "" {
+					rc.Metadata.StorageClasses = []string{resolved.StorageClass}
+				}
+			}
 			var attestations []core.Attestation
 			switch {
 			case prior != nil && len(prior.Attestations) > 0:
@@ -418,14 +424,8 @@ func newRunCmd() *cobra.Command {
 			}
 			startedAt := time.Now().UTC().Format(time.RFC3339)
 			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, selected, partKind, startedAt)
-			initial.Composition.Parts[0].HarnessVersion = version
-			initial.Composition.Parts[0].ToolVersions = append([]core.ToolVersion(nil), toolVersions...)
-			if resolved != nil {
-				initial.Composition.Parts[0].Backend = resolved.Name
-				if resolved.StorageClass != "" {
-					initial.Composition.Parts[0].StorageClasses = []string{resolved.StorageClass}
-				}
-			}
+			metadata := rc.Metadata.Clone()
+			initial.Composition.Parts[0].Metadata = &metadata
 			for i := range initial.Executions {
 				initial.Executions[i].Scenario = cfg.Scenario
 			}

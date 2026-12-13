@@ -286,16 +286,19 @@ func runProperties(r core.Report) *juProps {
 		p.add(base+".status", string(part.Status))
 		addRunProperty(p, base+".started_at", part.StartedAt)
 		addRunProperty(p, base+".ended_at", part.EndedAt)
-		addRunProperty(p, base+".harness_version", part.HarnessVersion)
-		addRunProperty(p, base+".backend", part.Backend)
-		for storageClassIndex, storageClass := range part.StorageClasses {
-			p.add(fmt.Sprintf("%s.storage_classes.%d", base, storageClassIndex+1), storageClass)
-		}
-		for toolIndex, tool := range part.ToolVersions {
-			toolBase := fmt.Sprintf("%s.tool_versions.%d", base, toolIndex+1)
-			p.add(toolBase+".name", tool.Name)
-			p.add(toolBase+".version", tool.Version)
-			addRunProperty(p, toolBase+".source", tool.Source)
+		if part.Metadata != nil {
+			metadata := part.Metadata
+			addRunProperty(p, base+".harness_version", metadata.HarnessVersion)
+			addRunProperty(p, base+".backend", metadata.Backend)
+			for storageClassIndex, storageClass := range metadata.StorageClasses {
+				p.add(fmt.Sprintf("%s.storage_classes.%d", base, storageClassIndex+1), storageClass)
+			}
+			for toolIndex, tool := range metadata.ToolVersions {
+				toolBase := fmt.Sprintf("%s.tool_versions.%d", base, toolIndex+1)
+				p.add(toolBase+".name", tool.Name)
+				p.add(toolBase+".version", tool.Version)
+				addRunProperty(p, toolBase+".source", tool.Source)
+			}
 		}
 	}
 	if len(r.Incidents) > 0 {
