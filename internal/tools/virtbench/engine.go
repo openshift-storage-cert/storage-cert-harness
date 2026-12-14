@@ -26,6 +26,7 @@ package virtbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -330,14 +331,10 @@ func collectFIOResults(root string, replay bool) ([]string, []byte, error) {
 		}
 		results = append(results, data)
 	}
-	if replay {
-		if len(results) != 1 {
-			return nil, nil, fmt.Errorf("virtbench: replay FIO results has %d raw files, want one", len(results))
-		}
+	summaryPath, err := findResult(root, FIOSummaryFileName)
+	if replay && len(results) == 1 && errors.Is(err, errResultNotFound) {
 		return paths, results[0], nil
 	}
-
-	summaryPath, err := findResult(root, FIOSummaryFileName)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -373,6 +370,8 @@ func findResult(root, name string) (string, error) {
 	return found[0], nil
 }
 
+var errResultNotFound = errors.New("result file not found")
+
 func findResults(root, name string) ([]string, error) {
 	var found []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -388,7 +387,7 @@ func findResults(root, name string) ([]string, error) {
 		return nil, fmt.Errorf("virtbench: search %s: %w", root, err)
 	}
 	if len(found) == 0 {
-		return nil, fmt.Errorf("virtbench: %s not found under %s", name, root)
+		return nil, fmt.Errorf("virtbench: %s not found under %s: %w", name, root, errResultNotFound)
 	}
 	sort.Strings(found)
 	return found, nil
@@ -408,13 +407,19 @@ func (p parser) Parse(_ context.Context, _ *core.RunCtx, bag *core.Bag, logs cor
 		return nil, err
 	}
 	if p.sc.DetailParse != nil && len(res) > 0 {
-		if dd, ok := logs.Data[p.sc.DetailFile]; ok {
-			extra, err := p.sc.DetailParse(dd)
-			if err != nil {
-				return nil, err
-			}
-			res[0].Metrics = append(res[0].Metrics, extra...)
+		dd, ok := logs.Data[p.sc.DetailFile]
+		if !ok {
+			return nil, fmt.Errorf("virtbench: missing details file %s", p.sc.DetailFile)
 		}
+		extra, count, err := p.sc.DetailParse(dd)
+		if err != nil {
+			return nil, err
+		}
+		successful := metricValue(res[0].Metrics, "vms_successful")
+		if float64(count) != successful {
+			return nil, fmt.Errorf("virtbench: detailed clone samples cover %d VMs, summary reports %g successful", count, successful)
+		}
+		res[0].Metrics = append(res[0].Metrics, extra...)
 	}
 	return res, nil
 }

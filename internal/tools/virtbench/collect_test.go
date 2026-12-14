@@ -23,11 +23,11 @@ const (
 
 	singleNodeSummary = `{"total_vms":3,"successful":3,"failed":0,"total_test_duration_sec":390.89,
 	  "metrics":[{"metric":"clone_duration_sec","avg":5.78,"max":137.37,"min":1.0,"count":3}]}`
-	singleNodeDetail = `[{"clone_duration_sec":1.0},{"clone_duration_sec":121.63},{"clone_duration_sec":137.37}]`
+	singleNodeDetail = `[{"namespace":"vm-1","clone_duration_sec":1.0},{"namespace":"vm-2","clone_duration_sec":121.63},{"namespace":"vm-3","clone_duration_sec":137.37}]`
 
 	atScaleSummary = `{"total_vms":2,"successful":2,"failed":0,"total_test_duration_sec":209.09,
 	  "metrics":[{"metric":"clone_duration_sec","avg":3.05,"max":29.49,"min":1.0,"count":2}]}`
-	atScaleDetail = `[{"clone_duration_sec":1.0},{"clone_duration_sec":29.49}]`
+	atScaleDetail = `[{"namespace":"vm-1","clone_duration_sec":1.0},{"namespace":"vm-2","clone_duration_sec":29.49}]`
 )
 
 func writeResults(t *testing.T, root, subdir, summary, detail string) {
@@ -155,8 +155,7 @@ func TestCollectFailsWhenRequiredDetailIsAmbiguous(t *testing.T) {
 
 	bag := core.NewBag()
 	bag.Set("results_root", root)
-	sc := cloneAtScaleScenario()
-	sc.DetailParse = func(data []byte) ([]core.Metric, error) { return ClonePercentiles(data, []string{"p99"}) }
+	sc, _ := scenarioFor(core.TestRequirement{ID: "TR-VIRT-018"})
 	if _, err := (collector{sc: sc}).Collect(context.Background(), rc, bag, stages.RunHandle{ID: "test"}); err == nil {
 		t.Fatal("collected summary-only when the gated detail file was ambiguous; the execution must fail instead")
 	}

@@ -29,7 +29,7 @@ func (p *variantProbe) Run(_ context.Context, rc *core.RunCtx, bag *core.Bag, tr
 	if err := os.WriteFile(filepath.Join(rc.WorkDir, "artifact"), []byte(tr.Variant), 0o600); err != nil {
 		return stages.RunHandle{}, err
 	}
-	bag.Set("result", core.TestResult{TRID: tr.ID, Metrics: []core.Metric{{Name: "latency", Value: tr.Params["load"].(float64), Unit: "s"}}})
+	bag.Set("result", core.TestResult{TRID: tr.ID, ObservedParams: map[string]any{"load": tr.Params["load"]}, Metrics: []core.Metric{{Name: "latency", Value: tr.Params["load"].(float64), Unit: "s"}}})
 	return stages.RunHandle{}, nil
 }
 func (*variantProbe) Parse(_ context.Context, _ *core.RunCtx, bag *core.Bag, _ core.LogBundle) ([]core.TestResult, error) {

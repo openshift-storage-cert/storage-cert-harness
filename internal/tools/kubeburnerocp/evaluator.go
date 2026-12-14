@@ -4,12 +4,42 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
 )
 
 type virtParallelEvaluator struct{}
+
+type populationEvaluator struct{ workload string }
+
+func (e populationEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, res core.TestResult) ([]core.Verdict, error) {
+	expected := map[string]any{}
+	keys := []string{"iterations"}
+	if e.workload == WorkloadVirtMigration {
+		p, err := virtMigrationParams(tr.Params)
+		if err != nil {
+			return nil, err
+		}
+		expected["iteration_vms"] = p["iteration_vms"]
+		keys = append(keys, "concurrency")
+	}
+	for _, key := range keys {
+		if value, present := tr.Params[key]; present {
+			expected[key] = value
+		}
+	}
+	if err := grader.VerifyParams(expected, res.ObservedParams); err != nil {
+		return nil, err
+	}
+	if e.workload == WorkloadVirtMigration && res.Checks["jobs_passed"] == core.OutcomePass && !grader.HasApplicableThreshold(tr, res) {
+		res.Checks = maps.Clone(res.Checks)
+		res.Checks["jobs_passed"] = core.OutcomeSkip
+	}
+	vs := grader.GradeSLAs(tr, res)
+	return append(vs, grader.GradeChecks(tr, res)...), nil
+}
 
 func (virtParallelEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, res core.TestResult) ([]core.Verdict, error) {
 	var raw struct {
@@ -21,6 +51,7 @@ func (virtParallelEvaluator) Evaluate(_ context.Context, tr core.TestRequirement
 	expected, actual := "", ""
 	if json.Unmarshal(res.Raw, &raw) != nil || raw.Lifecycle == nil {
 		outcome = core.OutcomeError
+		res.Native = core.OutcomeError
 		if raw.Error != "" {
 			reason = raw.Error
 		}
@@ -33,6 +64,7 @@ func (virtParallelEvaluator) Evaluate(_ context.Context, tr core.TestRequirement
 		if err != nil {
 			outcome = core.OutcomeError
 			reason = err.Error()
+			res.Native = core.OutcomeError
 		} else {
 			initial, _ := asInt(p["initial_vms"])
 			increment, _ := asInt(p["increment"])
@@ -45,6 +77,7 @@ func (virtParallelEvaluator) Evaluate(_ context.Context, tr core.TestRequirement
 			if initial != e.InitialVMs || increment != e.Increment || iterations != e.Iterations {
 				outcome = core.OutcomeError
 				reason = "lifecycle workload size does not match the effective plan/catalog parameters"
+				res.Native = core.OutcomeError
 			}
 		}
 	}

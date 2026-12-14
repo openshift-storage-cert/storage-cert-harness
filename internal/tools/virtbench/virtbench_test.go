@@ -291,11 +291,18 @@ func TestCollectFIOResults(t *testing.T) {
 		t.Fatalf("parse collected one-VM FIO result: %v", err)
 	}
 	refs, data, err = collectFIOResults(root, true)
-	if err == nil {
-		t.Error("fleet replay: want error, got nil")
+	if err != nil || len(refs) != 3 {
+		t.Fatalf("fleet replay: refs=%v err=%v", refs, err)
 	}
-	if refs != nil || data != nil {
-		t.Error("fleet replay: want no collected data")
+	got, err = ParseFIO(data, "TR-STOR-002")
+	if err != nil || len(got) != 1 || vmCount(got[0], "vms_total") != 2 {
+		t.Fatalf("fleet replay: results=%+v err=%v", got, err)
+	}
+	if err := os.Remove(filepath.Join(root, FIOSummaryFileName)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := collectFIOResults(root, true); err == nil {
+		t.Fatal("fleet replay accepted raw files without a run summary")
 	}
 	replayRoot := t.TempDir()
 	if err := os.WriteFile(filepath.Join(replayRoot, FIOFileName), raw, 0o644); err != nil {
@@ -386,7 +393,7 @@ func TestScenarioEvaluatorNativeFail(t *testing.T) {
 
 func TestScenarioEvaluatorLabelsFIOFleetP99(t *testing.T) {
 	limit := 5.0
-	tr := core.TestRequirement{ID: "TR-STOR-002", AutomationTool: "virtbench fio", SLAStatus: core.StatusDefined, SLAs: []core.SLA{{
+	tr := core.TestRequirement{ID: "TR-STOR-002", Params: map[string]any{"num_vms": 2}, AutomationTool: "virtbench fio", SLAStatus: core.StatusDefined, SLAs: []core.SLA{{
 		Metric: "read_latency", Operator: "<=", Value: &limit, Unit: "ms", Percentile: "p99", MeasuredBy: []string{"virtbench fio"},
 	}}}
 	result := core.TestResult{TRID: tr.ID, Metrics: []core.Metric{
