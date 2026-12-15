@@ -1,6 +1,5 @@
 # Derived from portworx/kubevirt-benchmark v2.0.0 under Apache-2.0.
-# This harness-owned profile requests the exact latency percentile required by
-# the FIO parser. Other VM settings match the upstream template.
+# This profile requests the latency percentile required by the FIO parser.
 apiVersion: kubevirt.io/v1
 kind: VirtualMachine
 metadata:
@@ -27,6 +26,7 @@ spec:
         source:
           blank: {}
         storage:
+          volumeMode: {{ .FIO_VOLUME_MODE }}
           resources:
             requests:
               storage: 50Gi
@@ -40,13 +40,28 @@ spec:
       domain:
         cpu:
           cores: 2
+        {{- if eq .FIO_VOLUME_MODE "Block" }}
+        ioThreadsPolicy: supplementalPool
+        ioThreads:
+          supplementalPoolThreadCount: 4
+        {{- else }}
+        ioThreadsPolicy: shared
+        {{- end }}
         devices:
+          blockMultiQueue: true
           disks:
             - name: rootdisk
               bootOrder: 1
               disk:
                 bus: virtio
             - name: scratchdisk
+              {{- if eq .FIO_VOLUME_MODE "Block" }}
+              cache: none
+              io: native
+              {{- else }}
+              dedicatedIOThread: true
+              io: threads
+              {{- end }}
               disk:
                 bus: virtio
             - name: cloudinitdisk

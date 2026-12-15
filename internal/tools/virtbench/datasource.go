@@ -200,7 +200,7 @@ func preflightVMTemplates(ctx context.Context, rc *core.RunCtx, tr core.TestRequ
 		command = "disk-ops"
 	}
 	if tr.ID == "TR-STOR-002" {
-		command = "fio"
+		command = fioCommand
 	}
 	values, err := resolvePlanTemplateValues(command, rc, tr)
 	if err != nil {

@@ -350,8 +350,10 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	findings, err := (preflight{sc: Scenario{Validate: fioValidate}}).Check(
-		context.Background(), &core.RunCtx{}, nil, []core.TestRequirement{{ID: "TR-STOR-002", Params: map[string]any{"storage_class": "sc", "num_vms": 1}}},
+	trs := []core.TestRequirement{{ID: "TR-STOR-002", Params: map[string]any{"storage_class": "sc", "num_vms": 1}}}
+	check := preflight{sc: Scenario{Validate: fioValidate}}
+	findings, err := check.Check(
+		context.Background(), &core.RunCtx{Backend: &core.ResolvedBackend{StorageType: "file"}}, nil, trs,
 	)
 	if err != nil {
 		t.Fatalf("preflight: %v", err)
@@ -364,6 +366,18 @@ esac
 			t.Fatalf("findings = %+v, want all checks to pass", findings)
 		}
 	}
+	findings, err = check.Check(
+		t.Context(), &core.RunCtx{}, nil, trs,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range findings {
+		if f.Level == "error" && strings.Contains(f.Message, "no matching accessModes for requested volumeMode=Block") {
+			return
+		}
+	}
+	t.Fatalf("preflight must reject the default block profile on file-only storage: %+v", findings)
 }
 
 // TestScenarioEvaluatorNativeFail: a native failure (not every VM succeeded)
