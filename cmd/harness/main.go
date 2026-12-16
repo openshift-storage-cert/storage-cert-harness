@@ -382,6 +382,13 @@ func newRunCmd() *cobra.Command {
 				selected = orchestrator.ResumeExecutionsWithOptions(selected, *prior, cfg.Scenario, retryFailed)
 				logger.Info("continue-from: selecting incomplete executions", "previously_selected", before, "resuming", len(selected), "skipped_completed", before-len(selected), "scenario", cfg.Scenario)
 			}
+			rc.Metadata.HarnessVersion = version
+			if resolved != nil {
+				rc.Metadata.Backend = resolved.Name
+				if resolved.StorageClass != "" {
+					rc.Metadata.StorageClasses = []string{resolved.StorageClass}
+				}
+			}
 			var attestations []core.Attestation
 			switch {
 			case prior != nil && len(prior.Attestations) > 0:
@@ -413,6 +420,8 @@ func newRunCmd() *cobra.Command {
 			}
 			startedAt := time.Now().UTC().Format(time.RFC3339)
 			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, selected, partKind, startedAt)
+			metadata := rc.Metadata.Clone()
+			initial.Composition.Parts[0].Metadata = &metadata
 			for i := range initial.Executions {
 				initial.Executions[i].Scenario = cfg.Scenario
 			}
