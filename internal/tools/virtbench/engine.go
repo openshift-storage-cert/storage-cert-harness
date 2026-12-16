@@ -566,6 +566,7 @@ const (
 )
 
 const (
+	fioCommand             = "fio"
 	fioActionDeploy        = "deploy"
 	fioActionStatus        = "status"
 	fioActionGatherResults = "gather-results"
@@ -608,7 +609,7 @@ func fioArgs(nsPrefix string) func(rc *core.RunCtx, _ *core.Bag, tr core.TestReq
 		}
 
 		args := clusterArgs(tr)
-		args = append(args, "fio",
+		args = append(args, fioCommand,
 			"--action", fioActionRunAll,
 			"--vm-name", strParamOr(tr, "vm_name", defaultFIOVMName),
 			"--start", strconv.Itoa(start),
@@ -644,7 +645,7 @@ func fioArgs(nsPrefix string) func(rc *core.RunCtx, _ *core.Bag, tr core.TestReq
 		if driver := strParamOr(tr, "storage_driver", ""); driver != "" {
 			args = append(args, "--storage-driver", driver)
 		}
-		if _, err := resolveTemplateValues("fio", args); err != nil {
+		if _, err := resolveTemplateInputs(fioCommand, args); err != nil {
 			return nil, err
 		}
 		return args, nil
@@ -809,6 +810,9 @@ func (w logWriter) Write(p []byte) (int, error) {
 
 // execVirtbench runs the virtbench CLI in dir, forwarding output to the logger.
 func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest) error {
+	if rc.Backend != nil {
+		request.StorageType = rc.Backend.StorageType
+	}
 	args, err := prepareManifest(ctx, request)
 	if err != nil {
 		return err
