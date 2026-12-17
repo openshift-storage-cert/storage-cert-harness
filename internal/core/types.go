@@ -128,6 +128,14 @@ type Incident struct {
 	Evidence            string  `json:"evidence,omitempty"`
 }
 
+// ResourceRegistrar lets tools extend tracking for the current execution.
+type ResourceRegistrar interface {
+	// TrackNamed takes a name without a UID and verifies execution ownership.
+	TrackNamed(Resource) error
+	// WatchCollection watches one kind in one namespace, filtered to this execution.
+	WatchCollection(Resource) error
+}
+
 type Resource struct {
 	Source     string `json:"source,omitempty"`
 	APIVersion string `json:"api_version,omitempty"`

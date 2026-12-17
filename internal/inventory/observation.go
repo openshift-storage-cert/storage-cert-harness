@@ -51,6 +51,12 @@ type Observation struct {
 	Relationships     []Relationship
 }
 
+func (o *Observation) addRelationship(link Relationship) {
+	if !slices.Contains(o.Relationships, link) {
+		o.Relationships = append(o.Relationships, link)
+	}
+}
+
 // LedgerObject provides one observation containing the resource identity and tracking data.
 type LedgerObject interface {
 	LedgerData() Observation
