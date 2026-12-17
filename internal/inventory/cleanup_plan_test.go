@@ -1,6 +1,7 @@
 package inventory_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/report"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -235,6 +237,43 @@ func TestHarnessCleanupGate(t *testing.T) {
 			}
 			if result.err != nil {
 				t.Fatal(result.err)
+			}
+			if len(result.report.Resources) == 0 || result.report.Resources[0].ExecutionID != f.id {
+				t.Fatalf("missing cleanup resources: %+v", result.report.Resources)
+			}
+			resources := result.report.Resources[0]
+			if f.shared != nil {
+				if len(resources.ExcludedFromWait) != 1 || len(resources.NotDeleted) != 0 {
+					t.Fatalf("expected one reported exclusion and no overdue resources: %+v", resources)
+				}
+				excluded := resources.ExcludedFromWait[0]
+				if excluded.Resource.UID != string(f.shared.UID) || excluded.Reason != "Shared across test requirements" {
+					t.Fatalf("unexpected cleanup exclusion: %+v", excluded)
+				}
+			}
+			if tc.failLookup {
+				if len(resources.Unknown) == 0 || !strings.Contains(strings.Join(resources.Unknown, " "), "pv-inaccessible") || !strings.Contains(strings.Join(resources.Unknown, " "), "not uniquely resolved") {
+					t.Fatalf("missing failed lookup in unknown resources: %+v", resources)
+				}
+				var rendered bytes.Buffer
+				if err := report.WriteMarkdown(&rendered, result.report); err != nil {
+					t.Fatal(err)
+				}
+				text := rendered.String()
+				if !strings.Contains(text, "#### Not deleted") || !strings.Contains(text, string(f.claim.UID)) || !strings.Contains(text, "#### Unknown") || !strings.Contains(text, "pv-inaccessible") {
+					t.Fatalf("missing resource sections or details:\n%s", text)
+				}
+			} else if len(resources.Unknown) != 0 {
+				t.Fatalf("unexpected unknown resources: %+v", resources.Unknown)
+			}
+			foundClaim := false
+			for _, resource := range resources.NotDeleted {
+				if resource.UID == string(f.claim.UID) {
+					foundClaim = true
+				}
+			}
+			if foundClaim == tc.release {
+				t.Fatalf("claim presence in report = %t, release = %t: %+v", foundClaim, tc.release, resources)
 			}
 			secondStarted := false
 			select {
