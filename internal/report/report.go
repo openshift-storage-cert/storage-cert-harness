@@ -5,6 +5,7 @@ package report
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"sort"
 	"strconv"
@@ -245,6 +246,7 @@ func Merge(base, next core.Report) (core.Report, error) {
 	merged.Executions = mergeExecutions(base.Executions, next.Executions)
 	merged.StorageSelections = mergeStorageSelections(base.StorageSelections, next.StorageSelections)
 	merged.Incidents = mergeIncidents(base.Incidents, next.Incidents)
+	merged.Resources = mergeCleanupResources(base.Resources, next.Resources)
 	merged.Warnings = append(append([]string{}, base.Warnings...), next.Warnings...)
 	merged.Status = next.Status
 	if merged.Status == "" {
@@ -262,6 +264,24 @@ func Merge(base, next core.Report) (core.Report, error) {
 	}
 	RefreshLifecycle(&merged)
 	return merged, nil
+}
+
+func mergeCleanupResources(base, next []core.CleanupResources) []core.CleanupResources {
+	var merged []core.CleanupResources
+	positions := make(map[string]int, len(base)+len(next))
+	for _, resources := range [][]core.CleanupResources{base, next} {
+		for _, attempt := range resources {
+			if position, exists := positions[attempt.ExecutionID]; exists {
+				merged[position] = attempt
+				continue
+			}
+			if attempt.ExecutionID != "" {
+				positions[attempt.ExecutionID] = len(merged)
+			}
+			merged = append(merged, attempt)
+		}
+	}
+	return merged
 }
 
 func mergeComposition(base, next core.Report) core.RunComposition {
@@ -464,6 +484,41 @@ func WriteMarkdown(w io.Writer, r core.Report) error {
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %t | %s | %s |\n", incident.ID, incident.Severity, incident.Type, incident.TR, incident.Stage, incident.Resolved, incident.Message, incident.Impact)
 		}
 		b.WriteString("\n")
+	}
+	if len(r.Resources) > 0 {
+		b.WriteString("## Resources\n\n")
+		for _, resources := range r.Resources {
+			fmt.Fprintf(&b, "### %s — %s (%s)\n\n", core.ExecutionLabel(resources.TR, resources.Variant), resources.ExecutionID, resources.Status)
+			b.WriteString("#### Not deleted\n\n")
+			if len(resources.NotDeleted) == 0 {
+				b.WriteString("No required resources last observed present.\n\n")
+			} else {
+				b.WriteString("| Kind | Namespace | Name | UID | Last observed |\n|------|-----------|------|-----|---------------|\n")
+				for _, resource := range resources.NotDeleted {
+					fmt.Fprintf(&b, "| %s | %s | %s | %s | %s |\n", resource.Kind, resource.Namespace, resource.Name, resource.UID, resource.LastSeen)
+				}
+				b.WriteString("\n")
+			}
+			if len(resources.ExcludedFromWait) > 0 {
+				b.WriteString("#### Excluded from cleanup wait\n\n")
+				b.WriteString("| Kind | Namespace | Name | UID | Last observed | Reason |\n|------|-----------|------|-----|---------------|--------|\n")
+				for _, excluded := range resources.ExcludedFromWait {
+					resource := excluded.Resource
+					reason := strings.NewReplacer("|", "&#124;", "[", "&#91;", "]", "&#93;", "`", "&#96;").Replace(html.EscapeString(strings.Join(strings.Fields(excluded.Reason), " ")))
+					fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", resource.Kind, resource.Namespace, resource.Name, resource.UID, resource.LastSeen, reason)
+				}
+				b.WriteString("\n")
+			}
+			b.WriteString("#### Unknown\n\n")
+			if len(resources.Unknown) == 0 {
+				b.WriteString("No coverage gaps reported.\n\n")
+			} else {
+				for _, gap := range resources.Unknown {
+					fmt.Fprintf(&b, "- %s\n", gap)
+				}
+				b.WriteString("\n")
+			}
+		}
 	}
 	scenarios := false
 	for _, v := range r.Verdicts {

@@ -350,6 +350,7 @@ type Report struct {
 	Composition       RunComposition     `json:"composition"`
 	Executions        []RunExecution     `json:"executions,omitempty"`
 	Incidents         []Incident         `json:"incidents,omitempty"`
+	Resources         []CleanupResources `json:"resources,omitempty"`
 	Verdicts          []Verdict          `json:"verdicts"`
 	Measurements      []Measurement      `json:"measurements,omitempty"` // catalog metrics plus requested extras
 	Warnings          []string           `json:"warnings,omitempty"`     // informational; never affects grading

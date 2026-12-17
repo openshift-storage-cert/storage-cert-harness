@@ -56,6 +56,7 @@ func (r Runner) Run(ctx context.Context, cfg config.Config, trs []core.TestRequi
 	var verdicts []core.Verdict
 	var measurements []core.Measurement
 	var storageSelections []core.StorageSelection
+	var cleanupResources []core.CleanupResources
 	var resultsMu sync.Mutex
 	externalStorageRecorder := rc.RecordStorageSelection
 	rc.RecordStorageSelection = func(selection core.StorageSelection) {
@@ -91,6 +92,7 @@ func (r Runner) Run(ctx context.Context, cfg config.Config, trs []core.TestRequi
 		vs := append([]core.Verdict(nil), verdicts...)
 		ms := append([]core.Measurement(nil), measurements...)
 		ss := append([]core.StorageSelection(nil), storageSelections...)
+		resources := append([]core.CleanupResources(nil), cleanupResources...)
 		resultsMu.Unlock()
 		for i := range vs {
 			vs[i].Level = levelOf[vs[i].TR]
@@ -102,6 +104,7 @@ func (r Runner) Run(ctx context.Context, cfg config.Config, trs []core.TestRequi
 		}
 		r := report.Build(rc.RunID, schemaVersion, prov, vs)
 		r.StorageSelections = ss
+		r.Resources = resources
 		sort.Slice(r.StorageSelections, func(i, j int) bool {
 			return core.ExecutionLabel(ss[i].TR, ss[i].Variant) < core.ExecutionLabel(ss[j].TR, ss[j].Variant)
 		})
@@ -281,7 +284,12 @@ func (r Runner) Run(ctx context.Context, cfg config.Config, trs []core.TestRequi
 		resultsMu.Unlock()
 		checkpoint(core.RunStatusRunning)
 	}
-	cleanup := planCleanup{policy: cfg.Cleanup, clusters: clusters}
+	cleanup := planCleanup{policy: cfg.Cleanup, clusters: clusters, recordResources: func(resources core.CleanupResources) {
+		resources.Scenario = cfg.Scenario
+		resultsMu.Lock()
+		cleanupResources = append(cleanupResources, resources)
+		resultsMu.Unlock()
+	}}
 	defer cleanup.close()
 
 	if slices.ContainsFunc(scorable, func(tr core.TestRequirement) bool { _, live := liveCluster(tr); return live }) {
