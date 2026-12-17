@@ -28,17 +28,24 @@ import (
 
 // job is one unit of scheduling: all selected TRs for a single automation tool.
 type job struct {
-	tool         string
-	trs          []core.TestRequirement
-	parallelSafe bool
-	groups       []string
+	cleanup        *planCleanup
+	beforeTeardown func()
+	tool           string
+	trs            []core.TestRequirement
+	parallelSafe   bool
+	groups         []string
 }
 
-// Run selects and scores the given TRs, returning a graded report. TRs whose
-// automation tool is empty/manual or is not a registered integration are scored
-// as skip (not-scorable), never pass/fail. prov + schemaVersion are stamped into
-// the report.
+// Run scores offline TRs. Live runs require a Runner with ProvisionDiscovery.
 func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
+	return (Runner{}).Run(ctx, cfg, trs, prov, schemaVersion, rc)
+}
+
+// Run selects and scores TRs, provisioning discovery only for live clusters.
+func (r Runner) Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
+	if err := cfg.Cleanup.Validate(); err != nil {
+		return core.Report{}, err
+	}
 	selected, err := ResolveExecutions(trs, cfg)
 	if err != nil {
 		return core.Report{}, err
@@ -230,9 +237,13 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 	// Run scoped setup (run → group) once each before the job loop; a failed
 	// setup errors its in-scope TRs and skips their jobs. Successful setups are
 	// torn down once each in reverse order after all jobs (deferred). See ADR-0008.
-	setups := activeSetups(scorable)
+	clusters := make(map[string]*cleanupCluster)
+	setups := append(r.discoverySetups(scorable, clusters), activeSetups(scorable)...)
 	var ranSetups []scopedSetup
-	for _, s := range setups {
+	for i, s := range setups {
+		if len(s.trs) == 0 {
+			continue
+		}
 		rc.SetStage("setup:"+s.label, s.trs)
 		if err := s.provider.Setup(ctx, rc, s.trs); err != nil {
 			verdicts = append(verdicts, errTRs(s.trs, "setup ["+s.label+"]: "+err.Error())...)
@@ -244,6 +255,9 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 				}
 			}
 			scorable = withoutTRs(scorable, s.trs)
+			for j := i + 1; j < len(setups); j++ {
+				setups[j].trs = withoutTRs(setups[j].trs, s.trs)
+			}
 			continue
 		}
 		ranSetups = append(ranSetups, s)
@@ -257,17 +271,38 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 		}
 	}()
 
-	jobs := groupByTool(scorable, cfg.Scheduling)
 	g := grader.New()
 
-	schedule(cfg.Concurrency, jobs, func(j job) {
+	run := func(j job) {
 		vs, ms := runToolExecutions(ctx, j, rc, g, progress)
 		resultsMu.Lock()
 		verdicts = append(verdicts, vs...)
 		measurements = append(measurements, ms...)
 		resultsMu.Unlock()
 		checkpoint(core.RunStatusRunning)
-	})
+	}
+	cleanup := planCleanup{policy: cfg.Cleanup, clusters: clusters}
+	defer cleanup.close()
+
+	if slices.ContainsFunc(scorable, func(tr core.TestRequirement) bool { _, live := liveCluster(tr); return live }) {
+		order := make(map[string]int, len(cfg.Filter.IDs))
+		for i, id := range cfg.Filter.IDs {
+			order[id] = i
+		}
+		sort.SliceStable(scorable, func(i, j int) bool { return order[scorable[i].ID] < order[scorable[j].ID] })
+		for _, tr := range scorable {
+			if ctx.Err() != nil || cleanup.stopped != "" {
+				break
+			}
+			run(job{tool: tr.AutomationTool, trs: []core.TestRequirement{tr}, cleanup: &cleanup})
+		}
+	} else {
+		schedule(cfg.Concurrency, groupByTool(scorable, cfg.Scheduling), run)
+	}
+
+	for _, report := range cleanup.lateReports {
+		report()
+	}
 
 	sort.Slice(verdicts, func(i, k int) bool {
 		if verdicts[i].TR != verdicts[k].TR {
@@ -320,6 +355,9 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 		status = core.RunStatusPartial
 		reason = ctx.Err().Error()
 		recordIncident(core.Incident{ID: "run-cancelled", Type: "cancellation", Severity: "error", Message: ctx.Err().Error(), StartedAt: time.Now().UTC().Format(time.RFC3339), BlocksCertification: true, Impact: "run did not complete all selected executions"})
+	} else if cleanup.stopped != "" {
+		status = core.RunStatusPartial
+		reason = cleanup.stopped
 	} else if !allTerminal {
 		status = core.RunStatusPartial
 		reason = "run ended with queued executions"
@@ -528,15 +566,15 @@ func activeSetups(scorable []core.TestRequirement) []scopedSetup {
 	return out
 }
 
-// withoutTRs returns trs with any TR whose id appears in remove dropped.
+// A failed cluster setup must leave variants targeting other clusters runnable.
 func withoutTRs(trs, remove []core.TestRequirement) []core.TestRequirement {
-	drop := make(map[string]bool, len(remove))
+	drop := make(map[core.ExecutionKey]bool, len(remove))
 	for _, tr := range remove {
-		drop[tr.ID] = true
+		drop[core.ExecutionKey{TR: tr.ID, Variant: tr.Variant}] = true
 	}
 	var out []core.TestRequirement
 	for _, tr := range trs {
-		if !drop[tr.ID] {
+		if !drop[core.ExecutionKey{TR: tr.ID, Variant: tr.Variant}] {
 			out = append(out, tr)
 		}
 	}
@@ -684,6 +722,9 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 
 	if ti.Teardown != nil {
 		defer func() {
+			if j.beforeTeardown != nil {
+				j.beforeTeardown()
+			}
 			rc.SetStage("teardown", j.trs)
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 			defer cleanupCancel()
@@ -950,7 +991,7 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 		batch := j
 		batch.trs = []core.TestRequirement{tr}
 		progress.start(tr)
-		v, m := runJobWithTimeout(ctx, batch, rc, g, progress, timeout)
+		v, m := batch.runAttempt(ctx, rc, g, progress, timeout)
 		if ctx.Err() != nil {
 			progress.abort(tr, core.OutcomeError)
 		} else {
@@ -978,7 +1019,7 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 		batch := j
 		batch.trs = []core.TestRequirement{tr}
 		progress.start(tr)
-		v, m := runJobWithTimeout(ctx, batch, &variantRC, g, progress, timeout)
+		v, m := batch.runAttempt(ctx, &variantRC, g, progress, timeout)
 		if ctx.Err() != nil {
 			progress.abort(tr, core.OutcomeError)
 		} else {

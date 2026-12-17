@@ -200,6 +200,18 @@ func selectedFields(source runtime.Object) runtime.Object {
 	}
 }
 
+func featureResource(ref corev1.ObjectReference) core.Resource {
+	return core.Resource{Source: kubernetesSource, APIVersion: ref.APIVersion, Kind: ref.Kind, Namespace: ref.Namespace, Name: ref.Name, UID: string(ref.UID)}
+}
+
+func resourceKind(ref core.Resource) schema.GroupVersionKind {
+	return schema.FromAPIVersionAndKind(ref.APIVersion, ref.Kind)
+}
+
+func kubernetesKind(kind schema.GroupVersionKind) ResourceKind {
+	return ResourceKind{Source: kubernetesSource, APIVersion: kind.GroupVersion().String(), Kind: kind.Kind}
+}
+
 func (m *ResourceMetadata) SetGroupVersionKind(k schema.GroupVersionKind) {
 	m.APIVersion = k.GroupVersion().String()
 	m.Kind = k.Kind

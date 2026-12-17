@@ -9,6 +9,7 @@ metadata:
   labels:
     app: kubevirt-perf-test
     managed-by: storage-cert-harness
+    storage-cert.openshift.io/skip-cleanup-wait: "true"
 spec:
   {{ if .AVOID_NODES }}
   affinity:

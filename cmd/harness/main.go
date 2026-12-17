@@ -26,6 +26,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/korrel8r"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kb"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/plan"
@@ -449,11 +450,12 @@ func newRunCmd() *cobra.Command {
 				runCtx, cancelRun = context.WithTimeout(ctx, runTimeout)
 				defer cancelRun()
 			}
+			runner := orchestrator.Runner{ProvisionDiscovery: korrel8r.Provision}
 			// selected, not trs: --continue-from narrows this list to the
 			// executions still outstanding, and handing the orchestrator the
 			// full catalog instead would re-derive the selection and re-run
 			// everything the prior report had already completed.
-			rep, err := orchestrator.Run(runCtx, cfg, selected, cat.Provenance, cat.SchemaVersion, rc)
+			rep, err := runner.Run(runCtx, cfg, selected, cat.Provenance, cat.SchemaVersion, rc)
 			if err != nil {
 				return err
 			}
@@ -686,6 +688,7 @@ func configureExecution(cmd *cobra.Command, cfg *config.Config, planPath, backen
 		cfg.Overrides = p.Overrides
 		cfg.Variants = p.Variants
 		cfg.Scheduling = p.SchedulingOverrides()
+		cfg.Cleanup = p.Cleanup
 		cfg.ReportMetrics = p.ReportMetrics
 		logger.Info("loaded plan", "name", p.Name, "path", planPath)
 	}

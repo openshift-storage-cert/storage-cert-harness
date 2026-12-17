@@ -259,3 +259,11 @@ func TestTimeoutFailsTestAndAllowsNextJob(t *testing.T) {
 		t.Fatalf("runs=%v cleanups=%d", probe.runs, probe.cleaned)
 	}
 }
+
+func TestFailedClusterSetupOnlySkipsAffectedVariant(t *testing.T) {
+	trs := []core.TestRequirement{{ID: "EX-006", Variant: "a"}, {ID: "EX-006", Variant: "b"}}
+	got := withoutTRs(trs, trs[:1])
+	if len(got) != 1 || got[0].Variant != "b" {
+		t.Fatalf("remaining variants: %+v", got)
+	}
+}

@@ -334,3 +334,45 @@ func TestTrackDiscoveredResourceWithoutUID(t *testing.T) {
 		t.Fatal("resolved resource was not reported missing")
 	}
 }
+
+func TestTrackDiscoveredResourceUpdatesLedger(t *testing.T) {
+	var deleted atomic.Bool
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		response := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}}
+		if deleted.Load() {
+			response.StatusCode = http.StatusNotFound
+			response.Body = io.NopCloser(strings.NewReader(`{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"NotFound","details":{"name":"pv-a","kind":"persistentvolumes"},"code":404}`))
+		} else {
+			response.Body = io.NopCloser(strings.NewReader(`{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"pv-a","uid":"pv-uid"}}`))
+		}
+		return response, nil
+	})
+	client, err := dynamic.NewForConfig(&rest.Config{Host: "https://kubernetes.invalid", Transport: transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := New("attempt")
+	coord := newCoordinator(t.Context(), ledger)
+	defer coord.Close()
+	tracker := &Tracker{client: client, collections: []Collection{{Kind: volumeKind, Resource: "persistentvolumes"}}}
+	session, err := tracker.NewSession(t.Context(), kubernetesTranslator{coord})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	resource := core.Resource{Source: "kubernetes", APIVersion: "v1", Kind: "PersistentVolume", Name: "pv-a", UID: "pv-uid"}
+	if err := session.Track(t.Context(), resource); err != nil {
+		t.Fatal(err)
+	}
+	refreshSession(t.Context(), session)
+	record, ok := ledger.GetByID(resource.Source, resource.UID)
+	if !ok || record.Deleted {
+		t.Fatalf("expected present record: %+v", record)
+	}
+	deleted.Store(true)
+	refreshSession(t.Context(), session)
+	record, ok = ledger.GetByID(resource.Source, resource.UID)
+	if !ok || !record.Deleted {
+		t.Fatalf("expected deleted record: %+v", record)
+	}
+}
