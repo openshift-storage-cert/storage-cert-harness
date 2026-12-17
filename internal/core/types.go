@@ -146,6 +146,31 @@ type Resource struct {
 	LastSeen   string `json:"last_seen,omitempty"`
 }
 
+type CleanupStatus string
+
+const (
+	CleanupStatusDeleted    CleanupStatus = "deleted"
+	CleanupStatusTimeout    CleanupStatus = "timeout"
+	CleanupStatusUnverified CleanupStatus = "unverified"
+	CleanupStatusCancelled  CleanupStatus = "cancelled"
+)
+
+type CleanupExclusion struct {
+	Resource Resource `json:"resource"`
+	Reason   string   `json:"reason"`
+}
+
+type CleanupResources struct {
+	TR               string             `json:"tr"`
+	Variant          string             `json:"variant,omitempty"`
+	Scenario         string             `json:"scenario,omitempty"`
+	ExecutionID      string             `json:"execution_id"`
+	Status           CleanupStatus      `json:"status"`
+	NotDeleted       []Resource         `json:"not_deleted,omitempty"`
+	ExcludedFromWait []CleanupExclusion `json:"excluded_from_wait,omitempty"`
+	Unknown          []string           `json:"unknown,omitempty"`
+}
+
 // KB status values (catalog sla_status/checks_status, and per-check status).
 const (
 	StatusDefined       = "defined"
@@ -447,10 +472,13 @@ type Attestation struct {
 // context.Context (cancellation/deadlines). A live Kubernetes client will be
 // added here once internal/kube is implemented.
 type RunCtx struct {
-	RunID    string
-	PartKind string // initial | resume | recovery | retry
-	WorkDir  string
-	Logger   *slog.Logger
+	Resources ResourceRegistrar // nil when execution tracking is disabled
+
+	ExecutionID string // unique to one live TR attempt
+	RunID       string
+	PartKind    string // initial | resume | recovery | retry
+	WorkDir     string
+	Logger      *slog.Logger
 	// LogOutput receives subprocess stdout/stderr when the CLI is configured to
 	// persist a complete run log. It is deliberately not part of the report.
 	LogOutput io.Writer

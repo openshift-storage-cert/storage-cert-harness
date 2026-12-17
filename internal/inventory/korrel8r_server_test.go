@@ -51,6 +51,13 @@ func realServer(t *testing.T, api *inventory.TrackerTestAPI, binary string) *kor
 	return nil
 }
 
+type fixtureService struct {
+	*korrel8r.Discovery
+	closed bool
+}
+
+func (s *fixtureService) Close(context.Context) error { s.closed = true; return nil }
+
 func fixtureServer(t *testing.T, api *inventory.TrackerTestAPI) *korrel8r.Discovery {
 	t.Helper()
 	if bin := os.Getenv("KORREL8R_TEST_BINARY"); bin != "" {

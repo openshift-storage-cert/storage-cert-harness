@@ -135,7 +135,7 @@ func TestFailureRecoveryAppliesSelectedDataSourceInEachNamespace(t *testing.T) {
 	t.Setenv("APPLIED", filepath.Join(root, "applied.yaml"))
 	script := `#!/bin/sh
 case "$1 $2" in
- 'apply -f') printf '\n---\n' >> "$APPLIED"; /bin/cat >> "$APPLIED" ;;
+ 'apply -f'|'create -f') printf '\n---\n' >> "$APPLIED"; /bin/cat >> "$APPLIED" ;;
  'get vmi') printf 'Running' ;;
  *) exit 1 ;;
 esac
@@ -152,7 +152,7 @@ esac
 		"datasource_name": "recovery-image", "datasource_namespace": "chosen", "storage_class": "fast", "vm_template": source,
 		"node": "worker-a", "node_hostname_label": "worker-a", "namespace_prefix": "recovery", "vm_count": 2,
 	}}
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{ExecutionID: "recovery-attempt", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	if err := provisionFailureRecoveryVMs(t.Context(), rc, core.NewBag(), []core.TestRequirement{tr}); err != nil {
 		t.Fatal(err)
 	}
@@ -166,6 +166,9 @@ esac
 	}
 	var namespaces []string
 	for _, doc := range docs {
+		if doc["kind"] == "Namespace" && doc["metadata"].(map[string]any)["labels"].(map[string]any)["storage-cert.openshift.io/execution-id"] != "recovery-attempt" {
+			t.Fatal(doc)
+		}
 		if doc["kind"] != "VirtualMachine" {
 			continue
 		}

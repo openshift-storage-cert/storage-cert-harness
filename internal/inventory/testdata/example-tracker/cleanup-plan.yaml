@@ -1,0 +1,14 @@
+schema_version: "1"
+name: example-live-cleanup
+description: Exercise per-attempt inventories and wait for namespace and PVC deletion between example TRs.
+concurrency: 2
+select:
+  ids: [EX-006, EX-001]
+overrides:
+  EX-006:
+    cleanup_fixture: true
+    sample_value: 8
+  EX-001:
+    cleanup_fixture: true
+cleanup:
+  timeout: 15s

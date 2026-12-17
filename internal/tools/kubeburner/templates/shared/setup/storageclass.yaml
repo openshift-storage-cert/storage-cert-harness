@@ -3,3 +3,6 @@ metadata:
   generateName: storage-cert-snapshot-
   labels:
     app.kubernetes.io/managed-by: storage-cert-harness
+{{- with index . "EXECUTION_ID" }}
+    storage-cert.openshift.io/execution-id: {{ . | quote }}
+{{- end }}
