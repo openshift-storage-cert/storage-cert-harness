@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"gopkg.in/yaml.v3"
 )
 
@@ -505,13 +506,22 @@ func TestSSHHelperManifestIncludesBootstrapAnnotations(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pod struct {
-		Metadata struct{ Annotations map[string]string }
+		Metadata struct {
+			Annotations map[string]string
+			Labels      map[string]string
+		}
 	}
 	if err := yaml.Unmarshal([]byte(manifest), &pod); err != nil {
 		t.Fatal(err)
 	}
+	if pod.Metadata.Labels[kube.SkipCleanupWaitLabel] != "true" {
+		t.Fatalf("helper manifest is missing its cleanup policy: %+v", pod.Metadata.Labels)
+	}
 	if pod.Metadata.Annotations[sshPodAnnotPrefix+"run-id"] != "run-abc" || pod.Metadata.Annotations[sshPodAnnotPrefix+"part-kind"] != "initial" || pod.Metadata.Annotations[sshPodAnnotPrefix+"bootstrap-at"] == "" {
 		t.Fatalf("unexpected annotations: %+v", pod.Metadata.Annotations)
+	}
+	if pod.Metadata.Annotations[kube.CleanupWaitReasonAnnotation] != "SSH helper shared across Virtbench test requirements" {
+		t.Fatalf("helper manifest is missing its cleanup reason: %+v", pod.Metadata.Annotations)
 	}
 }
 

@@ -94,6 +94,36 @@
         }
       }
     },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["tr", "execution_id", "status"],
+        "properties": {
+          "tr": { "type": "string" },
+          "variant": { "type": "string" },
+          "scenario": { "type": "string" },
+          "execution_id": { "type": "string" },
+          "status": { "enum": ["deleted", "timeout", "unverified", "cancelled"] },
+          "not_deleted": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/cleanupResource" }
+          },
+          "excluded_from_wait": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["resource", "reason"],
+              "properties": {
+                "resource": { "$ref": "#/$defs/cleanupResource" },
+                "reason": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "unknown": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
     "incidents": {
       "type": "array",
       "items": {
@@ -161,6 +191,21 @@
         "fail": { "type": "integer" },
         "error": { "type": "integer" },
         "skip": { "type": "integer" }
+      }
+    }
+  },
+  "$defs": {
+    "cleanupResource": {
+      "type": "object",
+      "required": ["kind", "name", "uid"],
+      "properties": {
+        "source": { "type": "string" },
+        "api_version": { "type": "string" },
+        "kind": { "type": "string" },
+        "namespace": { "type": "string" },
+        "name": { "type": "string" },
+        "uid": { "type": "string" },
+        "last_seen": { "type": "string" }
       }
     }
   }

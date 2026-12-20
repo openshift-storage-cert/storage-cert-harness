@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/manifest"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -277,6 +278,7 @@ func sshPodBootstrapAnnotations(rc *core.RunCtx) map[string]string {
 		return nil
 	}
 	ann := map[string]string{
+		kube.CleanupWaitReasonAnnotation:   "SSH helper shared across Virtbench test requirements",
 		sshPodAnnotPrefix + "run-id":       rc.RunID,
 		sshPodAnnotPrefix + "bootstrap-at": time.Now().UTC().Format(time.RFC3339),
 	}
