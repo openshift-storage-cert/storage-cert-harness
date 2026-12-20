@@ -52,7 +52,7 @@ func Build(runID, schemaVersion string, prov core.Provenance, verdicts []core.Ve
 // NewRunning creates the durable report shell written before tool execution
 // begins. It is intentionally useful without any verdicts: if the process is
 // killed later, this file still identifies the selected work and run part.
-func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []core.TestRequirement, kind, startedAt string) core.Report {
+func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []core.RunExecution, kind, startedAt string) core.Report {
 	if startedAt == "" {
 		startedAt = time.Now().UTC().Format(time.RFC3339)
 	}
@@ -68,9 +68,9 @@ func NewRunning(runID, schemaVersion string, prov core.Provenance, selected []co
 			Parts:      []core.RunPart{{PartID: runID, Kind: kind, StartedAt: startedAt, Status: core.RunStatusRunning}},
 		},
 	}
-	for _, tr := range selected {
-		run := core.RunExecution{TR: tr.ID, Variant: tr.Variant, State: core.ExecutionQueued}
-		r.Executions = append(r.Executions, run)
+	for _, execution := range selected {
+		execution.State = core.ExecutionQueued
+		r.Executions = append(r.Executions, execution)
 	}
 	return r
 }
@@ -213,6 +213,40 @@ func ReadJSON(path string) (core.Report, error) {
 	return r, nil
 }
 
+// FormatUserParameters converts explicit plan values into deterministic report values.
+func FormatUserParameters(params map[string]any, hiddenNames ...string) core.UserParameterList {
+	if len(params) == 0 {
+		return nil
+	}
+	hidden := make(map[string]struct{}, len(hiddenNames))
+	for _, name := range hiddenNames {
+		hidden[strings.ToLower(name)] = struct{}{}
+	}
+	keys := make([]string, 0, len(params))
+	for key := range params {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	formatted := make(core.UserParameterList, 0, len(keys))
+	for _, key := range keys {
+		if _, ok := hidden[strings.ToLower(key)]; ok {
+			showInClearText := false
+			formatted = append(formatted, core.UserParameter{
+				Name:            key,
+				Value:           json.RawMessage(`"VALUE_HIDDEN"`),
+				ShowInClearText: &showInClearText,
+			})
+			continue
+		}
+		encoded, err := json.Marshal(params[key])
+		if err != nil {
+			encoded, _ = json.Marshal(fmt.Sprint(params[key]))
+		}
+		formatted = append(formatted, core.UserParameter{Name: key, Value: encoded})
+	}
+	return formatted
+}
+
 // Merge combines a base report with a later one into a single certification
 // snapshot: it unions their verdicts and measurements, re-derives the summary /
 // level rollup / certified level, and carries one shared Environment and
@@ -228,7 +262,10 @@ func Merge(base, next core.Report) (core.Report, error) {
 		return core.Report{}, fmt.Errorf("cannot merge reports from different KB commits (%s vs %s)", bc, nc)
 	}
 
-	verdicts := dedupeVerdicts(append(append([]core.Verdict{}, base.Verdicts...), next.Verdicts...))
+	replacedExecutions := completedExecutionKeys(next.Executions)
+	baseVerdicts := excludeExecutionVerdicts(base.Verdicts, replacedExecutions)
+	baseMeasurements := excludeExecutionMeasurements(base.Measurements, replacedExecutions)
+	verdicts := dedupeVerdicts(append(baseVerdicts, next.Verdicts...))
 
 	prov := base.Provenance
 	if prov.KBGitCommit == "" {
@@ -240,7 +277,7 @@ func Merge(base, next core.Report) (core.Report, error) {
 	}
 
 	merged := Build(base.RunID, schema, prov, verdicts)
-	merged.Measurements = dedupeMeasurements(append(append([]core.Measurement{}, base.Measurements...), next.Measurements...))
+	merged.Measurements = dedupeMeasurements(append(baseMeasurements, next.Measurements...))
 	merged.Composition = mergeComposition(base, next)
 	merged.Executions = mergeExecutions(base.Executions, next.Executions)
 	merged.StorageSelections = mergeStorageSelections(base.StorageSelections, next.StorageSelections)
@@ -298,8 +335,12 @@ func mergeComposition(base, next core.Report) core.RunComposition {
 
 func mergeExecutions(base, next []core.RunExecution) []core.RunExecution {
 	byKey := map[core.ExecutionKey]core.RunExecution{}
-	for _, e := range append(append([]core.RunExecution{}, base...), next...) {
+	for _, e := range base {
 		byKey[core.ExecutionKey{TR: e.TR, Variant: e.Variant, Scenario: e.Scenario}] = e
+	}
+	for _, e := range next {
+		key := core.ExecutionKey{TR: e.TR, Variant: e.Variant, Scenario: e.Scenario}
+		byKey[key] = e
 	}
 	out := make([]core.RunExecution, 0, len(byKey))
 	for _, e := range byKey {
@@ -315,6 +356,38 @@ func mergeExecutions(base, next []core.RunExecution) []core.RunExecution {
 		return out[i].Scenario < out[j].Scenario
 	})
 	return out
+}
+
+func completedExecutionKeys(executions []core.RunExecution) map[core.ExecutionKey]struct{} {
+	keys := make(map[core.ExecutionKey]struct{})
+	for _, execution := range executions {
+		if execution.State == core.ExecutionCompleted {
+			keys[core.ExecutionKey{TR: execution.TR, Variant: execution.Variant, Scenario: execution.Scenario}] = struct{}{}
+		}
+	}
+	return keys
+}
+
+func excludeExecutionVerdicts(verdicts []core.Verdict, executions map[core.ExecutionKey]struct{}) []core.Verdict {
+	filtered := make([]core.Verdict, 0, len(verdicts))
+	for _, verdict := range verdicts {
+		key := core.ExecutionKey{TR: verdict.TR, Variant: verdict.Variant, Scenario: verdict.Scenario}
+		if _, replaced := executions[key]; !replaced {
+			filtered = append(filtered, verdict)
+		}
+	}
+	return filtered
+}
+
+func excludeExecutionMeasurements(measurements []core.Measurement, executions map[core.ExecutionKey]struct{}) []core.Measurement {
+	filtered := make([]core.Measurement, 0, len(measurements))
+	for _, measurement := range measurements {
+		key := core.ExecutionKey{TR: measurement.TR, Variant: measurement.Variant, Scenario: measurement.Scenario}
+		if _, replaced := executions[key]; !replaced {
+			filtered = append(filtered, measurement)
+		}
+	}
+	return filtered
 }
 
 func mergeIncidents(base, next []core.Incident) []core.Incident {

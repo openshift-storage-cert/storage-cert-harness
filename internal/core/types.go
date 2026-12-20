@@ -72,17 +72,28 @@ const (
 	ExecutionAborted   ExecutionState = "aborted"
 )
 
+// UserParameter is an explicitly supplied execution parameter formatted for reporting.
+type UserParameter struct {
+	Name            string          `json:"name"`
+	Value           json.RawMessage `json:"value"`
+	ShowInClearText *bool           `json:"show_in_clear_text,omitempty"` // nil defaults to true.
+}
+
+// UserParameterList keeps explicitly supplied parameter values typed in reports.
+type UserParameterList []UserParameter
+
 // RunExecution records progress for one selected TR/variant.
 type RunExecution struct {
-	TR        string         `json:"tr"`
-	Variant   string         `json:"variant,omitempty"`
-	Scenario  string         `json:"scenario,omitempty"`
-	State     ExecutionState `json:"state"`
-	Outcome   Outcome        `json:"outcome,omitempty"`
-	Stage     string         `json:"stage,omitempty"`
-	StartedAt string         `json:"started_at,omitempty"`
-	EndedAt   string         `json:"ended_at,omitempty"`
-	Reason    string         `json:"reason,omitempty"`
+	TR             string            `json:"tr"`
+	Variant        string            `json:"variant,omitempty"`
+	Scenario       string            `json:"scenario,omitempty"`
+	UserParameters UserParameterList `json:"user_parameters,omitempty"`
+	State          ExecutionState    `json:"state"`
+	Outcome        Outcome           `json:"outcome,omitempty"`
+	Stage          string            `json:"stage,omitempty"`
+	StartedAt      string            `json:"started_at,omitempty"`
+	EndedAt        string            `json:"ended_at,omitempty"`
+	Reason         string            `json:"reason,omitempty"`
 	// Artifacts are the result files this execution was graded from, relative
 	// to the run's working directory. They tie a verdict to the bytes behind
 	// it; absolute paths are never recorded (they leak the operator's home).
@@ -93,12 +104,35 @@ type RunExecution struct {
 // composed report. A resumed run adds another part rather than erasing the
 // original execution history.
 type RunPart struct {
-	PartID    string    `json:"part_id"`
-	Kind      string    `json:"kind,omitempty"` // initial | resume | recovery | retry
-	StartedAt string    `json:"started_at,omitempty"`
-	EndedAt   string    `json:"ended_at,omitempty"`
-	Status    RunStatus `json:"status"`
-	Reason    string    `json:"reason,omitempty"`
+	PartID    string       `json:"part_id"`
+	Kind      string       `json:"kind,omitempty"` // initial | resume | recovery | retry
+	StartedAt string       `json:"started_at,omitempty"`
+	EndedAt   string       `json:"ended_at,omitempty"`
+	Status    RunStatus    `json:"status"`
+	Reason    string       `json:"reason,omitempty"`
+	Metadata  *RunMetadata `json:"metadata,omitempty"`
+}
+
+// RunMetadata groups the environment and tool versions observed for one run part.
+type RunMetadata struct {
+	HarnessVersion string        `json:"harness_version,omitempty"`
+	ToolVersions   []ToolVersion `json:"tool_versions,omitempty"`
+	Backend        string        `json:"backend,omitempty"`
+	StorageClasses []string      `json:"storage_classes,omitempty"`
+}
+
+// Clone copies the slice fields so a report snapshot cannot share mutable storage.
+func (m RunMetadata) Clone() RunMetadata {
+	m.ToolVersions = append([]ToolVersion(nil), m.ToolVersions...)
+	m.StorageClasses = append([]string(nil), m.StorageClasses...)
+	return m
+}
+
+// ToolVersion records the version observed for one executable used by a run part.
+type ToolVersion struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Source  string `json:"source,omitempty"`
 }
 
 // RunComposition describes how many independent run parts produced a report.
@@ -215,6 +249,9 @@ type TestRequirement struct {
 	// Params are the resolved per-TR tool params: catalog defaults overlaid with a
 	// plan's overrides — never serialized to the KB.
 	Params map[string]any `json:"-"`
+	// UserParams contains only values explicitly supplied by plan overrides or
+	// variants; catalog defaults are intentionally excluded.
+	UserParams map[string]any `json:"-"`
 }
 
 // Metric is a single normalized measurement emitted by a ResultParser. It is
@@ -431,6 +468,7 @@ type Attestation struct {
 type RunCtx struct {
 	RunID    string
 	PartKind string // initial | resume | recovery | retry
+	Metadata RunMetadata
 	WorkDir  string
 	Logger   *slog.Logger
 	// LogOutput receives subprocess stdout/stderr when the CLI is configured to
