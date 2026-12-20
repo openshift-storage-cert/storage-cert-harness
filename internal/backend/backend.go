@@ -52,6 +52,9 @@ func (s *Set) validate() error {
 			return fmt.Errorf("duplicate backend name %q", b.Name)
 		}
 		seen[b.Name] = true
+		if b.StorageType != "" && b.StorageType != "block" && b.StorageType != "file" {
+			return fmt.Errorf("backend %q: storage_type must be block or file", b.Name)
+		}
 		for key, ref := range b.Secrets {
 			if err := validateRef(ref); err != nil {
 				return fmt.Errorf("backend %q secret %q: %w", b.Name, key, err)

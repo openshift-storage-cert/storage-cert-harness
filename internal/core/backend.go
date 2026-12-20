@@ -8,6 +8,7 @@ type Backend struct {
 	Name          string               `json:"name" yaml:"name"`
 	Vendor        string               `json:"vendor,omitempty" yaml:"vendor,omitempty"`
 	StorageClass  string               `json:"storage_class,omitempty" yaml:"storage_class,omitempty"`
+	StorageType   string               `json:"storage_type,omitempty" yaml:"storage_type,omitempty"`
 	SnapshotClass string               `json:"snapshot_class,omitempty" yaml:"snapshot_class,omitempty"`
 	Params        map[string]any       `json:"params,omitempty" yaml:"params,omitempty"`
 	Secrets       map[string]SecretRef `json:"secrets,omitempty" yaml:"secrets,omitempty"`
@@ -36,6 +37,7 @@ type ResolvedBackend struct {
 	Name          string
 	Vendor        string
 	StorageClass  string
+	StorageType   string
 	SnapshotClass string
 	Params        map[string]any
 
@@ -49,6 +51,7 @@ func NewResolvedBackend(b Backend, secrets map[string]string) *ResolvedBackend {
 		Name:          b.Name,
 		Vendor:        b.Vendor,
 		StorageClass:  b.StorageClass,
+		StorageType:   b.StorageType,
 		SnapshotClass: b.SnapshotClass,
 		Params:        b.Params,
 		secrets:       secrets,

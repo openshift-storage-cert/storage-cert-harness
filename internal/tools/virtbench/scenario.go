@@ -198,7 +198,7 @@ func configureScenarios() {
 			Run:            runFIO,
 			Parse:          ParseFIO,
 			Collect:        collectFIOResults,
-			CommandCheck:   []string{"fio", "--help"},
+			CommandCheck:   []string{fioCommand, "--help"},
 			Validate:       fioValidate,
 		},
 		{

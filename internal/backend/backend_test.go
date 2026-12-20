@@ -24,6 +24,7 @@ backends:
   - name: array-a
     vendor: netapp-trident
     storage_class: trident-csi
+    storage_type: file
     params:
       svm: svm0
     secrets:
@@ -51,6 +52,9 @@ backends:
 	}
 	if v, _ := rb.Param("svm"); v != "svm0" {
 		t.Fatalf("param svm = %v, want svm0", v)
+	}
+	if rb.StorageType != "file" {
+		t.Fatalf("storage type = %q, want file", rb.StorageType)
 	}
 }
 
@@ -93,6 +97,8 @@ backends:
   - name: a`,
 		"bad schema": `schema_version: "9"
 backends: []`,
+		"invalid storage type": `schema_version: "1"
+backends: [{name: a, storage_type: invalid}]`,
 	}
 	for name, body := range cases {
 		if _, err := Load(writeTemp(t, "b.yaml", body)); err == nil {

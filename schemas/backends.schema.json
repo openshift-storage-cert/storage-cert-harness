@@ -19,6 +19,7 @@
         "name": { "type": "string" },
         "vendor": { "type": "string" },
         "storage_class": { "type": "string" },
+        "storage_type": { "enum": ["block", "file"] },
         "snapshot_class": { "type": "string" },
         "params": {
           "type": "object",
