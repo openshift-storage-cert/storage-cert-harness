@@ -43,7 +43,7 @@ func TestNamedTrackingAndOneShotRead(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(req.URL.Path, "/disk") {
 			gets.Add(1)
-			fmt.Fprint(w, claim)
+			_, _ = fmt.Fprint(w, claim)
 			return
 		}
 		if req.URL.Query().Get("fieldSelector") != "metadata.name=disk" {
@@ -56,7 +56,7 @@ func TestNamedTrackingAndOneShotRead(t *testing.T) {
 			w.(http.Flusher).Flush()
 			select {
 			case <-deleted:
-				fmt.Fprintf(w, "{\"type\":\"DELETED\",\"object\":%s}\n", claim)
+				_, _ = fmt.Fprintf(w, "{\"type\":\"DELETED\",\"object\":%s}\n", claim)
 				w.(http.Flusher).Flush()
 			case <-req.Context().Done():
 				return
@@ -67,7 +67,7 @@ func TestNamedTrackingAndOneShotRead(t *testing.T) {
 			}
 			return
 		}
-		fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, claim)
+		_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, claim)
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -117,7 +117,7 @@ func TestRuleBaselineAndExpiredWatchGap(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(status)
 			return
 		}
-		fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, claim)
+		_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, claim)
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

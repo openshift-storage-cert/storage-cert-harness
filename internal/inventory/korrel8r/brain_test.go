@@ -41,7 +41,7 @@ func TestRelatedChecksBindingAfterClaimDeletion(t *testing.T) {
 				if err := json.NewDecoder(req.Body).Decode(&start); err != nil || len(start.Start.Objects) != 1 || start.Start.Objects[0].GetUID() != claim.UID {
 					t.Errorf("missing retained discovery source: %+v, %v", start, err)
 				}
-				fmt.Fprintf(w, `{"nodes":[{"class":"k8s:PersistentVolume.v1","result":[{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"pv-1","uid":"pv-uid"},"spec":{"claimRef":{"namespace":"work","name":"disk","uid":%q}}}]}],"edges":[{"start":"k8s:PersistentVolumeClaim.v1","goal":"k8s:PersistentVolume.v1","rules":[{"name":"PVCToPV"}]}]}`, uid)
+				_, _ = fmt.Fprintf(w, `{"nodes":[{"class":"k8s:PersistentVolume.v1","result":[{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"pv-1","uid":"pv-uid"},"spec":{"claimRef":{"namespace":"work","name":"disk","uid":%q}}}]}],"edges":[{"start":"k8s:PersistentVolumeClaim.v1","goal":"k8s:PersistentVolume.v1","rules":[{"name":"PVCToPV"}]}]}`, uid)
 			}))
 			defer server.Close()
 			client, err := NewClient(server.URL, nil)

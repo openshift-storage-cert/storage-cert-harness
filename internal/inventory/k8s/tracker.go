@@ -65,7 +65,7 @@ func (t *K8sTracker) Start(ctx context.Context) (<-chan core.Event[K8sKey], erro
 		return nil, err
 	}
 	if t.ctx != nil {
-		return nil, fmt.Errorf("Kubernetes tracker already started")
+		return nil, fmt.Errorf("tracker already started")
 	}
 	t.ctx = ctx
 	for _, scope := range t.targets {
@@ -74,6 +74,7 @@ func (t *K8sTracker) Start(ctx context.Context) (<-chan core.Event[K8sKey], erro
 	go func() {
 		<-ctx.Done()
 		t.mu.Lock()
+		t.targets = nil
 		t.mu.Unlock()
 		t.workers.Wait()
 		close(t.events)
@@ -149,7 +150,7 @@ func (t *K8sTracker) Get(ctx context.Context, key K8sKey) (core.Item[K8sKey], bo
 
 func (t *K8sTracker) resource(key K8sKey) (dynamic.ResourceInterface, error) {
 	if key.GVK.Kind == "" || key.GVK.Version == "" {
-		return nil, fmt.Errorf("Kubernetes object requires a kind and version")
+		return nil, fmt.Errorf("missing kind or version for Kubernetes object")
 	}
 	mapping, err := t.mapper.RESTMapping(key.GVK.GroupKind(), key.GVK.Version)
 	if err != nil {
