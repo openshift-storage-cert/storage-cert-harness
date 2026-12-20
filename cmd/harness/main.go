@@ -41,6 +41,15 @@ import (
 	_ "github.com/openshift-storage-cert/storage-cert-harness/internal/tools/virtbench"
 )
 
+const (
+	reportFileMode      = 0o600
+	reportJSONName      = "report.json"
+	reportMarkdownName  = "report.md"
+	reportJUnitName     = "report.junit.xml"
+	reportJUnitFlatName = "report.junit.flat.xml"
+	reportHTMLName      = "report.html"
+)
+
 // version is overridable at build time: -ldflags "-X main.version=..."
 var version = "0.0.0-dev"
 
@@ -377,10 +386,14 @@ func newRunCmd() *cobra.Command {
 				}
 				prior = &p
 			}
+			executions, err := orchestrator.ResolveExecutions(selected, cfg)
+			if err != nil {
+				return err
+			}
 			if prior != nil {
-				before := len(selected)
-				selected = orchestrator.ResumeExecutionsWithOptions(selected, *prior, cfg.Scenario, retryFailed)
-				logger.Info("continue-from: selecting incomplete executions", "previously_selected", before, "resuming", len(selected), "skipped_completed", before-len(selected), "scenario", cfg.Scenario)
+				before := len(executions)
+				executions = orchestrator.ResumeExecutionsWithOptions(executions, *prior, cfg.Scenario, retryFailed)
+				logger.Info("continue-from: selecting incomplete executions", "previously_selected", before, "resuming", len(executions), "skipped_completed", before-len(executions), "scenario", cfg.Scenario)
 			}
 			rc.Metadata.HarnessVersion = version
 			if resolved != nil {
@@ -419,7 +432,7 @@ func newRunCmd() *cobra.Command {
 				partKind = "resume"
 			}
 			startedAt := time.Now().UTC().Format(time.RFC3339)
-			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, selected, partKind, startedAt)
+			initial := report.NewRunning(runID, cat.SchemaVersion, cat.Provenance, selectedRunExecutions(executions), partKind, startedAt)
 			metadata := rc.Metadata.Clone()
 			initial.Composition.Parts[0].Metadata = &metadata
 			for i := range initial.Executions {
@@ -458,11 +471,11 @@ func newRunCmd() *cobra.Command {
 				runCtx, cancelRun = context.WithTimeout(ctx, runTimeout)
 				defer cancelRun()
 			}
-			// selected, not trs: --continue-from narrows this list to the
+			// executions, not the full catalog: --continue-from narrows this list to the
 			// executions still outstanding, and handing the orchestrator the
 			// full catalog instead would re-derive the selection and re-run
 			// everything the prior report had already completed.
-			rep, err := orchestrator.Run(runCtx, cfg, selected, cat.Provenance, cat.SchemaVersion, rc)
+			rep, err := orchestrator.RunResolved(runCtx, cfg, executions, cat.Provenance, cat.SchemaVersion, rc)
 			if err != nil {
 				return err
 			}
@@ -490,9 +503,9 @@ func newRunCmd() *cobra.Command {
 				if cli := clustercheck.KubeCLI(); cli != "" {
 					rep.Environment = clustercheck.CollectEnvironment(ctx, cli, scUnderTest)
 				}
-				if resolved != nil {
-					rep.Environment.Platform.Backend = resolved.Name
-				}
+			}
+			if resolved != nil {
+				rep.Environment.Platform.Backend = resolved.Name
 			}
 
 			rep.Attestations = attestations
@@ -606,7 +619,7 @@ func newAttestCmd() *cobra.Command {
 	cmd.Flags().StringVar(&reportPath, "report", "", "path to an existing report.json")
 	cmd.Flags().StringVar(&attestationsPath, "attestations", "", "path to attestation JSON (self-reported, unobservable claims)")
 	cmd.Flags().StringVar(&attnQuestions, "attestation-questions", "", "path to a custom attestation question set (YAML); defaults to the built-in set")
-	cmd.Flags().StringVar(&outputDir, "output", "", "directory to write report.json / report.md / report.junit.xml (defaults to the input report directory)")
+	cmd.Flags().StringVar(&outputDir, "output", "", "directory to write report.json / report.md / report.html / report.junit.xml (defaults to the input report directory)")
 	_ = cmd.MarkFlagRequired("report")
 	return cmd
 }
@@ -621,6 +634,17 @@ func isInteractive(f *os.File) bool {
 	return fi.Mode()&os.ModeCharDevice != 0
 }
 
+func selectedRunExecutions(selected []core.TestRequirement) []core.RunExecution {
+	executions := make([]core.RunExecution, 0, len(selected))
+	for _, tr := range selected {
+		executions = append(executions, core.RunExecution{
+			TR: tr.ID, Variant: tr.Variant,
+			UserParameters: orchestrator.ReportUserParameters(tr),
+		})
+	}
+	return executions
+}
+
 func writeReportFiles(outputDir string, rep core.Report, attestations []core.Attestation) error {
 	report.RefreshLifecycle(&rep)
 	if len(attestations) > 0 {
@@ -628,24 +652,32 @@ func writeReportFiles(outputDir string, rep core.Report, attestations []core.Att
 			return err
 		}
 	}
-	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.json"), 0o600, func(w io.Writer) error {
+	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, reportJSONName), reportFileMode, func(w io.Writer) error {
 		return report.WriteJSON(w, rep)
 	}); err != nil {
 		return err
 	}
-	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.md"), 0o600, func(w io.Writer) error {
+	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, reportMarkdownName), reportFileMode, func(w io.Writer) error {
 		return report.WriteMarkdown(w, rep)
 	}); err != nil {
 		return err
 	}
-	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.junit.xml"), 0o600, func(w io.Writer) error {
+	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, reportJUnitName), reportFileMode, func(w io.Writer) error {
 		return (report.JUnitExporter{}).Export(w, rep)
 	}); err != nil {
 		return err
 	}
-	return safefs.WriteWriterAtomic(filepath.Join(outputDir, "report.junit.flat.xml"), 0o600, func(w io.Writer) error {
+	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, reportJUnitFlatName), reportFileMode, func(w io.Writer) error {
 		return (report.JUnitExporter{FlatVerdicts: true}).Export(w, rep)
-	})
+	}); err != nil {
+		return err
+	}
+	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, reportHTMLName), reportFileMode, func(w io.Writer) error {
+		return (report.HTMLExporter{}).Export(w, rep)
+	}); err != nil {
+		slog.Warn("could not update HTML report; any existing HTML may be stale", "err", err)
+	}
+	return nil
 }
 
 // loadAttestations reads a partner attestation file of the form

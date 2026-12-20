@@ -2,11 +2,13 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
@@ -16,6 +18,36 @@ import (
 )
 
 type variantProbe struct{ dirs []string }
+
+func TestReportUserParametersRedactsSensitiveValues(t *testing.T) {
+	tool := "sensitive-parameter-report-test"
+	registry.Register(stages.ToolIntegration{Name: tool, SensitiveParameters: []string{"vm_password"}})
+	tr := core.TestRequirement{
+		ID: "TR-SECRET", AutomationTool: tool,
+		UserParams: map[string]any{"vm_password": "private-value", "num_vms": 3},
+	}
+
+	got := ReportUserParameters(tr)
+	if len(got) != 2 {
+		t.Fatalf("got %d parameters, want 2", len(got))
+	}
+	if got[0].Name != "num_vms" || string(got[0].Value) != "3" || got[0].ShowInClearText != nil {
+		t.Fatalf("ordinary parameter was not preserved with default visibility: %+v", got[0])
+	}
+	if got[1].Name != "vm_password" || string(got[1].Value) != `"VALUE_HIDDEN"` || got[1].ShowInClearText == nil || *got[1].ShowInClearText {
+		t.Fatalf("sensitive parameter was not redacted: %+v", got[1])
+	}
+	if tr.UserParams["vm_password"] != "private-value" {
+		t.Fatal("report formatting mutated the parameter used by the tool")
+	}
+	serialized, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(serialized), "private-value") {
+		t.Fatal("serialized report parameters exposed the sensitive value")
+	}
+}
 
 func (p *variantProbe) Run(_ context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
 	if len(trs) != 1 {
@@ -61,6 +93,9 @@ func TestVariantsRunAndGradeIndependently(t *testing.T) {
 	if resolved[0].Params["default"] != "kept" || resolved[0].Params["override"] != "kept" || resolved[0].Params["load"] != small || resolved[1].Params["load"] != large {
 		t.Fatalf("incorrect precedence: %+v", resolved)
 	}
+	if resolved[0].UserParams["load"] != small || resolved[0].UserParams["override"] != "kept" || resolved[1].UserParams["load"] != large {
+		t.Fatalf("explicit overrides were not retained per variant: %+v", resolved)
+	}
 	resolved[0].Params["default"] = "changed"
 	if tr.Params["default"] != "kept" || resolved[1].Params["default"] != "kept" {
 		t.Fatal("parameter maps shared")
@@ -83,6 +118,9 @@ func TestVariantsRunAndGradeIndependently(t *testing.T) {
 	if outcomes["small"] != core.OutcomePass || outcomes["large"] != core.OutcomeFail {
 		t.Fatalf("results crossed variants: %v", outcomes)
 	}
+	if len(rep.Executions) != 2 || !hasUserParameter(rep.Executions[0].UserParameters, "load") || !hasUserParameter(rep.Executions[1].UserParameters, "load") {
+		t.Fatalf("execution report lost supplied variant values: %+v", rep.Executions)
+	}
 	if probe.dirs[0] == probe.dirs[1] {
 		t.Fatal("artifact directories shared")
 	}
@@ -92,6 +130,15 @@ func TestVariantsRunAndGradeIndependently(t *testing.T) {
 			t.Fatalf("artifact overwritten: %s, %v", data, err)
 		}
 	}
+}
+
+func hasUserParameter(params core.UserParameterList, name string) bool {
+	for _, parameter := range params {
+		if parameter.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func TestVariantSelectionAndErrors(t *testing.T) {

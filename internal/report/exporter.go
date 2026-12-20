@@ -10,7 +10,7 @@ import (
 // one implementation; the assembled Report is the single source of truth. See
 // ADR-0014.
 type Exporter interface {
-	Format() string // "json" | "markdown" | "junit"
+	Format() string // "json" | "markdown" | "html" | "junit"
 	Export(w io.Writer, r core.Report) error
 }
 
@@ -25,6 +25,12 @@ type MarkdownExporter struct{}
 
 func (MarkdownExporter) Format() string                          { return "markdown" }
 func (MarkdownExporter) Export(w io.Writer, r core.Report) error { return WriteMarkdown(w, r) }
+
+// HTMLExporter renders the report as a standalone, human-readable HTML page.
+type HTMLExporter struct{}
+
+func (HTMLExporter) Format() string                          { return "html" }
+func (HTMLExporter) Export(w io.Writer, r core.Report) error { return WriteHTML(w, r) }
 
 // JUnitExporter renders the report as a JUnit <testsuites> document.
 type JUnitExporter struct {
