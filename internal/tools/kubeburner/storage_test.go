@@ -53,7 +53,7 @@ esac
 func TestPrepareVMStorageIsIsolated(t *testing.T) {
 	dir := storageCLI(t)
 	s := clustercheck.SnapshotSelection{StorageClass: "backend", SnapshotClass: "nondefault", Kubeconfig: "/test/kubeconfig"}
-	created, err := prepareVMStorage(context.Background(), s)
+	created, err := prepareVMStorage(context.Background(), s, "attempt-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +67,9 @@ func TestPrepareVMStorageIsIsolated(t *testing.T) {
 	}
 	sc := docs[0]
 	meta := sc["metadata"].(map[string]any)
+	if meta["labels"].(map[string]any)["storage-cert.openshift.io/execution-id"] != "attempt-test" {
+		t.Fatal(meta)
+	}
 	if meta["annotations"] != nil || meta["name"] != nil || meta["generateName"] != "storage-cert-snapshot-" {
 		t.Fatalf("metadata = %+v", meta)
 	}
@@ -104,7 +107,7 @@ func TestPrepareVMStorageReturnsCleanupNameOnFailure(t *testing.T) {
 	storageCLI(t)
 	t.Setenv("TEST_WAIT_FAIL", "true")
 	s := clustercheck.SnapshotSelection{StorageClass: "backend", SnapshotClass: "nondefault"}
-	created, err := prepareVMStorage(context.Background(), s)
+	created, err := prepareVMStorage(context.Background(), s, "attempt-test")
 	if err == nil || created != "storage-cert-snapshot-test" {
 		t.Fatalf("created=%q, error=%v", created, err)
 	}
@@ -115,7 +118,7 @@ func TestPrepareVMStoragePreservesProvisioningFields(t *testing.T) {
 	source := `{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","metadata":{"name":"backend","uid":"original","resourceVersion":"7","annotations":{"storageclass.kubernetes.io/is-default-class":"true"}},"status":{"ignored":true},"provisioner":"driver","parameters":{"pool":"pool: a","option":"true"},"reclaimPolicy":"Retain","mountOptions":["nfsvers=4.1"],"allowVolumeExpansion":false,"volumeBindingMode":"WaitForFirstConsumer","allowedTopologies":[{"matchLabelExpressions":[{"key":"topology.example/zone","values":["a","b"]}]}],"futureField":{"enabled":true,"limit":3}}`
 	t.Setenv("TEST_STORAGE_CLASS", source)
 	s := clustercheck.SnapshotSelection{StorageClass: "backend", SnapshotClass: "nondefault"}
-	if _, err := prepareVMStorage(t.Context(), s); err != nil {
+	if _, err := prepareVMStorage(t.Context(), s, ""); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "created.json"))
@@ -157,7 +160,7 @@ func TestPrepareVMStorageOmitsUnavailableClaimDefaults(t *testing.T) {
 			dir := storageCLI(t)
 			t.Setenv("TEST_PROFILE", source)
 			s := clustercheck.SnapshotSelection{StorageClass: "backend", SnapshotClass: "nondefault"}
-			if _, err := prepareVMStorage(t.Context(), s); err != nil {
+			if _, err := prepareVMStorage(t.Context(), s, ""); err != nil {
 				t.Fatal(err)
 			}
 			data, err := os.ReadFile(filepath.Join(dir, "patch.json"))
@@ -186,7 +189,7 @@ func TestPrepareVMStoragePreservesClaimModes(t *testing.T) {
 			dir := storageCLI(t)
 			t.Setenv("TEST_PROFILE", `{"status":{"claimPropertySets":`+properties+`}}`)
 			t.Setenv("TEST_EFFECTIVE_PROFILE", `{"status":{"snapshotClass":"nondefault","claimPropertySets":`+properties+`}}`)
-			if _, err := prepareVMStorage(t.Context(), clustercheck.SnapshotSelection{StorageClass: "backend", SnapshotClass: "nondefault"}); err != nil {
+			if _, err := prepareVMStorage(t.Context(), clustercheck.SnapshotSelection{StorageClass: "backend", SnapshotClass: "nondefault"}, ""); err != nil {
 				t.Fatal(err)
 			}
 			data, err := os.ReadFile(filepath.Join(dir, "patch.json"))
@@ -215,14 +218,26 @@ func TestPrepareVMStoragePreservesClaimModes(t *testing.T) {
 	}
 }
 
+type classRegistrar struct {
+	core.ResourceRegistrar
+	named []core.Resource
+}
+
+func (r *classRegistrar) TrackNamed(resource core.Resource) error {
+	r.named = append(r.named, resource)
+	return nil
+}
+
 func TestIncompleteStorageProfileLogsErrorAndRetainsCleanup(t *testing.T) {
 	dir := storageCLI(t)
 	t.Setenv("TEST_EFFECTIVE_PROFILE", `{"status":{"snapshotClass":"nondefault"}}`)
 	var logs bytes.Buffer
+	registrar := &classRegistrar{}
 	rc := &core.RunCtx{
-		Logger:  slog.New(slog.NewTextHandler(&logs, nil)),
-		Backend: &core.ResolvedBackend{StorageClass: "backend", SnapshotClass: "nondefault"},
-		WorkDir: t.TempDir(),
+		Resources: registrar,
+		Logger:    slog.New(slog.NewTextHandler(&logs, nil)),
+		Backend:   &core.ResolvedBackend{StorageClass: "backend", SnapshotClass: "nondefault"},
+		WorkDir:   t.TempDir(),
 	}
 	bag := core.NewBag()
 	bag.Set("snapshot_selection", clustercheck.SnapshotSelection{StorageClass: "backend", SnapshotClass: "nondefault"})
@@ -240,6 +255,10 @@ func TestIncompleteStorageProfileLogsErrorAndRetainsCleanup(t *testing.T) {
 	created, _ := core.GetAs[string](bag, "snapshot_storage_class")
 	if created != "storage-cert-snapshot-test" {
 		t.Fatal("lost private class name needed by teardown")
+	}
+	want := core.Resource{Source: "kubernetes", APIVersion: "storage.k8s.io/v1", Kind: "StorageClass", Name: created}
+	if len(registrar.named) != 1 || registrar.named[0] != want {
+		t.Fatalf("registered %v after partial setup, want %v", registrar.named, want)
 	}
 	if _, ok := core.GetAs[string](bag, "results_dir"); ok {
 		t.Fatal("provisioning continued after incomplete storage profile")
