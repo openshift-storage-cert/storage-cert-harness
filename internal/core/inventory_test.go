@@ -43,7 +43,9 @@ func TestTypedInventoryEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	orch.ExpectLookup(related)
+	if err := orch.TrackObject(t.Context(), related); err != nil {
+		t.Fatal(err)
+	}
 	if orch.IsClean() {
 		t.Fatal("pending lookup reported clean")
 	}

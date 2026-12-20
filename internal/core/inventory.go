@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -136,13 +135,17 @@ type Orchestrator[K comparable] struct {
 	brain   Brain[K]
 	ledger  Ledger[K]
 
-	mu      sync.Mutex
-	pending map[K]struct{}
-	gaps    map[K]string
+	mu         sync.Mutex
+	registered map[K]struct{}
+	pending    map[K]struct{}
+	gaps       map[K]string
 }
 
 func NewOrchestrator[K comparable](tracker Tracker[K], brain Brain[K], ledger Ledger[K]) *Orchestrator[K] {
-	return &Orchestrator[K]{tracker: tracker, brain: brain, ledger: ledger, pending: make(map[K]struct{}), gaps: make(map[K]string)}
+	return &Orchestrator[K]{
+		tracker: tracker, brain: brain, ledger: ledger,
+		registered: make(map[K]struct{}), pending: make(map[K]struct{}), gaps: make(map[K]string),
+	}
 }
 
 func (o *Orchestrator[K]) Start(ctx context.Context) (<-chan Event[K], error) {
@@ -151,13 +154,39 @@ func (o *Orchestrator[K]) Start(ctx context.Context) (<-chan Event[K], error) {
 
 // Spread submits valid related targets even when discovery returns a partial error.
 func (o *Orchestrator[K]) Spread(ctx context.Context, key K) error {
+	if o.brain == nil {
+		return nil
+	}
 	targets, err := o.brain.Related(ctx, key)
 	for _, target := range targets {
-		err = errors.Join(err, o.tracker.TrackObject(ctx, target))
+		err = errors.Join(err, o.TrackObject(ctx, target))
 	}
 	return err
 }
 
+// TrackObject registers the first check before the tracker can emit a result.
+func (o *Orchestrator[K]) TrackObject(ctx context.Context, key K) error {
+	o.mu.Lock()
+	if _, exists := o.registered[key]; exists {
+		o.mu.Unlock()
+		return nil
+	}
+	o.registered[key] = struct{}{}
+	o.pending[key] = struct{}{}
+	o.mu.Unlock()
+
+	if err := o.tracker.TrackObject(ctx, key); err != nil {
+		o.mu.Lock()
+		delete(o.registered, key)
+		delete(o.pending, key)
+		o.gaps[key] = err.Error()
+		o.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// ExpectLookup registers initial coverage for a scope configured directly on the tracker.
 func (o *Orchestrator[K]) ExpectLookup(key K) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -190,18 +219,6 @@ func (o *Orchestrator[K]) Gaps() []string {
 		gaps = append(gaps, gap)
 	}
 	return gaps
-}
-
-func (o *Orchestrator[K]) PendingLookups() []K {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return slices.Collect(maps.Keys(o.pending))
-}
-
-func (o *Orchestrator[K]) IsSettled() bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return len(o.pending) == 0 && len(o.gaps) == 0
 }
 
 func (o *Orchestrator[K]) IsClean() bool {

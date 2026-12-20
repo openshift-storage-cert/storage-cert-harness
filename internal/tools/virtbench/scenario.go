@@ -245,12 +245,7 @@ func init() {
 	registry.RegisterSetup(sharedSSHSetup)
 	for _, sc := range scenarios {
 		registry.Register(stages.ToolIntegration{
-			ExecutionLabel:     func(core.TestRequirement) string { return "virtbench.portworx.com/run-id" },
-			Name:               sc.AutomationTool,
-			WorkloadNamespaces: func(tr core.TestRequirement, id string) ([]string, error) { return vmTargetNamespaces(tr) },
-			LiveCluster: func(tr core.TestRequirement) (string, bool) {
-				return strParamOr(tr, "kubeconfig", ""), strParamOr(tr, "results_dir", "") == ""
-			},
+			Name:         sc.AutomationTool,
 			Image:        "", // no upstream image; phase-1 local-exec (decisions/0007)
 			Provides:     []string{sc.ProvidesTR},
 			Preflight:    preflight{sc},

@@ -2,7 +2,6 @@ package virtbench
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -70,7 +69,7 @@ spec:
 		t.Fatal(err)
 	}
 	c := &snapshotClone{Template: docs[0], Snapshots: map[string]cloneSource{"0": {Name: "existing", Namespace: "images"}}}
-	path, err := c.prepare(t.Context(), t.TempDir(), "")
+	path, err := c.prepare(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,37 +96,6 @@ spec:
 	}
 }
 
-type snapshotRegistrar struct {
-	core.ResourceRegistrar
-	watched []core.Resource
-	err     error
-}
-
-func (r *snapshotRegistrar) WatchCollection(resource core.Resource) error {
-	r.watched = append(r.watched, resource)
-	return r.err
-}
-
-func TestSnapshotCloneRegistersSourceNamespace(t *testing.T) {
-	cloneSnapshotCLI(t)
-	registrar := &snapshotRegistrar{err: errors.New("watch unavailable")}
-	rc := &core.RunCtx{
-		Backend:   &core.ResolvedBackend{StorageClass: "backend", SnapshotClass: "nondefault"},
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Resources: registrar,
-	}
-	tr := core.TestRequirement{ID: "TR-VIRT-018", Params: map[string]any{"use_snapshot": true}}
-	check := preflight{sc: Scenario{AutomationTool: "virtbench datasource-clone"}}
-	_, err := check.Check(t.Context(), rc, core.NewBag(), []core.TestRequirement{tr})
-	if !errors.Is(err, registrar.err) {
-		t.Fatalf("expected registration error, got %v", err)
-	}
-	want := core.Resource{Source: "kubernetes", APIVersion: "snapshot.storage.k8s.io/v1", Kind: "VolumeSnapshot", Namespace: "images"}
-	if len(registrar.watched) != 1 || registrar.watched[0] != want {
-		t.Fatalf("registered %v, want %v", registrar.watched, want)
-	}
-}
-
 func TestSnapshotCloneUsesExplicitClassAndPreservesBlankDisk(t *testing.T) {
 	dir := cloneSnapshotCLI(t)
 	rc := &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "backend", SnapshotClass: "nondefault"}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
@@ -145,7 +113,7 @@ func TestSnapshotCloneUsesExplicitClassAndPreservesBlankDisk(t *testing.T) {
 			t.Fatalf("preflight mutation/wrong context: %s", line)
 		}
 	}
-	path, err := c.prepare(context.Background(), t.TempDir(), "snapshot-attempt")
+	path, err := c.prepare(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,9 +122,6 @@ func TestSnapshotCloneUsesExplicitClassAndPreservesBlankDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	var snapshot struct {
-		Metadata struct {
-			Labels map[string]string `yaml:"labels"`
-		} `yaml:"metadata"`
 		Spec struct {
 			Class  string `yaml:"volumeSnapshotClassName"`
 			Source struct {
@@ -167,7 +132,7 @@ func TestSnapshotCloneUsesExplicitClassAndPreservesBlankDisk(t *testing.T) {
 	if err := yaml.Unmarshal(data, &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.Metadata.Labels["storage-cert.openshift.io/execution-id"] != "snapshot-attempt" || snapshot.Spec.Class != "nondefault" || snapshot.Spec.Source.PVC != "source-pvc" {
+	if snapshot.Spec.Class != "nondefault" || snapshot.Spec.Source.PVC != "source-pvc" {
 		t.Fatalf("snapshot=%s", data)
 	}
 	data, err = os.ReadFile(path)
@@ -227,7 +192,7 @@ func TestSnapshotCloneCleanupAfterWaitFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.prepare(context.Background(), t.TempDir(), "snapshot-attempt"); err == nil {
+	if _, err := c.prepare(context.Background(), t.TempDir()); err == nil {
 		t.Fatal("expected wait failure")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
