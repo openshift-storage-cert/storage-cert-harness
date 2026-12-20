@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"encoding/json"
@@ -131,8 +131,8 @@ func TestPodConsumesSeveralClaims(t *testing.T) {
 			got[ref.Name] = types.UID(ref.UID)
 		}
 		want := map[string]types.UID{"disk": "PersistentVolumeClaim-disk", "journal": "PersistentVolumeClaim-journal", "shared": "PersistentVolumeClaim-shared"}
-		if !r.Deleted || len(r.Consumes) != 3 || !maps.Equal(got, want) {
-			t.Fatalf("deleted=%t consumes=%v", r.Deleted, r.Consumes)
+		if !r.DeleteObserved || len(r.Consumes) != 3 || !maps.Equal(got, want) {
+			t.Fatalf("deleted=%t consumes=%v", r.DeleteObserved, r.Consumes)
 		}
 	}
 	var out strings.Builder

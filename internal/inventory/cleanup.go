@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -9,9 +9,7 @@ import (
 // Each completion result describes only work accepted by the coordinator so far.
 func (s *executionState) status(interrupted bool) CompletionStatus {
 	inv := resolveInventory(s.resolver.ledger)
-	for key, reason := range s.unavailable {
-		inv.Gaps = append(inv.Gaps, key+": "+reason)
-	}
+	inv.Gaps = append(inv.Gaps, s.pipeline.Gaps()...)
 	busy := false
 	if s.discovery != nil {
 		var gaps []string
@@ -23,12 +21,16 @@ func (s *executionState) status(interrupted bool) CompletionStatus {
 		if busy {
 			inv.Gaps = append(inv.Gaps, "Discovery still in progress when cleanup observation ended")
 		}
-		for _, target := range s.pending {
-			inv.Gaps = append(inv.Gaps, fmt.Sprintf("%s %s: initial lookup still pending", target.Kind.Kind, target.Name))
+		for _, target := range s.pipeline.PendingLookups() {
+			scope := target.scope
+			if scope == "" {
+				scope = target.GVK.Kind + " " + target.Name
+			}
+			inv.Gaps = append(inv.Gaps, fmt.Sprintf("%s: initial lookup still pending", scope))
 		}
 	}
 	slices.Sort(inv.Gaps)
-	return CompletionStatus{Done: len(inv.PendingDeletion()) == 0 && !busy && len(s.pending) == 0, Inventory: inv}
+	return CompletionStatus{Done: len(inv.PendingDeletion()) == 0 && !busy && s.pipeline.IsSettled() && len(inv.Gaps) == 0, Inventory: inv}
 }
 
 func (e *ExecutionInventory) Done() (result CompletionStatus) {

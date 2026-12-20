@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -12,11 +12,6 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 )
 
-// ResourceTracker lets discovery request tracking by resource identity.
-type ResourceTracker interface {
-	Track(context.Context, core.Resource) error
-}
-
 // KubernetesSessionFactory creates independent tracking sessions for sequential attempts.
 type KubernetesSessionFactory interface {
 	NewSession(context.Context, KubernetesEventSink, ...string) (KubernetesSession, error)
@@ -24,10 +19,11 @@ type KubernetesSessionFactory interface {
 
 // KubernetesSession runs workload watches and named lookups for one attempt.
 type KubernetesSession interface {
-	ResourceTracker
 	Start([]string, []TrackedLookup) error
 	ResolveKind(core.Resource) (schema.GroupVersionKind, error)
 	Watch(string, schema.GroupVersionKind, string) error
+	FollowObject(TrackedLookup)
+	GetObject(context.Context, K8sKey) (Object, bool, error)
 	// Request registers a target without waiting for a lookup or calling the sink.
 	Request(TrackedLookup)
 	Close()
@@ -45,10 +41,10 @@ type TrackedLookup struct {
 
 // KubernetesEventSink receives native tracker callbacks before translation.
 type KubernetesEventSink interface {
-	Observe(watch.EventType, KubernetesObject, bool, time.Time) error
+	Observe(watch.EventType, Object, bool, time.Time) error
 	MarkGap(schema.GroupVersionKind, string)
 	Missing(corev1.ObjectReference, time.Time) error
-	AcceptLookup(TrackedLookup, KubernetesObject, bool, types.UID) (KubernetesObject, bool, error)
+	AcceptLookup(TrackedLookup, Object, bool, types.UID) (Object, bool, error)
 	WatchStatus(string, error)
-	LookupsChecked(tokens []uint64, gaps []string)
+	LookupStatus(TrackedLookup, error)
 }

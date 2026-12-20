@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"fmt"
@@ -32,31 +32,17 @@ var (
 	contentKind    = snapshotv1.SchemeGroupVersion.WithKind("VolumeSnapshotContent")
 )
 
-type KubernetesObject struct {
+type Object struct {
 	Observation
 	data runtime.Object
 }
 
-// KubernetesPayload contains an allowlisted subset of a native object.
-type KubernetesPayload struct{ Object runtime.Object }
-
-func (p KubernetesPayload) Clone() SourcePayload {
-	if p.Object == nil {
-		return nil
-	}
-	return KubernetesPayload{Object: p.Object.DeepCopyObject()}
-}
-
-func (o KubernetesObject) LedgerData() Observation {
+func (o Object) Evidence() Observation {
 	if o.data == nil {
 		return o.Observation
 	}
-	return o.WithSourceData(KubernetesPayload{Object: o.data})
+	return o.WithSourceData(o.data)
 }
-
-type Object = KubernetesObject
-
-var _ LedgerObject = KubernetesObject{}
 
 type apiObject interface {
 	metav1.Object

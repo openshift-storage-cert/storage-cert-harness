@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -56,7 +56,7 @@ func RunLiveIndependentInventory(t *testing.T, discovery Discovery) {
 				namespace = "-"
 			}
 			state := "present"
-			if record.Deleted {
+			if record.DeleteObserved {
 				state = "deleted"
 			}
 			rows = append(rows, strings.Join([]string{record.Kind, namespace, record.Name, string(record.UID), state}, "\t"))

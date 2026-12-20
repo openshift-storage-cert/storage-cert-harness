@@ -1,13 +1,13 @@
-package inventory
+package k8s
 
 import "k8s.io/apimachinery/pkg/types"
 
-func kubernetesDiscoveryRequests(history, changed []Record, scope DiscoveryScope) []DiscoveryRequest {
+func kubernetesDiscoveryRequests(history, changed []Record, discovery Discovery) []DiscoveryRequest {
 	claims := affectedClaims(changed)
 	var requests []DiscoveryRequest
 	for _, record := range history {
 		target := record.Observation.Resource()
-		if scope != nil && !scope.Supports(target) {
+		if discovery != nil && !discovery.Supports(target) {
 			continue
 		}
 		revisit := record.GroupVersionKind() == podKind && consumesClaim(record, claims)

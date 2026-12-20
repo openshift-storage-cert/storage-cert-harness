@@ -1,9 +1,10 @@
-package inventory
+package k8s
 
 import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"slices"
 	"strings"
 	"testing"
@@ -117,7 +118,7 @@ func TestTranslatorInterpretsObservedPodFields(t *testing.T) {
 	}
 	pod.Spec.Volumes[0].PersistentVolumeClaim.ClaimName = "changed"
 	ledger := New("attempt")
-	sink := kubernetesTranslator{newCoordinator(t.Context(), ledger)}
+	sink := fixtureTracker(newCoordinator(t.Context(), ledger))
 	defer sink.Close()
 	if err := sink.Observe(watch.Added, obj, false, time.Now()); err != nil {
 		t.Fatal(err)
@@ -130,7 +131,7 @@ func TestTranslatorInterpretsObservedPodFields(t *testing.T) {
 
 func TestResolverRecordsMissingVolume(t *testing.T) {
 	ledger := New("attempt-1")
-	sink := kubernetesTranslator{newCoordinator(t.Context(), ledger)}
+	sink := fixtureTracker(newCoordinator(t.Context(), ledger))
 	defer sink.Close()
 	pv := fixtureObject(volumeKind, "a")
 	volume, err := observeObject(volumeKind, pv)
@@ -145,7 +146,7 @@ func TestResolverRecordsMissingVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 	record, ok := ledger.GetByID(volume.Source, volume.UID)
-	if !ok || !record.Deleted {
+	if !ok || !record.DeleteObserved {
 		t.Fatalf("missing result not recorded: %+v, found %t", record, ok)
 	}
 }
@@ -158,7 +159,7 @@ func TestPlacementIsScopedToExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Observe(ResourceAdded, item, time.Now()); err != nil {
+	if err := a.Observe(core.EventUpsert, item.Evidence(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	pod.Spec.NodeName = "changed"
@@ -169,16 +170,16 @@ func TestPlacementIsScopedToExecution(t *testing.T) {
 		t.Fatal("execution B inherited placement")
 	}
 	record, ok := a.GetByID(item.Source, item.UID)
-	if !ok || !record.Deleted {
+	if !ok || !record.DeleteObserved {
 		t.Fatal("missing deleted Pod")
 	}
-	source := record.SourceData().(KubernetesPayload).Object.(*corev1.Pod)
+	source := record.SourceData().(*corev1.Pod)
 	if source.Spec.NodeName != "worker" {
 		t.Fatal("lost placement")
 	}
 	source.Spec.NodeName = "mutated"
 	again, _ := a.GetByID(item.Source, item.UID)
-	if again.SourceData().(KubernetesPayload).Object.(*corev1.Pod).Spec.NodeName != "worker" {
+	if again.SourceData().(*corev1.Pod).Spec.NodeName != "worker" {
 		t.Fatal("reader mutated ledger")
 	}
 }
@@ -194,15 +195,15 @@ func TestLedgerRetainsOnlyDiscoveryFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ledger.Observe(ResourceAdded, obj, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventUpsert, obj.Evidence(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	obj.data.(*corev1.PersistentVolume).Spec.CSI.Driver = "changed"
-	if err := ledger.Observe(ResourceUpdated, obj.Observation, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventUpsert, obj.Observation, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	record, _ := ledger.GetByID(obj.Source, obj.UID)
-	stored := record.SourceData().(KubernetesPayload).Object.(*corev1.PersistentVolume).Spec.CSI
+	stored := record.SourceData().(*corev1.PersistentVolume).Spec.CSI
 	if stored.Driver != "example" || stored.VolumeHandle != "disk" || stored.VolumeAttributes != nil || stored.NodeStageSecretRef != nil {
 		t.Fatal("CSI discovery fields were lost or unrelated data was retained")
 	}
@@ -211,7 +212,7 @@ func TestLedgerRetainsOnlyDiscoveryFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ledger.Observe(ResourceAdded, translated, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventUpsert, translated.Evidence(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	saved, _ := ledger.GetByID(translated.Source, translated.UID)

@@ -1,4 +1,4 @@
-package inventory_test
+package k8s_test
 
 import (
 	"io"
@@ -14,7 +14,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/catalog"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
+	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kb"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/plan"
@@ -191,8 +191,8 @@ func TestExamplePlanFeedsExecutionLedger(t *testing.T) {
 	gotEvidence := map[string]string{}
 	for _, record := range snapshot.History {
 		gotEvidence[string(record.UID)] = record.Evidence
-		if record.Deleted != (record.UID == "claim-primary") {
-			t.Errorf("%s: unexpected deleted state %v", record.UID, record.Deleted)
+		if record.DeleteObserved != (record.UID == "claim-primary") {
+			t.Errorf("%s: unexpected deleted state %v", record.UID, record.DeleteObserved)
 		}
 	}
 	if len(snapshot.History) != len(wantEvidence) || !maps.Equal(gotEvidence, wantEvidence) {
@@ -306,7 +306,7 @@ func TestRepeatedTRUsesExecutionID(t *testing.T) {
 	} {
 		got := map[types.UID]bool{}
 		for _, r := range check.snapshot.History {
-			got[types.UID(r.UID)] = r.Deleted
+			got[types.UID(r.UID)] = r.DeleteObserved
 			if r.UID == "first-plan-pv" && r.Evidence != "binding plan-a-claim" {
 				t.Errorf("wrong parent for late PV: %s", r.Evidence)
 			}

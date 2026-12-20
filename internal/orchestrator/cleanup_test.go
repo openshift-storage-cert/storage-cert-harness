@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
+	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -33,17 +33,17 @@ type attemptSession struct {
 }
 
 func (s *attemptSession) Start(_ []string, initial []inventory.TrackedLookup) error {
-	tokens := make([]uint64, len(initial))
-	for i, lookup := range initial {
-		tokens[i] = lookup.Token
+	for _, lookup := range initial {
+		s.sink.LookupStatus(lookup, nil)
 	}
-	s.sink.LookupsChecked(tokens, nil)
 	return nil
 }
 
 func (s *attemptSession) Close() { s.closed = true }
 
 type emptyDiscovery struct{}
+
+func (emptyDiscovery) Supports(core.Resource) bool { return true }
 
 func (emptyDiscovery) FindRelated(context.Context, core.Resource, inventory.ResourceReader) (inventory.DiscoveryResult, error) {
 	return inventory.DiscoveryResult{}, nil
@@ -145,7 +145,7 @@ func TestPlanIndexesIndependentAttemptsByExecutionID(t *testing.T) {
 	if len(tracker.sessions) != 2 || plan.executions["missing"] != nil {
 		t.Fatal("expected exactly two sessions")
 	}
-	tracker.sessions[0].sink.LookupsChecked(nil, []string{"lookup failed after second attempt began"})
+	tracker.sessions[0].sink.LookupStatus(inventory.TrackedLookup{Name: "work"}, errors.New("lookup failed after second attempt began"))
 	if got := plan.executions["attempt-1"].Inventory(); len(got.Gaps) != 1 {
 		t.Fatalf("first attempt lost its gap: %+v", got)
 	}

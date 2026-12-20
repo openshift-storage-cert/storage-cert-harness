@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -44,7 +44,7 @@ func TestTrackerPairedObjectLifecycle(t *testing.T) {
 			snap := observer.Inventory()
 			got := map[string]observation{}
 			for _, r := range snap.History {
-				got[string(r.UID)] = observation{r.ResourceVersion, r.Deleted}
+				got[string(r.UID)] = observation{r.ResourceVersion, r.DeleteObserved}
 			}
 			if maps.Equal(got, want) && slices.Equal(uids(snap.Survivors), survivors) && len(snap.Gaps) == 0 {
 				return snap

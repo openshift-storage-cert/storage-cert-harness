@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -135,7 +135,7 @@ func (r *resourceResolver) applyDiscovery(result DiscoveryResult) (DiscoveryResu
 		if record, found := r.ledger.GetByID(id.source, id.uid); found {
 			lastSeen = record.LastSeen
 		}
-		if err := r.ledger.Observe(ResourceUpdated, object, lastSeen); err != nil {
+		if err := r.ledger.Observe(core.EventUpsert, object, lastSeen); err != nil {
 			return DiscoveryResult{}, err
 		}
 	}

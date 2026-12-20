@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -567,16 +567,134 @@ func TestTrackerContinuesAfterCleanupTimeout(t *testing.T) {
 	api.CheckScopedRequests(t)
 }
 
-func TestDoneReportsGapWithoutWaiting(t *testing.T) {
+func TestTrackerOneShotAndNamedWatch(t *testing.T) {
+	api := NewTrackerTestAPI(t, namespaceKind, volumeKind)
+	execution := api.NewTracker(t).StartAttempt(t, "attempt", "work")
+	pv := fixtureObject(volumeKind, "a")
+	api.Publish(t, watch.Added, pv)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	key := k8sKey(fixtureRef(pv))
+	item, found, err := execution.tracker.Get(ctx, key)
+	if err != nil || !found || item.Key != key {
+		t.Fatalf("one-shot GET returned %+v, found=%v, err=%v", item, found, err)
+	}
+	otherUID := key
+	otherUID.UID = "other"
+	if _, found, err := execution.tracker.Get(ctx, otherUID); err != nil || found {
+		t.Fatalf("one-shot GET matched a replacement: found=%v, err=%v", found, err)
+	}
+	if _, ok := execution.coordinator.GetByID(kubernetesSource, string(key.UID)); ok {
+		t.Fatal("one-shot GET registered an object")
+	}
+
+	if err := execution.tracker.TrackObject(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, ctx, func() bool {
+		_, ok := execution.coordinator.GetByID(kubernetesSource, string(key.UID))
+		return ok
+	})
+	api.Publish(t, watch.Deleted, pv)
+	eventually(t, ctx, func() bool {
+		record, ok := execution.coordinator.GetByID(kubernetesSource, string(key.UID))
+		return ok && record.DeleteObserved
+	})
+	api.CheckScopedRequests(t)
+}
+
+func TestTrackerRuleBeforeStart(t *testing.T) {
+	kind := corev1.SchemeGroupVersion.WithKind("ConfigMap")
+	api := NewTrackerTestAPI(t, kind)
+	c := newCoordinator(t.Context(), New("attempt"))
+	defer c.Close()
+	tracker := newK8sTracker(c)
+	session, err := api.NewTracker(t).NewSession(c.ctx, tracker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker.session, c.session = session, session
+	configMap := fixtureObject(kind, "a")
+	if err := tracker.TrackRule(t.Context(), K8sRule{Namespace: configMap.GetNamespace(), GVKs: []schema.GroupVersionKind{kind}}); err != nil {
+		t.Fatal(err)
+	}
+	api.Publish(t, watch.Added, configMap)
+	c.call(func(_ *executionState) {
+		c.objects = tracker.objects
+		c.events, err = tracker.Start(c.ctx)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-tracker.started; err != nil {
+		t.Fatal(err)
+	}
+	record, ok := c.GetByID(kubernetesSource, string(configMap.GetUID()))
+	if !ok || !record.PresentBeforeExecution {
+		t.Fatalf("registered rule missed its baseline object: %+v", record)
+	}
+	api.CheckScopedRequests(t)
+}
+
+func TestTrackerRuleAfterStart(t *testing.T) {
+	kind := corev1.SchemeGroupVersion.WithKind("ConfigMap")
+	api := NewTrackerTestAPI(t, namespaceKind, kind)
+	execution := api.NewTracker(t).StartAttempt(t, "attempt", "work")
+	configMap := fixtureObject(kind, "a")
+	configMap.SetNamespace("additional")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := execution.tracker.TrackRule(ctx, K8sRule{Namespace: "additional", GVKs: []schema.GroupVersionKind{kind}}); err != nil {
+		t.Fatal(err)
+	}
+	api.Publish(t, watch.Added, configMap)
+	eventually(t, ctx, func() bool {
+		_, ok := execution.coordinator.GetByID(kubernetesSource, string(configMap.GetUID()))
+		return ok
+	})
+	api.CheckScopedRequests(t)
+}
+
+func TestNamedLookupGapClearsAfterConfirmedAbsence(t *testing.T) {
+	api := NewTrackerTestAPI(t, namespaceKind)
+	api.FailNamedGet(namespaceKind, "work")
+	tracker, err := NewTracker(api.Kubeconfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker.collections = api.collections
+	execution, err := BeginExecution(t.Context(), tracker, "attempt", []string{"work"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer execution.Close()
+	before := execution.Done()
+	if before.Done || len(before.Inventory.Gaps) != 1 || !strings.Contains(before.Inventory.Gaps[0], "fixture lookup denied") {
+		t.Fatalf("cleanup after failed lookup: %+v", before)
+	}
+	api.mu.Lock()
+	delete(api.failedGets[namespaceKind], "work")
+	api.mu.Unlock()
+	refreshSession(t.Context(), execution.coordinator.session)
+	after := execution.Done()
+	if !after.Done || len(after.Inventory.Gaps) != 0 || len(after.Inventory.History) != 0 {
+		t.Fatalf("cleanup after confirmed absence: %+v", after)
+	}
+}
+
+func TestCoverageGapPreventsCleanCompletion(t *testing.T) {
 	ledger := New("attempt-1")
 	ledger.RecordGap(kubernetesKind(claimKind), "watch history expired", nil)
 	execution := testExecution(t, ledger)
 	status := execution.Done()
-	if !status.Done || len(status.Inventory.Gaps) != 1 {
+	if status.Done || len(status.Inventory.Gaps) != 1 {
 		t.Fatalf("completion with coverage gap: %+v", status)
 	}
-	inventory, err := execution.WaitForDeletion(t.Context())
-	if err != nil || len(inventory.Gaps) != 1 {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	inventory, err := execution.WaitForDeletion(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) || len(inventory.Gaps) != 1 {
 		t.Fatalf("waiting with coverage gap: %+v, %v", inventory, err)
 	}
 }

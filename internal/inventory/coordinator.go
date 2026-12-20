@@ -1,8 +1,7 @@
-package inventory
+package k8s
 
 import (
 	"context"
-	"slices"
 	"sync"
 	"time"
 
@@ -18,6 +17,8 @@ type Coordinator struct {
 	workers sync.WaitGroup
 	session KubernetesSession
 	state   executionState
+	events  <-chan core.Event[K8sKey]
+	objects <-chan objectObservation
 }
 
 type command struct {
@@ -27,13 +28,13 @@ type command struct {
 
 // Only the coordinator loop changes this state.
 type executionState struct {
-	resolver    resourceResolver
-	discovery   *discoveryWorker
-	dirty       map[resourceID]bool
-	observed    map[resourceID]observedVersion
-	changed     chan struct{}
-	unavailable map[string]string
-	pending     map[uint64]TrackedLookup
+	resolver  resourceResolver
+	discovery *discoveryWorker
+	dirty     map[resourceID]bool
+	observed  map[resourceID]observedVersion
+	changed   chan struct{}
+	requested map[K8sKey]struct{}
+	pipeline  *core.Orchestrator[K8sKey]
 }
 
 func newCoordinator(ctx context.Context, l *Ledger) *Coordinator {
@@ -42,9 +43,9 @@ func newCoordinator(ctx context.Context, l *Ledger) *Coordinator {
 		ctx: ctx, cancel: cancel,
 		inbox: make(chan command, 64), stopped: make(chan struct{}),
 		state: executionState{
-			resolver:    newResourceResolver(l),
-			unavailable: make(map[string]string),
-			pending:     make(map[uint64]TrackedLookup),
+			resolver:  newResourceResolver(l),
+			requested: make(map[K8sKey]struct{}),
+			pipeline:  l.pipeline,
 		},
 	}
 	go c.run()
@@ -61,6 +62,14 @@ func (c *Coordinator) run() {
 			return
 		case <-ticker.C:
 			c.state.reconcileDiscovery()
+		case event := <-c.events:
+			switch event.Type {
+			case core.EventUpsert, core.EventDelete:
+				facts := <-c.objects
+				facts.done <- c.state.observe(event, facts)
+			case core.EventLookupDone, core.EventGap:
+				c.state.coverage(event)
+			}
 		case req := <-c.inbox:
 			req.apply(&c.state)
 			close(req.done)
@@ -114,10 +123,10 @@ func (c *Coordinator) FindByName(kind ResourceKind, namespace, name string) (rec
 func (c *Coordinator) Close() {
 	c.cancel()
 	<-c.stopped
+	c.workers.Wait()
 	if c.session != nil {
 		c.session.Close()
 	}
-	c.workers.Wait()
 }
 
 // Wake cleanup after the pending batch has been scheduled.
@@ -128,31 +137,24 @@ func (s *executionState) signal() {
 	}
 }
 
-func (c *Coordinator) Observe(event ResourceEventType, item Observation, seed bool, at time.Time) (err error) {
-	if !c.call(func(s *executionState) {
-		err = s.resolver.observe(event, item, seed, at)
-		if err == nil && !seed && s.discovery != nil {
-			s.markChanged(resourceID{item.Source, item.UID}, observedVersion{item.ResourceVersion, event == ResourceDeleted})
-		}
-		s.signal()
-	}) {
-		return c.ctx.Err()
-	}
-	return err
-}
-
-func (c *Coordinator) Missing(ref core.Resource, at time.Time) (err error) {
-	if !c.call(func(s *executionState) {
-		err = s.resolver.missing(ref, at)
+func (s *executionState) observe(event core.Event[K8sKey], observation objectObservation) (err error) {
+	defer s.signal()
+	if observation.missing {
+		resource := event.Key.resource()
+		err = s.resolver.ledger.ObserveMissingResource(resource.Source, resource.UID, observation.at)
 		if err == nil && s.discovery != nil {
-			id := resourceID{ref.Source, ref.UID}
-			if prev, ok := s.observed[id]; ok && !prev.deleted {
+			id := resourceID{resource.Source, resource.UID}
+			// Discovery may have recorded the UID before the tracker's first GET.
+			if prev := s.observed[id]; !prev.deleted {
 				s.markChanged(id, observedVersion{prev.version, true})
 			}
 		}
-		s.signal()
-	}) {
-		return c.ctx.Err()
+		return err
+	}
+	item := observation.facts
+	err = s.resolver.observe(event, item, observation.baseline, observation.at)
+	if err == nil && !observation.baseline && s.discovery != nil {
+		s.markChanged(resourceID{item.Source, item.UID}, observedVersion{item.ResourceVersion, event.Type == core.EventDelete})
 	}
 	return err
 }
@@ -173,40 +175,29 @@ func (c *Coordinator) MarkGap(kind ResourceKind, reason string) {
 	})
 }
 
-func (c *Coordinator) WatchStatus(key string, err error) {
-	c.call(func(s *executionState) {
-		prev := s.unavailable[key]
-		if err == nil {
-			delete(s.unavailable, key)
-		} else {
-			s.unavailable[key] = err.Error()
-		}
-		if s.unavailable[key] != prev {
-			s.signal()
-		}
-	})
-}
-
 func (s *executionState) register(request lookup) TrackedLookup {
 	key, fresh := s.resolver.track(request)
 	if fresh {
-		s.pending[key.Token] = key
+		s.expect(key)
 	}
 	return key
 }
 
-func (c *Coordinator) LookupsChecked(tokens []uint64, gaps []string) {
-	c.call(func(s *executionState) {
-		before := len(s.pending)
-		for _, token := range tokens {
-			delete(s.pending, token)
-		}
-		slices.Sort(gaps)
-		s.resolver.setLookupGaps(gaps)
-		if before != len(s.pending) || len(gaps) > 0 {
-			s.signal()
-		}
-	})
+func (s *executionState) expect(target TrackedLookup) {
+	s.expectScope(lookupScope(target))
+}
+
+func (s *executionState) expectScope(key K8sKey) {
+	if _, seen := s.requested[key]; seen {
+		return
+	}
+	s.requested[key] = struct{}{}
+	s.pipeline.ExpectLookup(key)
+}
+
+func (s *executionState) coverage(event core.Event[K8sKey]) {
+	s.pipeline.Apply(event)
+	s.signal()
 }
 
 type observedVersion struct {

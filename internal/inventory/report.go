@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"fmt"
@@ -19,7 +19,7 @@ func (s Inventory) WriteReport(w io.Writer) error {
 	}
 	for _, r := range s.History {
 		state := statePresent
-		if r.Deleted {
+		if r.DeleteObserved {
 			state = stateDeleted
 		} else if r.DeletionTimestamp != nil {
 			state = stateTerminating

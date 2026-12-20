@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -19,6 +19,8 @@ import (
 )
 
 type fixtureDiscovery map[string]DiscoveryResult
+
+func (fixtureDiscovery) Supports(core.Resource) bool { return true }
 
 func (f fixtureDiscovery) FindRelated(_ context.Context, start core.Resource, _ ResourceReader) (DiscoveryResult, error) {
 	return f[start.UID], nil
@@ -263,13 +265,15 @@ func TestDiscoveryRevisitsPodAfterPVUpdateAndWaitsForAttachment(t *testing.T) {
 
 type readerDiscovery func(context.Context, core.Resource, ResourceReader) (DiscoveryResult, error)
 
+func (readerDiscovery) Supports(core.Resource) bool { return true }
+
 func (f readerDiscovery) FindRelated(ctx context.Context, start core.Resource, reader ResourceReader) (DiscoveryResult, error) {
 	return f(ctx, start, reader)
 }
 
 func recordedClaim(reader ResourceReader, start core.Resource) *corev1.PersistentVolumeClaim {
 	record, _ := reader.GetByID(start.Source, start.UID)
-	return record.SourceData().(KubernetesPayload).Object.(*corev1.PersistentVolumeClaim)
+	return record.SourceData().(*corev1.PersistentVolumeClaim)
 }
 
 func TestDiscoveryTracksSurvivingVolumeAfterClaimDeletion(t *testing.T) {
@@ -327,7 +331,7 @@ func TestDiscoveryTracksSurvivingVolumeAfterClaimDeletion(t *testing.T) {
 	eventually(t, ctx, func() bool {
 		for _, record := range execution.Inventory().History {
 			if record.UID == string(claim.UID) {
-				return record.Deleted
+				return record.DeleteObserved
 			}
 		}
 		return false
@@ -379,7 +383,7 @@ func TestDiscoveryFollowsAttachmentAfterPodDeletion(t *testing.T) {
 			return DiscoveryResult{}, nil
 		}
 		record, _ := reader.GetByID(seed.Source, seed.UID)
-		source := record.SourceData().(KubernetesPayload).Object.(*corev1.Pod)
+		source := record.SourceData().(*corev1.Pod)
 		claims := reader.FindByName(kubernetesKind(claimKind), seed.Namespace, source.Spec.Volumes[0].PersistentVolumeClaim.ClaimName)
 		if len(claims) != 1 || claims[0].UID != claimRef.UID || recordedClaim(reader, claimRef).Spec.VolumeName != pvRef.Name {
 			return DiscoveryResult{}, fmt.Errorf("missing recorded binding")

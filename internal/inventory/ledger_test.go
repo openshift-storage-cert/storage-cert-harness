@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"testing"
@@ -18,38 +18,38 @@ func TestLedgerTracksEventsAndBaseline(t *testing.T) {
 	if err := l.Seed(old, at); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Observe(ResourceUpdated, old, at.Add(time.Second)); err != nil {
+	if err := l.Observe(core.EventUpsert, old, at.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Observe(ResourceAdded, created, at); err != nil {
+	if err := l.Observe(core.EventUpsert, created, at); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Observe(ResourceUpdated, created, at.Add(time.Second)); err != nil {
+	if err := l.Observe(core.EventUpsert, created, at.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.ObserveMissingResource(created.Source, created.UID, at.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	got, ok := l.GetByID(created.Source, created.UID)
-	if !ok || !got.Deleted || got.PresentBeforeExecution || !got.FirstSeen.Equal(at) || !got.LastSeen.Equal(at.Add(2*time.Second)) {
+	if !ok || !got.DeleteObserved || got.PresentBeforeExecution || !got.FirstSeen.Equal(at) || !got.LastSeen.Equal(at.Add(2*time.Second)) {
 		t.Fatalf("unexpected new record: %+v", got)
 	}
 	baseline, ok := l.GetByID(old.Source, old.UID)
-	if !ok || !baseline.PresentBeforeExecution || baseline.Deleted {
+	if !ok || !baseline.PresentBeforeExecution || baseline.DeleteObserved {
 		t.Fatalf("unexpected baseline record: %+v", baseline)
 	}
-	if err := l.Observe(ResourceDeleted, old, at.Add(2*time.Second)); err != nil {
+	if err := l.Observe(core.EventDelete, old, at.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	baseline, ok = l.GetByID(old.Source, old.UID)
-	if !ok || !baseline.PresentBeforeExecution || !baseline.Deleted {
+	if !ok || !baseline.PresentBeforeExecution || !baseline.DeleteObserved {
 		t.Fatalf("lost baseline after deletion: %+v", baseline)
 	}
-	if err := l.Observe(ResourceUpdated, created, at.Add(3*time.Second)); err != nil {
+	if err := l.Observe(core.EventUpsert, created, at.Add(3*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = l.GetByID(created.Source, created.UID)
-	if !got.Deleted {
+	if !got.DeleteObserved {
 		t.Fatal("deleted UID became present")
 	}
 }
@@ -58,7 +58,7 @@ func TestLedgerReturnsDetachedRecords(t *testing.T) {
 	l := New("execution-a")
 	obj := observation("uid", "claim")
 	obj.Relationships = []Relationship{{Target: core.Resource{Kind: "Pod", Name: "source"}, Match: MatchByUniqueName}}
-	if err := l.Observe(ResourceAdded, obj, time.Now()); err != nil {
+	if err := l.Observe(core.EventUpsert, obj, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	obj.Labels["example"] = "changed-input"
@@ -81,18 +81,18 @@ func TestLedgerReturnsDetachedRecords(t *testing.T) {
 func TestLedgerValidatesIdentityAndEvents(t *testing.T) {
 	l := New("execution-a")
 	obj := observation("uid", "claim")
-	if err := l.Observe(ResourceAdded, obj, time.Now()); err != nil {
+	if err := l.Observe(core.EventUpsert, obj, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	obj.Name = "different"
-	if err := l.Observe(ResourceUpdated, obj, time.Now()); err == nil {
+	if err := l.Observe(core.EventUpsert, obj, time.Now()); err == nil {
 		t.Fatal("identity change accepted")
 	}
-	if err := l.Observe(ResourceEventType("BOOKMARK"), obj, time.Now()); err == nil {
+	if err := l.Observe(core.EventLookupDone, obj, time.Now()); err == nil {
 		t.Fatal("unexpected event accepted")
 	}
 	obj.UID = ""
-	if err := l.Observe(ResourceAdded, obj, time.Now()); err == nil {
+	if err := l.Observe(core.EventUpsert, obj, time.Now()); err == nil {
 		t.Fatal("missing UID accepted")
 	}
 }
@@ -102,15 +102,12 @@ func TestLedgerRecordsCoverageGaps(t *testing.T) {
 	kind := ResourceKind{Source: "kubernetes", APIVersion: "v1", Kind: "Pod"}
 	l.RecordGap(kind, "list failed", nil)
 	l.RecordGap(kind, "another error", nil)
-	l.SetLookupGaps([]string{"lookup failed"})
-	collections, lookups := l.CoverageGaps()
-	if collections[kind] != "list failed" || len(lookups) != 1 || lookups[0] != "lookup failed" {
-		t.Fatalf("unexpected gaps: %v %v", collections, lookups)
+	collections := l.CoverageGaps()
+	if collections[kind] != "list failed" {
+		t.Fatalf("unexpected gaps: %v", collections)
 	}
 	collections[kind] = "mutated"
-	lookups[0] = "mutated"
-	collections, lookups = l.CoverageGaps()
-	if collections[kind] != "list failed" || lookups[0] != "lookup failed" {
+	if l.CoverageGaps()[kind] != "list failed" {
 		t.Fatal("gap copies changed ledger")
 	}
 }
@@ -120,7 +117,7 @@ func TestLedgerStoresFeatureResources(t *testing.T) {
 	resource := core.Resource{Source: "example", APIVersion: "v1", Kind: "Disk", Name: "disk", UID: "disk-id"}
 	target := core.Resource{Source: "example", APIVersion: "v1", Kind: "Machine", Name: "host", UID: "host-id"}
 	event := Observation{ResourceMetadata: ResourceMetadata{Resource: resource}, Relationships: []Relationship{{Target: target, Match: MatchByUID}}}
-	if err := ledger.Observe(ResourceAdded, event, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventUpsert, event, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	record, ok := ledger.GetByID(resource.Source, resource.UID)
@@ -131,22 +128,16 @@ func TestLedgerStoresFeatureResources(t *testing.T) {
 		t.Fatal(err)
 	}
 	record, _ = ledger.GetByID(resource.Source, resource.UID)
-	if !record.Deleted {
+	if !record.DeleteObserved {
 		t.Fatal("resource was not marked deleted")
 	}
 }
 
-type externalLedgerResource struct{ resource core.Resource }
-
-func (r externalLedgerResource) LedgerData() Observation {
-	return Observation{ResourceMetadata: ResourceMetadata{Resource: r.resource}}
-}
-
-func TestLedgerAcceptsResourceImplementationsAndSeparatesSources(t *testing.T) {
+func TestLedgerSeparatesSources(t *testing.T) {
 	l := New("run")
 	for _, source := range []string{"kubernetes", "external"} {
-		obj := externalLedgerResource{resource: core.Resource{Source: source, APIVersion: "v1", Kind: "Disk", Name: "disk", UID: "same-id"}}
-		if err := l.Observe(ResourceAdded, obj, time.Now()); err != nil {
+		obj := Observation{ResourceMetadata: ResourceMetadata{Resource: core.Resource{Source: source, APIVersion: "v1", Kind: "Disk", Name: "disk", UID: "same-id"}}}
+		if err := l.Observe(core.EventUpsert, obj, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -157,11 +148,11 @@ func TestLedgerAcceptsResourceImplementationsAndSeparatesSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, ok := l.GetByID("external", "same-id")
-	if !ok || !first.Deleted {
+	if !ok || !first.DeleteObserved {
 		t.Fatalf("external record %+v", first)
 	}
 	second, ok := l.GetByID("kubernetes", "same-id")
-	if !ok || second.Deleted {
+	if !ok || second.DeleteObserved {
 		t.Fatalf("kubernetes record %+v", second)
 	}
 }
@@ -170,11 +161,11 @@ func TestLedgerStoresOnlySuppliedRelationships(t *testing.T) {
 	ledger := New("attempt")
 	obj := observation("uid", "claim")
 	obj.Relationships = []Relationship{{Target: core.Resource{Kind: "PersistentVolume", Name: "disk", UID: "pv"}, Match: MatchByUID}}
-	if err := ledger.Observe(ResourceAdded, obj, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventUpsert, obj, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	obj.Relationships = nil
-	if err := ledger.Observe(ResourceUpdated, obj, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventUpsert, obj, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if record, ok := ledger.GetByID(obj.Source, obj.UID); !ok || len(record.Relationships) != 0 {

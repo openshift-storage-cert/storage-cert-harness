@@ -1,6 +1,6 @@
 # 0023. In-memory object inventory per test execution
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-29
 - **Tracking:** ECOPROJECT-5642
 
@@ -12,28 +12,21 @@ execution. Watch events for related resources can also arrive in any order.
 
 ## Decision
 
-Keep one in-memory ledger per execution and cluster, keyed by source and UID.
-The caller supplies observations, pre-execution baseline objects, and coverage
-gaps. A deletion marks the UID as deleted while retaining its record and
-relationships. Baseline UIDs remain distinguishable from objects observed
-during the execution.
+Each execution has a typed inventory pipeline. The generic ledger stores
+lifecycle state by key, including confirmed deletions. Kubernetes identifies
+observed objects by UID and retains separate, sanitized relationship evidence
+for baseline exclusion, attribution, and discovery through deleted parents.
+The Kubernetes watcher and Korrel8r brain use the same key type.
 
-A source translator produces one observation with generic metadata and an
-optional sanitized payload. The ledger stores both together. It copies incoming
-payloads and returns a defensive copy on demand. It has no Kubernetes client
-or relationship rules. A separate resolver preserves verified links and
-attributes the inventory to the execution.
+The four pipeline events are upsert, confirmed deletion, completed lookup,
+and coverage gap. A successful check can clear a recoverable gap for
+its scope. Lost watch history stays visible after a relist. Cleanup requires
+no attributed survivors that must be deleted, no pending discovery or initial
+lookups, and no unresolved coverage gaps.
 
-The coordinator batches changed identities and schedules discovery once per
-second when changes are pending. Cleanup waits for that batch and the
-resulting lookups. Each lookup or retry reads the latest
-record via the attempt’s read-only ResourceReader. The Korrel8r adapter uses
-recorded fields to follow a missing parent. Discovery keeps no second copy
-of the execution’s objects. A missed intermediate object can still prevent
-recovery.
-A coordinator serializes events, discovery results, and inventory queries on a
-bounded Go channel per attempt. The tracker and the discovery worker
-perform network operations outside that loop. Shared setup provisions a
+A coordinator serializes updates and queries for each attempt and batches
+changes for discovery once per second. The tracker and discovery worker run
+network operations outside the coordinator. Shared setup provisions a
 Korrel8r service for each live kubeconfig and removes it after tracking ends.
 
 ## Decision notes

@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"maps"
@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 type MatchMode uint8
@@ -43,7 +44,7 @@ func (m ResourceMetadata) clone() ResourceMetadata {
 }
 
 type Observation struct {
-	payload SourcePayload
+	payload runtime.Object
 	ResourceMetadata
 	ExecutionID       string
 	SkipCleanupWait   bool
@@ -57,21 +58,10 @@ func (o *Observation) addRelationship(link Relationship) {
 	}
 }
 
-// LedgerObject provides one observation containing the resource identity and tracking data.
-type LedgerObject interface {
-	LedgerData() Observation
-}
-
-// SourcePayload holds only fields explicitly retained by the source translator.
-type SourcePayload interface {
-	Clone() SourcePayload
-}
-
 func (o Observation) Resource() core.Resource { return o.ResourceMetadata.Resource }
-func (o Observation) LedgerData() Observation { return o }
 
 // WithSourceData attaches the source translator's sanitized fields.
-func (o Observation) WithSourceData(data SourcePayload) Observation {
+func (o Observation) WithSourceData(data runtime.Object) Observation {
 	o.payload = data
 	return o
 }

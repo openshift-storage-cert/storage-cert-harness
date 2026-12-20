@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"fmt"
@@ -68,24 +68,12 @@ func (r *resourceResolver) track(request lookup) (TrackedLookup, bool) {
 
 func (r *resourceResolver) history() []Record { return resolveInventory(r.ledger).History }
 
-func (r *resourceResolver) setLookupGaps(gaps []string) {
-	r.ledger.SetLookupGaps(gaps)
-}
-
 // observe records the event and its relationships in the execution ledger.
-func (r *resourceResolver) observe(event ResourceEventType, item Observation, baseline bool, at time.Time) error {
+func (r *resourceResolver) observe(event core.Event[K8sKey], item Observation, baseline bool, at time.Time) error {
 	item.OwnerReferences = slices.Clip(item.OwnerReferences)
 	item.Relationships = slices.Clip(item.Relationships)
 	item = retainEvidence(r.ledger, item)
-	if baseline {
-		return r.ledger.Seed(item, at)
-	}
-	return r.ledger.Observe(event, item, at)
-}
-
-// missing records the result of a named lookup.
-func (r *resourceResolver) missing(ref core.Resource, at time.Time) error {
-	return r.ledger.ObserveMissingResource(ref.Source, ref.UID, at)
+	return r.ledger.record(event, item, at, baseline)
 }
 
 // markGap retains current attribution before recording the lost coverage.

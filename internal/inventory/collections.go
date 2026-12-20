@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"k8s.io/apimachinery/pkg/api/meta"

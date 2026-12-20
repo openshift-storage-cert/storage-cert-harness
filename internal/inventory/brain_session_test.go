@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -61,7 +61,7 @@ func TestBrainTracksSessionEventsBeforeRootArrives(t *testing.T) {
 		inventory := execution.Inventory()
 		states := make(map[types.UID]bool)
 		for _, record := range inventory.History {
-			states[types.UID(record.UID)] = record.Deleted
+			states[types.UID(record.UID)] = record.DeleteObserved
 		}
 		if len(states) == 2 && !states["ns-uid"] && states["cm-uid"] {
 			return

@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -43,6 +43,7 @@ func (o *watchGroup) Close() {
 type collection struct {
 	scopeName       string
 	selector        string
+	fieldSelector   string
 	executionLabels []string
 	client          dynamic.ResourceInterface
 	Collection
@@ -72,7 +73,7 @@ func (c collection) list(ctx context.Context) (map[types.UID]Object, string, err
 		rv = page.GetResourceVersion()
 		return page, nil
 	})
-	err := pages.EachListItem(ctx, metav1.ListOptions{Limit: 250, LabelSelector: c.selector}, func(obj runtime.Object) error {
+	err := pages.EachListItem(ctx, metav1.ListOptions{Limit: 250, LabelSelector: c.selector, FieldSelector: c.fieldSelector}, func(obj runtime.Object) error {
 		item, err := observeObject(c.Kind, obj, c.executionLabels...)
 		if err != nil {
 			return err
@@ -94,6 +95,7 @@ func (o *watchGroup) watch(ctx context.Context, c collection, version *string, a
 	defer cancel(nil)
 	source := &cache.ListWatch{WatchFuncWithContext: func(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
 		opts.LabelSelector = c.selector
+		opts.FieldSelector = c.fieldSelector
 		opts.TimeoutSeconds = ptr.To(int64(90))
 		stream, err := c.client.Watch(ctx, opts)
 		if ctx.Err() != nil {

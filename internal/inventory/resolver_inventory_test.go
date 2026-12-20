@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"bytes"
@@ -69,7 +69,11 @@ func observe(t *testing.T, l *Ledger, ev watch.Event, executionLabels ...string)
 	if ev.Type == baseline {
 		err = l.Seed(o.Observation, time.Now())
 	} else {
-		err = l.Observe(ResourceEventType(ev.Type), retainEvidence(l, o.Observation), time.Now())
+		kind, eventErr := watchEvent(ev.Type)
+		if eventErr != nil {
+			t.Fatal(eventErr)
+		}
+		err = l.Observe(kind, retainEvidence(l, o.Observation), time.Now())
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -291,8 +295,8 @@ func assertChain(t *testing.T, ledger *Ledger, wantEvidence map[string]string, d
 	for _, record := range s.History {
 		id := string(record.UID)
 		gotEvidence[id] = record.Evidence
-		if record.Deleted != slices.Contains(deleted, id) {
-			t.Errorf("%s: deleted=%t", id, record.Deleted)
+		if record.DeleteObserved != slices.Contains(deleted, id) {
+			t.Errorf("%s: deleted=%t", id, record.DeleteObserved)
 		}
 	}
 	if len(s.History) != len(wantEvidence) || !maps.Equal(gotEvidence, wantEvidence) {
@@ -487,18 +491,6 @@ func TestAttachmentBecomesAmbiguousWhenReplacementPVArrivesLate(t *testing.T) {
 	}
 }
 
-func TestLookupGapsRecover(t *testing.T) {
-	l := New("attempt-1")
-	l.SetLookupGaps([]string{"PV disk: unavailable"})
-	if status := resolveInventory(l); !slices.Equal(status.Gaps, []string{"PV disk: unavailable"}) {
-		t.Fatalf("missing lookup error: %v", status.Gaps)
-	}
-	l.SetLookupGaps(nil)
-	if status := resolveInventory(l); len(status.Gaps) != 0 {
-		t.Fatalf("recovered lookup error retained: %v", status.Gaps)
-	}
-}
-
 func TestLedgerAcceptsObservationsWithoutKubernetesObjects(t *testing.T) {
 	l := New("attempt-1")
 	namespace := Observation{
@@ -516,7 +508,7 @@ func TestLedgerAcceptsObservationsWithoutKubernetesObjects(t *testing.T) {
 	}
 	pv.SetGroupVersionKind(volumeKind)
 	for _, obj := range []Observation{namespace, claim, pv} {
-		if err := l.Observe(ResourceAdded, obj, time.Now()); err != nil {
+		if err := l.Observe(core.EventUpsert, obj, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -537,7 +529,7 @@ func TestMissingObjectIsEvaluatedByLedger(t *testing.T) {
 	if err := l.ObserveMissingResource(kubernetesSource, string(object.GetUID()), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if s := resolveInventory(l); len(s.Survivors) != 0 || len(s.History) != 1 || !s.History[0].Deleted {
+	if s := resolveInventory(l); len(s.Survivors) != 0 || len(s.History) != 1 || !s.History[0].DeleteObserved {
 		t.Fatalf("missing object inventory: %+v", s)
 	}
 }
@@ -559,7 +551,7 @@ func TestTerminatingIsPresent(t *testing.T) {
 		t.Fatal(s)
 	}
 	got := s.Survivors[0]
-	if got.DeletionTimestamp == nil || !slices.Equal(got.Finalizers, []string{"test.example/hold"}) || got.ResourceVersion != strconv.Itoa(f.version) {
+	if got.DeleteObserved || got.DeletionTimestamp == nil || !slices.Equal(got.Finalizers, []string{"test.example/hold"}) || got.ResourceVersion != strconv.Itoa(f.version) {
 		t.Fatal(got)
 	}
 }
@@ -681,7 +673,7 @@ func TestLedgerLookupsReturnIndependentRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ledger.Observe(ResourceAdded, obj.Observation, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventUpsert, obj.Observation, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	found := ledger.FindByName(kubernetesKind(namespaceKind), "", obj.Name)
@@ -717,7 +709,7 @@ func TestLedgerCopiesInputObservation(t *testing.T) {
 			if seed {
 				err = ledger.Seed(obj.Observation, time.Now())
 			} else {
-				err = ledger.Observe(ResourceAdded, obj.Observation, time.Now())
+				err = ledger.Observe(core.EventUpsert, obj.Observation, time.Now())
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -747,7 +739,7 @@ func TestInventoryKeepsResourceSourcesSeparate(t *testing.T) {
 		{ResourceMetadata: ResourceMetadata{Resource: child}, Relationships: []Relationship{{Target: owned, Match: MatchByUniqueName}}},
 	}
 	for _, item := range observations {
-		if err := ledger.Observe(ResourceAdded, item, time.Now()); err != nil {
+		if err := ledger.Observe(core.EventUpsert, item, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -778,8 +770,8 @@ func TestCleanupWaitSkipsLabeledResourceAndKeepsTrackingIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, observed := range []LedgerObject{pod, pvc} {
-		if err := ledger.Observe(ResourceAdded, observed, time.Now()); err != nil {
+	for _, observed := range []Observation{pod.Evidence(), pvc.Evidence()} {
+		if err := ledger.Observe(core.EventUpsert, observed, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -789,7 +781,7 @@ func TestCleanupWaitSkipsLabeledResourceAndKeepsTrackingIt(t *testing.T) {
 	if before.Done || len(before.Inventory.Survivors) != 2 || !slices.Equal(uids(before.Inventory.PendingDeletion()), []string{pvc.UID}) {
 		t.Fatalf("before PVC deletion: %+v", before)
 	}
-	if err := ledger.Observe(ResourceDeleted, pvc, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventDelete, pvc.Evidence(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)

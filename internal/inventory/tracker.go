@@ -1,7 +1,8 @@
-package inventory
+package k8s
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
@@ -52,8 +54,8 @@ type attemptTracker struct {
 	collections     map[string]bool
 	executionLabels []string
 	targets         map[TrackedLookup]types.UID
+	namedWatches    map[TrackedLookup]bool
 	wake            chan struct{}
-	errors          map[TrackedLookup]string
 }
 
 // Session tracks the collections and named lookups for one execution.
@@ -76,17 +78,14 @@ func (t *Tracker) NewSession(ctx context.Context, sink KubernetesEventSink, labe
 		executionLabels: slices.Clone(labels),
 		wake:            make(chan struct{}, 1),
 		targets:         map[TrackedLookup]types.UID{},
+		namedWatches:    map[TrackedLookup]bool{},
 		collections:     map[string]bool{},
-		errors:          map[TrackedLookup]string{},
 	}
 	return &Session{tracker: a}, nil
 }
 
 // Start establishes baselines before returning and keeps watching until Close.
 func (s *Session) Start(namespaces []string, initial []TrackedLookup) error {
-	if len(namespaces) == 0 {
-		return fmt.Errorf("tracker requires workload namespaces")
-	}
 	for _, ns := range namespaces {
 		if ns == "" {
 			return fmt.Errorf("empty workload namespace")
@@ -103,7 +102,7 @@ func (s *Session) Start(namespaces []string, initial []TrackedLookup) error {
 	ctx := o.ctx
 	for _, key := range initial {
 		a.add(key)
-		a.read(ctx, key, true)
+		o.sink.LookupStatus(key, a.read(ctx, key, true))
 	}
 	for _, ns := range namespaces {
 		for _, c := range a.Tracker.collections {
@@ -135,22 +134,6 @@ func (s *Session) Start(namespaces []string, initial []TrackedLookup) error {
 
 // Request adds a named object to the continuously refreshed lookups.
 func (s *Session) Request(target TrackedLookup) { s.tracker.add(target) }
-
-// Track checks a discovered Kubernetes resource until the session closes.
-func (s *Session) Track(ctx context.Context, resource core.Resource) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if resource.Name == "" {
-		return fmt.Errorf("incomplete Kubernetes resource identity")
-	}
-	kind, err := s.ResolveKind(resource)
-	if err != nil {
-		return err
-	}
-	s.tracker.add(TrackedLookup{Kind: kind, Namespace: resource.Namespace, Name: resource.Name, ExpectedUID: types.UID(resource.UID), discovered: true})
-	return nil
-}
 
 // ResolveKind checks the source and scope against the session's declared collections.
 func (s *Session) ResolveKind(resource core.Resource) (schema.GroupVersionKind, error) {
@@ -217,48 +200,78 @@ func (a *attemptTracker) scope(ns string, c Collection, selector string) {
 	a.o.workers.Go(func() { a.o.follow(a.o.ctx, collection, func() { close(ready) }) })
 	<-ready
 }
-func (a *attemptTracker) add(k TrackedLookup) {
+func (a *attemptTracker) add(k TrackedLookup) bool {
 	if k.Name == "" {
-		return
+		return false
 	}
 	a.targetMu.Lock()
 	defer a.targetMu.Unlock()
-	if _, exists := a.targets[k]; !exists {
-		a.targets[k] = k.ExpectedUID
-		select {
-		case a.wake <- struct{}{}:
-		default:
-		}
+	if _, exists := a.targets[k]; exists {
+		return false
 	}
+	a.targets[k] = k.ExpectedUID
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
+	return true
 }
 
-func (a *attemptTracker) read(ctx context.Context, k TrackedLookup, baseline bool) {
+func (s *Session) GetObject(ctx context.Context, key K8sKey) (Object, bool, error) {
+	if key.Name == "" {
+		return Object{}, false, fmt.Errorf("incomplete Kubernetes resource identity")
+	}
+	kind, err := s.ResolveKind(key.resource())
+	if err != nil {
+		return Object{}, false, err
+	}
+	obj, found, err := s.tracker.get(ctx, kind, key.Namespace, key.Name)
+	if err != nil || !found || (key.UID != "" && string(key.UID) != obj.UID) {
+		return Object{}, false, err
+	}
+	return obj, true, nil
+}
+
+func (a *attemptTracker) get(ctx context.Context, kind schema.GroupVersionKind, namespace, name string) (Object, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	resource, err := a.resource(k.Kind)
+	resource, err := a.resource(kind)
 	if err != nil {
-		a.errors[k] = err.Error()
-		return
+		return Object{}, false, err
 	}
 	var client dynamic.ResourceInterface = resource
-	if k.Namespace != "" {
-		client = resource.Namespace(k.Namespace)
+	if namespace != "" {
+		client = resource.Namespace(namespace)
 	}
-	raw, err := client.Get(ctx, k.Name, metav1.GetOptions{})
-	var obj Object
-	missing := apierrors.IsNotFound(err)
-	if status, ok := err.(apierrors.APIStatus); missing && ok {
-		details := status.Status().Details
-		missing = details != nil && details.Name == k.Name
+	raw, err := client.Get(ctx, name, metav1.GetOptions{})
+	if status, ok := err.(apierrors.APIStatus); ok && apierrors.IsNotFound(err) {
+		if details := status.Status().Details; details != nil && details.Name == name {
+			return Object{}, false, nil
+		}
 	}
 	if err == nil {
-		obj, err = observeObject(k.Kind, raw, a.executionLabels...)
+		var obj Object
+		obj, err = observeObject(kind, raw, a.executionLabels...)
+		if err == nil {
+			if obj.Name != name || obj.Namespace != namespace {
+				return Object{}, false, fmt.Errorf("%s %s: GET returned a different object", kind.Kind, name)
+			}
+			return obj, true, nil
+		}
 	}
-	if err != nil && !missing {
-		a.errors[k] = fmt.Sprintf("%s %s: %v", k.Kind.Kind, k.Name, err)
-		return
+	return Object{}, false, fmt.Errorf("%s %s: %w", kind.Kind, name, err)
+}
+
+func (a *attemptTracker) read(ctx context.Context, k TrackedLookup, baseline bool) error {
+	obj, found, err := a.get(ctx, k.Kind, k.Namespace, k.Name)
+	if err != nil {
+		return err
 	}
-	delete(a.errors, k)
+	return a.acceptNamed(k, obj, found, baseline)
+}
+
+func (a *attemptTracker) acceptNamed(k TrackedLookup, obj Object, found, baseline bool) error {
+	missing := !found
 	o := a.o
 	a.targetMu.Lock()
 	old := a.targets[k]
@@ -267,38 +280,36 @@ func (a *attemptTracker) read(ctx context.Context, k TrackedLookup, baseline boo
 		ref := corev1.ObjectReference{Namespace: k.Namespace, Name: k.Name, UID: old}
 		ref.SetGroupVersionKind(k.Kind)
 		if err := o.sink.Missing(ref, time.Now()); err != nil {
-			a.errors[k] = err.Error()
-			return
+			return err
 		}
 	}
 	if missing {
 		if k.discovered && old == "" {
-			a.errors[k] = fmt.Sprintf("%s %s: cannot resolve identity by name", k.Kind.Kind, k.Name)
+			return fmt.Errorf("%s %s: cannot resolve identity by name", k.Kind.Kind, k.Name)
 		}
-		return
+		return nil
 	}
 	if k.discovered {
 		if k.ExpectedUID != "" && obj.UID != string(k.ExpectedUID) {
-			return
+			return nil
 		}
 	} else {
-		var accepted bool
-		obj, accepted, err = o.sink.AcceptLookup(k, obj, baseline, old)
+		acceptedObject, accepted, err := o.sink.AcceptLookup(k, obj, baseline, old)
 		if err != nil {
-			a.errors[k] = err.Error()
-			return
+			return err
 		}
 		if !accepted {
-			return
+			return nil
 		}
+		obj = acceptedObject
 	}
 	if err := o.record(watch.Modified, obj, baseline); err != nil {
-		a.errors[k] = err.Error()
-		return
+		return err
 	}
 	a.targetMu.Lock()
 	a.targets[k] = types.UID(obj.UID)
 	a.targetMu.Unlock()
+	return nil
 }
 func (a *attemptTracker) refresh(ctx context.Context) {
 	a.serial.Lock()
@@ -309,15 +320,118 @@ func (a *attemptTracker) refresh(ctx context.Context) {
 	targets := slices.Collect(maps.Keys(a.targets))
 	a.targetMu.Unlock()
 
-	var checked []uint64
 	for _, key := range targets {
 		if ctx.Err() != nil {
 			break
 		}
-		a.read(ctx, key, false)
-		if key.Token != 0 {
-			checked = append(checked, key.Token)
+		if !a.namedWatches[key] {
+			a.o.sink.LookupStatus(key, a.read(ctx, key, false))
 		}
 	}
-	a.o.sink.LookupsChecked(checked, slices.Collect(maps.Values(a.errors)))
+}
+
+// FollowObject pairs the initial named GET with a metadata.name-scoped watch.
+func (s *Session) FollowObject(target TrackedLookup) {
+	a := s.tracker
+	a.serial.Lock()
+	defer a.serial.Unlock()
+	if a.o.ctx.Err() != nil || !a.add(target) {
+		return
+	}
+	a.namedWatches[target] = true
+	a.o.workers.Go(func() { a.followObject(a.o.ctx, target) })
+}
+
+func namedWatchScope(target TrackedLookup) string {
+	return target.Kind.String() + " in " + namedWatchScopeName(target)
+}
+
+func namedWatchScopeName(target TrackedLookup) string {
+	name := target.Namespace + "/" + target.Name
+	if target.ExpectedUID != "" {
+		name += " (" + string(target.ExpectedUID) + ")"
+	}
+	return name
+}
+
+func (a *attemptTracker) followObject(ctx context.Context, target TrackedLookup) {
+	declared, ok := a.collection(target.Kind)
+	if !ok {
+		return
+	}
+	resource := a.client.Resource(target.Kind.GroupVersion().WithResource(declared.Resource))
+	var client dynamic.ResourceInterface = resource
+	if target.Namespace != "" {
+		client = resource.Namespace(target.Namespace)
+	}
+	collection := collection{
+		Collection: declared, client: client, executionLabels: a.executionLabels,
+		scopeName: namedWatchScopeName(target), fieldSelector: fields.OneTermEqualSelector("metadata.name", target.Name).String(),
+	}
+	var version string
+	for ctx.Err() == nil {
+		if version == "" {
+			if err := a.read(ctx, target, false); err != nil {
+				a.o.sink.LookupStatus(target, err)
+				if !watchRetry(ctx) {
+					return
+				}
+				continue
+			}
+			a.o.sink.LookupStatus(target, nil)
+			items, rv, err := collection.list(ctx)
+			if err == nil {
+				var obj Object
+				for _, item := range items {
+					obj = item
+				}
+				err = a.acceptNamed(target, obj, obj.UID != "", false)
+			}
+			if err != nil {
+				a.o.sink.WatchStatus(collection.description(), err)
+				if !watchRetry(ctx) {
+					return
+				}
+				continue
+			}
+			version = rv
+		}
+		err := a.o.watch(ctx, collection, &version, func(event watch.EventType, obj Object) error {
+			return a.observeNamedWatch(target, event, obj)
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			a.o.sink.WatchStatus(collection.description(), err)
+			if errors.Is(err, errExpired) || errors.Is(err, errWatchEvent) {
+				a.o.sink.WatchStatus(collection.description()+" history", err)
+			}
+			version = ""
+		}
+		if !watchRetry(ctx) {
+			return
+		}
+	}
+}
+
+func watchRetry(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(time.Second):
+		return true
+	}
+}
+
+func (a *attemptTracker) observeNamedWatch(target TrackedLookup, event watch.EventType, obj Object) error {
+	if obj.Name != target.Name || obj.Namespace != target.Namespace || (target.ExpectedUID != "" && obj.UID != string(target.ExpectedUID)) {
+		return nil
+	}
+	if event == watch.Deleted {
+		ref := corev1.ObjectReference{Namespace: target.Namespace, Name: target.Name, UID: types.UID(obj.UID)}
+		ref.SetGroupVersionKind(target.Kind)
+		return a.o.sink.Missing(ref, time.Now())
+	}
+	return a.acceptNamed(target, obj, true, false)
 }

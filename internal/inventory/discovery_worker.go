@@ -1,8 +1,7 @@
-package inventory
+package k8s
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -11,10 +10,7 @@ import (
 )
 
 type discoveryWorker struct {
-	discovery Discovery
-	reader    ResourceReader
-	recorder  DiscoveryRecorder
-	tracker   ResourceTracker
+	spread func(context.Context, K8sKey) error
 
 	mu            sync.Mutex
 	pending       map[resourceID]core.Resource
@@ -94,7 +90,7 @@ func (w *discoveryWorker) discover(ctx context.Context, resource core.Resource) 
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
 		attemptCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		err = w.discoverOnce(attemptCtx, resource)
+		err = w.spread(attemptCtx, k8sKey(resource))
 		cancel()
 		if err == nil || ctx.Err() != nil {
 			break
@@ -109,20 +105,6 @@ func (w *discoveryWorker) discover(ctx context.Context, resource core.Resource) 
 		}
 	}
 	return err
-}
-
-// Track verified results even when another discovery branch failed.
-func (w *discoveryWorker) discoverOnce(ctx context.Context, resource core.Resource) error {
-	result, discoveryErr := w.discovery.FindRelated(ctx, resource, w.reader)
-	if len(result.Resources)+len(result.Relationships)+len(result.Followups) == 0 {
-		return discoveryErr
-	}
-	accepted, err := w.recorder.RecordDiscovery(ctx, result)
-	discoveryErr = errors.Join(discoveryErr, err)
-	for _, related := range accepted {
-		discoveryErr = errors.Join(discoveryErr, w.tracker.Track(ctx, related))
-	}
-	return discoveryErr
 }
 
 func (w *discoveryWorker) finish(resource core.Resource, err error) {

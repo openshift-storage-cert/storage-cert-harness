@@ -8,8 +8,9 @@ import (
 	"fmt"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
+	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 type object struct {
@@ -75,9 +76,9 @@ func (d Discovery) FindRelated(ctx context.Context, start core.Resource, reader 
 	case "Pod":
 		return d.pod(ctx, start, src, reader)
 	case "StorageClass":
-		return d.storageProfile(ctx, start, src, record.Deleted)
+		return d.storageProfile(ctx, start, src, record.DeleteObserved)
 	default:
-		target, err := d.boundTarget(ctx, src, record.Deleted)
+		target, err := d.boundTarget(ctx, src, record.DeleteObserved)
 		if err != nil || target.Metadata.UID == "" {
 			return result, err
 		}
@@ -90,11 +91,11 @@ func (d Discovery) FindRelated(ctx context.Context, start core.Resource, reader 
 func recordedObject(r inventory.Record) (object, error) {
 	var src object
 	if r.Kind != "StorageClass" {
-		payload, ok := r.SourceData().(inventory.KubernetesPayload)
-		if !ok {
+		payload := r.SourceData()
+		if payload == nil {
 			return src, fmt.Errorf("missing source fields for %s %s", r.Kind, r.Name)
 		}
-		raw, err := json.Marshal(payload.Object)
+		raw, err := json.Marshal(payload)
 		if err != nil {
 			return src, err
 		}
@@ -179,14 +180,14 @@ func referencesSource(ref *corev1.ObjectReference, src object, requireUID bool) 
 
 func addBoundResource(result *inventory.DiscoveryResult, claim core.Resource, pv object) core.Resource {
 	resource := core.Resource{Source: "kubernetes", APIVersion: pv.APIVersion, Kind: pv.Kind, Name: pv.Metadata.Name, UID: pv.Metadata.UID}
-	var data inventory.SourcePayload
+	var data runtime.Object
 	if pv.Kind == "PersistentVolume" {
 		disk := &corev1.PersistentVolume{}
 		disk.Spec.ClaimRef = pv.Spec.ClaimRef
 		if csi := pv.Spec.CSI; csi != nil {
 			disk.Spec.CSI = &corev1.CSIPersistentVolumeSource{Driver: csi.Driver, VolumeHandle: csi.VolumeHandle}
 		}
-		data = inventory.KubernetesPayload{Object: disk}
+		data = disk
 	}
 	result.AddResource(resource, data)
 	result.Relationships = append(result.Relationships, inventory.DiscoveredRelationship{From: resource, To: claim, Kind: "bound-to", Attribution: true})
@@ -268,7 +269,7 @@ func (d Discovery) followClaim(ctx context.Context, reader inventory.ResourceRea
 	if live.Metadata.UID != "" && live.Metadata.UID != record.UID {
 		return fmt.Errorf("claim identity changed")
 	}
-	if live.Metadata.UID == "" && !record.Deleted {
+	if live.Metadata.UID == "" && !record.DeleteObserved {
 		return fmt.Errorf("missing claim correlation")
 	}
 	claim, err := recordedObject(record)
@@ -282,7 +283,7 @@ func (d Discovery) followClaim(ctx context.Context, reader inventory.ResourceRea
 	}
 	pvKind := inventory.ResourceKind{Source: pod.Source, APIVersion: "v1", Kind: "PersistentVolume"}
 	recorded := reader.FindByName(pvKind, "", claim.Spec.VolumeName)
-	if len(recorded) == 1 && recorded[0].Deleted {
+	if len(recorded) == 1 && recorded[0].DeleteObserved {
 		old := recorded[0]
 		pv, err := recordedObject(old)
 		if err != nil {
@@ -294,7 +295,7 @@ func (d Discovery) followClaim(ctx context.Context, reader inventory.ResourceRea
 		volumes[old.Name] = podVolume{resource: old.Observation.Resource(), pv: pv}
 		return nil
 	}
-	pv, err := d.boundTarget(ctx, claim, record.Deleted)
+	pv, err := d.boundTarget(ctx, claim, record.DeleteObserved)
 	if err != nil {
 		return err
 	}

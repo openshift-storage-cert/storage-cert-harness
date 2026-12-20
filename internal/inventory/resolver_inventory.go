@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"cmp"
@@ -34,17 +34,15 @@ type resourceGraph struct {
 }
 
 func resolveInventory(l *Ledger) Inventory {
-	collectionGaps, lookupGaps := l.CoverageGaps()
-	graph := buildGraph(l.List(), collectionGaps, lookupGaps)
+	graph := buildGraph(l.List(), l.CoverageGaps())
 	return graph.InventoryFor(l.ExecutionID())
 }
 
-func buildGraph(records []Record, collectionGaps map[ResourceKind]string, lookupGaps []string) resourceGraph {
+func buildGraph(records []Record, collectionGaps map[ResourceKind]string) resourceGraph {
 	graph := resourceGraph{
 		records:    make(map[resourceID]Record, len(records)),
 		index:      make(map[ledgerKey][]resourceID),
 		incomplete: make(map[ledgerKey]bool),
-		gaps:       slices.Clone(lookupGaps),
 		children:   make(map[resourceID][]edge),
 		ambiguous:  make(map[resourceID][]resourceID),
 		unresolved: make(map[resourceID][]core.Resource),
@@ -194,7 +192,7 @@ func (g resourceGraph) InventoryFor(executionID string) Inventory {
 		return compareResourceID(resourceID{a.Source, a.UID}, resourceID{b.Source, b.UID})
 	})
 	for _, r := range s.History {
-		if !r.Deleted {
+		if !r.DeleteObserved {
 			s.Survivors = append(s.Survivors, r)
 		}
 	}

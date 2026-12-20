@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -30,7 +30,7 @@ type testSink struct {
 	onObserve    func(testObservation)
 	gaps         chan string
 	missing      chan corev1.ObjectReference
-	lookupGaps   chan []string
+	lookupStatus chan error
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -60,9 +60,9 @@ func (*testSink) AcceptLookup(_ TrackedLookup, obj Object, _ bool, _ types.UID) 
 	return obj, true, nil
 }
 func (*testSink) WatchStatus(string, error) {}
-func (s *testSink) LookupsChecked(_ []uint64, gaps []string) {
-	if s.lookupGaps != nil {
-		s.lookupGaps <- gaps
+func (s *testSink) LookupStatus(_ TrackedLookup, err error) {
+	if s.lookupStatus != nil {
+		s.lookupStatus <- err
 	}
 }
 
@@ -101,7 +101,7 @@ func TestWatchAndLookupSendObservationsToSink(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	target := TrackedLookup{Kind: kind, Name: "named", Token: 1}
+	target := TrackedLookup{Kind: kind, Namespace: "work", Name: "named", Token: 1}
 	sink.onObserve = func(observation testObservation) {
 		if observation.name == "new" {
 			session.Request(target)
@@ -257,10 +257,7 @@ func TestTrackDiscoveredResourceChecksUntilMissing(t *testing.T) {
 	}
 	defer session.Close()
 	resource := core.Resource{Source: "kubernetes", APIVersion: "v1", Kind: "PersistentVolume", Name: "pv-a", UID: "pv-uid"}
-	var resourceTracker ResourceTracker = session
-	if err := resourceTracker.Track(t.Context(), resource); err != nil {
-		t.Fatal(err)
-	}
+	requestDiscoveryLookup(t, session, resource)
 	refreshSession(t.Context(), session)
 	select {
 	case event := <-sink.observations:
@@ -298,7 +295,7 @@ func TestTrackDiscoveredResourceWithoutUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink := &testSink{observations: make(chan testObservation, 2), missing: make(chan corev1.ObjectReference, 2), lookupGaps: make(chan []string, 3)}
+	sink := &testSink{observations: make(chan testObservation, 2), missing: make(chan corev1.ObjectReference, 2), lookupStatus: make(chan error, 3)}
 	tracker := &Tracker{client: client, collections: []Collection{{Kind: volumeKind, Resource: "persistentvolumes"}}}
 	session, err := tracker.NewSession(t.Context(), sink)
 	if err != nil {
@@ -306,17 +303,15 @@ func TestTrackDiscoveredResourceWithoutUID(t *testing.T) {
 	}
 	defer session.Close()
 	resource := core.Resource{Source: "kubernetes", APIVersion: "v1", Kind: "PersistentVolume", Name: "pv-a"}
-	if err := session.Track(t.Context(), resource); err != nil {
-		t.Fatal(err)
-	}
+	requestDiscoveryLookup(t, session, resource)
 	refreshSession(t.Context(), session)
-	if gaps := <-sink.lookupGaps; len(gaps) != 1 {
-		t.Fatalf("missing UID and name lookup should report a gap: %v", gaps)
+	if err := <-sink.lookupStatus; err == nil {
+		t.Fatalf("missing UID and name lookup should report a gap: %v", err)
 	}
 	exists.Store(true)
 	refreshSession(t.Context(), session)
-	if gaps := <-sink.lookupGaps; len(gaps) != 0 {
-		t.Fatalf("resolved lookup should clear its gap: %v", gaps)
+	if err := <-sink.lookupStatus; err != nil {
+		t.Fatalf("resolved lookup should clear its gap: %v", err)
 	}
 	select {
 	case <-sink.observations:
@@ -355,24 +350,22 @@ func TestTrackDiscoveredResourceUpdatesLedger(t *testing.T) {
 	coord := newCoordinator(t.Context(), ledger)
 	defer coord.Close()
 	tracker := &Tracker{client: client, collections: []Collection{{Kind: volumeKind, Resource: "persistentvolumes"}}}
-	session, err := tracker.NewSession(t.Context(), kubernetesTranslator{coord})
+	session, err := tracker.NewSession(t.Context(), fixtureTracker(coord))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer session.Close()
 	resource := core.Resource{Source: "kubernetes", APIVersion: "v1", Kind: "PersistentVolume", Name: "pv-a", UID: "pv-uid"}
-	if err := session.Track(t.Context(), resource); err != nil {
-		t.Fatal(err)
-	}
+	requestDiscoveryLookup(t, session, resource)
 	refreshSession(t.Context(), session)
 	record, ok := ledger.GetByID(resource.Source, resource.UID)
-	if !ok || record.Deleted {
+	if !ok || record.DeleteObserved {
 		t.Fatalf("expected present record: %+v", record)
 	}
 	deleted.Store(true)
 	refreshSession(t.Context(), session)
 	record, ok = ledger.GetByID(resource.Source, resource.UID)
-	if !ok || !record.Deleted {
+	if !ok || !record.DeleteObserved {
 		t.Fatalf("expected deleted record: %+v", record)
 	}
 }

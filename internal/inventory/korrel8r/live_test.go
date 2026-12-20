@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
+	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -90,7 +90,7 @@ func liveSources(t *testing.T, ctx context.Context, cfg *rest.Config, ns, name, 
 		t.Fatal(err)
 	}
 	ledger := inventory.New("live")
-	read := func(resource, name string) inventory.KubernetesObject {
+	read := func(resource, name string) inventory.Object {
 		src, err := client.Resource(schema.GroupVersionResource{Version: "v1", Resource: resource}).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
 			t.Fatal(err)
@@ -99,7 +99,7 @@ func liveSources(t *testing.T, ctx context.Context, cfg *rest.Config, ns, name, 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := ledger.Observe(inventory.ResourceAdded, obj, time.Now()); err != nil {
+		if err := ledger.Observe(core.EventUpsert, obj.Evidence(), time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		return obj

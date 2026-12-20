@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"

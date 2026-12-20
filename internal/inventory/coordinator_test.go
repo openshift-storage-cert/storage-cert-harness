@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -85,7 +86,7 @@ func observeFixture(t *testing.T, e *ExecutionInventory, obj apiObject, event wa
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := (kubernetesTranslator{e.coordinator}).Observe(event, item, false, time.Now()); err != nil {
+	if err := e.fixtureTracker().Observe(event, item, false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -111,12 +112,9 @@ func TestCoordinatorKeepsVerifiedBranchWhenSecondClaimIsLate(t *testing.T) {
 		{From: vb, To: fixtureRef(b), Attribution: true},
 	}}
 	var tracked []string
-	worker := discoveryWorker{
-		discovery: discoveryFunc(func(context.Context, core.Resource) (DiscoveryResult, error) { return result, nil }),
-		recorder:  e,
-		tracker:   resourceTrackerFunc(func(_ context.Context, r core.Resource) error { tracked = append(tracked, r.UID); return nil }),
-	}
-	if err := worker.discoverOnce(t.Context(), fixtureRef(pod)); err == nil || !slices.Equal(tracked, []string{va.UID}) {
+	discovery := discoveryFunc(func(context.Context, core.Resource) (DiscoveryResult, error) { return result, nil })
+	orchestrator := testOrchestrator(e, discovery, func(r core.Resource) { tracked = append(tracked, r.UID) })
+	if err := orchestrator.Spread(t.Context(), k8sKey(fixtureRef(pod))); err == nil || !slices.Equal(tracked, []string{va.UID}) {
 		t.Fatalf("tracked=%v, err=%v", tracked, err)
 	}
 	before := uids(e.Inventory().History)
@@ -125,7 +123,7 @@ func TestCoordinatorKeepsVerifiedBranchWhenSecondClaimIsLate(t *testing.T) {
 	}
 	observeFixture(t, e, b, watch.Added)
 	tracked = nil
-	if err := worker.discoverOnce(t.Context(), fixtureRef(pod)); err != nil || !slices.Equal(tracked, []string{va.UID, vb.UID}) {
+	if err := orchestrator.Spread(t.Context(), k8sKey(fixtureRef(pod))); err != nil || !slices.Equal(tracked, []string{va.UID, vb.UID}) {
 		t.Fatalf("retry tracked=%v, err=%v", tracked, err)
 	}
 	observeFixture(t, e, pod, watch.Deleted)
@@ -133,7 +131,7 @@ func TestCoordinatorKeepsVerifiedBranchWhenSecondClaimIsLate(t *testing.T) {
 		if record.UID != string(pod.UID) {
 			continue
 		}
-		if !record.Deleted || len(record.Consumes) != 2 || record.Consumes[0].UID == record.Consumes[1].UID {
+		if !record.DeleteObserved || len(record.Consumes) != 2 || record.Consumes[0].UID == record.Consumes[1].UID {
 			t.Fatalf("expected one entry per PVC: %+v", record)
 		}
 		return
@@ -179,13 +177,79 @@ func TestCoordinatorRepeatedLookupDoesNotReopenInitialCheck(t *testing.T) {
 	if e.Done().Done {
 		t.Fatal("completed before first check")
 	}
-	e.coordinator.LookupsChecked([]uint64{key.Token + 1}, nil)
+	unrelated := key
+	unrelated.Token++
+	e.coordinator.call(func(s *executionState) { s.coverage(coverageEvent(lookupScope(unrelated), nil)) })
 	if e.Done().Done {
 		t.Fatal("an unrelated lookup completed the initial check")
 	}
-	e.coordinator.LookupsChecked([]uint64{key.Token}, nil)
+	e.coordinator.call(func(s *executionState) { s.coverage(coverageEvent(lookupScope(key), nil)) })
 	e.coordinator.call(register)
 	if !e.Done().Done {
 		t.Fatal("duplicate request reopened a completed initial check")
 	}
+}
+
+func TestFirstMissingDiscoveredPVRevisitsPod(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := testExecution(t, New("attempt-1"))
+		c := e.coordinator
+		ns, claim := fixtureObject(namespaceKind, "a"), fixtureObject(claimKind, "a")
+		pv := fixtureRef(fixtureObject(volumeKind, "a"))
+		pod := &corev1.Pod{}
+		pod.SetGroupVersionKind(podKind)
+		pod.Name, pod.Namespace, pod.UID = "app", ns.GetName(), "pod"
+		pod.Spec.Volumes = []corev1.Volume{{VolumeSource: corev1.VolumeSource{
+			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: claim.GetName()},
+		}}}
+
+		var calls int
+		discovery := discoveryFunc(func(_ context.Context, resource core.Resource) (DiscoveryResult, error) {
+			if resource.UID == string(pod.UID) {
+				calls++
+			}
+			return DiscoveryResult{}, nil
+		})
+		c.call(func(s *executionState) {
+			e.startDiscovery(s, testOrchestrator(e, discovery, nil).Spread, func(history, changed []Record) []DiscoveryRequest {
+				return kubernetesDiscoveryRequests(history, changed, nil)
+			})
+		})
+		for _, obj := range []apiObject{ns, claim, pod} {
+			observeFixture(t, e, obj, watch.Added)
+		}
+		_, err := e.RecordDiscovery(t.Context(), DiscoveryResult{
+			Resources:     []core.Resource{pv},
+			Relationships: []DiscoveredRelationship{{From: pv, To: fixtureRef(claim), Attribution: true}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, obj := range []apiObject{pod, claim, ns} {
+			observeFixture(t, e, obj, watch.Deleted)
+		}
+		tick := func(want int) {
+			t.Helper()
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if calls != want {
+				t.Fatalf("Pod discovery calls = %d, want %d", calls, want)
+			}
+		}
+		tick(1)
+		if err := missingForTest(c, pv, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if e.Done().Done {
+			t.Fatal("cleanup completed before revisiting the Pod after the first PV GET returned NotFound")
+		}
+		tick(2)
+		if err := missingForTest(c, pv, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if !e.Done().Done {
+			t.Fatal("a repeated NotFound reopened discovery")
+		}
+		tick(2)
+	})
 }

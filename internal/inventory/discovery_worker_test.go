@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -13,6 +13,8 @@ import (
 
 type discoveryFunc func(context.Context, core.Resource) (DiscoveryResult, error)
 
+func (discoveryFunc) Supports(core.Resource) bool { return true }
+
 func (f discoveryFunc) FindRelated(ctx context.Context, r core.Resource, _ ResourceReader) (DiscoveryResult, error) {
 	return f(ctx, r)
 }
@@ -22,6 +24,33 @@ func testExecution(t *testing.T, ledger *Ledger) *ExecutionInventory {
 	coord := newCoordinator(t.Context(), ledger)
 	t.Cleanup(coord.Close)
 	return &ExecutionInventory{coordinator: coord, id: ledger.ExecutionID()}
+}
+
+func fixtureTracker(c *Coordinator) *K8sTracker {
+	tracker := newK8sTracker(c)
+	c.call(func(*executionState) { c.events, c.objects = tracker.events, tracker.objects })
+	return tracker
+}
+
+func (e *ExecutionInventory) fixtureTracker() *K8sTracker {
+	if e.tracker == nil {
+		e.tracker = fixtureTracker(e.coordinator)
+	}
+	return e.tracker
+}
+
+func observeForTest(c *Coordinator, kind core.EventType, facts Observation, at time.Time) (err error) {
+	c.call(func(s *executionState) {
+		err = s.observe(objectEvent(kind, facts), objectObservation{facts: facts, at: at})
+	})
+	return err
+}
+
+func missingForTest(c *Coordinator, ref core.Resource, at time.Time) (err error) {
+	c.call(func(s *executionState) {
+		err = s.observe(core.Event[K8sKey]{Type: core.EventDelete, Key: k8sKey(ref)}, objectObservation{missing: true, at: at})
+	})
+	return err
 }
 
 func TestPeriodicDiscoveryCoalescesEventsAndRevisitsDependencies(t *testing.T) {
@@ -42,7 +71,7 @@ func TestPeriodicDiscoveryCoalescesEventsAndRevisitsDependencies(t *testing.T) {
 			if batch == 1 && changed[0].ResourceVersion != "3" {
 				t.Error("batch missed the latest version")
 			}
-			return []DiscoveryRequest{{Resource: disk, Version: "unchanged", Revisit: changed[0].Deleted}}
+			return []DiscoveryRequest{{Resource: disk, Version: "unchanged", Revisit: changed[0].DeleteObserved}}
 		}
 		discovery := discoveryFunc(func(_ context.Context, target core.Resource) (DiscoveryResult, error) {
 			if target != disk {
@@ -51,10 +80,12 @@ func TestPeriodicDiscoveryCoalescesEventsAndRevisitsDependencies(t *testing.T) {
 			calls.Add(1)
 			return DiscoveryResult{}, nil
 		})
-		c.call(func(s *executionState) { execution.startDiscovery(s, discovery, reconcile) })
-		send := func(event ResourceEventType, version string) {
+		c.call(func(s *executionState) {
+			execution.startDiscovery(s, testOrchestrator(execution, discovery, nil).Spread, reconcile)
+		})
+		send := func(event core.EventType, version string) {
 			binding.ResourceVersion = version
-			if err := c.Observe(event, binding, false, time.Now()); err != nil {
+			if err := observeForTest(c, event, binding, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -65,19 +96,19 @@ func TestPeriodicDiscoveryCoalescesEventsAndRevisitsDependencies(t *testing.T) {
 				t.Fatalf("got %d batches, %d lookups, want %d and %d", batches.Load(), calls.Load(), wantBatches, wantCalls)
 			}
 		}
-		send(ResourceAdded, "1")
-		send(ResourceUpdated, "2")
-		send(ResourceUpdated, "3")
+		send(core.EventUpsert, "1")
+		send(core.EventUpsert, "2")
+		send(core.EventUpsert, "3")
 		synctest.Wait()
 		if batches.Load() != 0 || calls.Load() != 0 {
 			t.Fatal("discovery ran before the first tick")
 		}
 		tick(1, 1)
-		send(ResourceUpdated, "3")
+		send(core.EventUpsert, "3")
 		tick(1, 1)
-		send(ResourceUpdated, "4")
+		send(core.EventUpsert, "4")
 		tick(2, 1)
-		send(ResourceDeleted, "4")
+		send(core.EventDelete, "4")
 		if execution.Done().Done {
 			t.Fatal("completed before reconciling the deletion")
 		}
@@ -96,19 +127,19 @@ func TestDiscoveryWorkerRetriesAndSignals(t *testing.T) {
 	first := make(chan struct{})
 	release := make(chan struct{})
 	worker := &discoveryWorker{pending: map[resourceID]core.Resource{}, seen: map[resourceID]string{}, wake: make(chan struct{}, 1)}
-	worker.discovery = discoveryFunc(func(ctx context.Context, _ core.Resource) (DiscoveryResult, error) {
+	worker.spread = func(ctx context.Context, _ K8sKey) error {
 		n := calls.Add(1)
 		if n == 1 {
 			close(first)
 			select {
 			case <-release:
 			case <-ctx.Done():
-				return DiscoveryResult{}, ctx.Err()
+				return ctx.Err()
 			}
-			return DiscoveryResult{}, errors.New("transient")
+			return errors.New("transient")
 		}
-		return DiscoveryResult{}, nil
-	})
+		return nil
+	}
 	done := make(chan struct{})
 	go func() { worker.run(ctx); close(done) }()
 	worker.enqueue(DiscoveryRequest{Resource: core.Resource{Source: "example", Kind: "Disk", Name: "data", UID: "uid"}, Version: "1"})
@@ -166,12 +197,12 @@ func TestDiscoveryWorkerRetriesAfterPersistentError(t *testing.T) {
 	defer cancel()
 	var calls atomic.Int32
 	worker := &discoveryWorker{pending: map[resourceID]core.Resource{}, seen: map[resourceID]string{}, wake: make(chan struct{}, 1), retryInterval: 50 * time.Millisecond}
-	worker.discovery = discoveryFunc(func(context.Context, core.Resource) (DiscoveryResult, error) {
+	worker.spread = func(context.Context, K8sKey) error {
 		if calls.Add(1) <= 3 {
-			return DiscoveryResult{}, errors.New("temporary outage")
+			return errors.New("temporary outage")
 		}
-		return DiscoveryResult{}, nil
-	})
+		return nil
+	}
 	done := make(chan struct{})
 	go func() { worker.run(ctx); close(done) }()
 	worker.enqueue(DiscoveryRequest{Resource: core.Resource{Source: "example", Kind: "Disk", Name: "data", UID: "uid"}, Version: "1"})
@@ -200,7 +231,7 @@ func TestDiscoveryWorkerRetriesAfterPersistentError(t *testing.T) {
 func TestDiscoveryRejectsConflictingTargetIdentity(t *testing.T) {
 	ledger := New("attempt")
 	start := core.Resource{Source: kubernetesSource, APIVersion: "v1", Kind: "PersistentVolumeClaim", Namespace: "work", Name: "actual", UID: "claim"}
-	if err := ledger.Observe(ResourceAdded, Observation{ResourceMetadata: ResourceMetadata{Resource: start}, ExecutionID: "attempt"}, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventUpsert, Observation{ResourceMetadata: ResourceMetadata{Resource: start}, ExecutionID: "attempt"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	incorrect := start
@@ -219,7 +250,7 @@ func TestDiscoveryRejectsConflictingTargetIdentity(t *testing.T) {
 func TestDiscoveryRecordsGenericResources(t *testing.T) {
 	ledger := New("attempt")
 	start := core.Resource{Source: "external", Kind: "Volume", Name: "data", UID: "shared-id"}
-	if err := ledger.Observe(ResourceAdded, Observation{ResourceMetadata: ResourceMetadata{Resource: start}, ExecutionID: "attempt"}, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventUpsert, Observation{ResourceMetadata: ResourceMetadata{Resource: start}, ExecutionID: "attempt"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	related := core.Resource{Source: "another-source", Kind: "Snapshot", Namespace: "work", Name: "snap", UID: start.UID}
@@ -236,7 +267,7 @@ func TestDiscoveryRecordsGenericResources(t *testing.T) {
 func TestDiscoveryRejectsConflictingResourcesAndMissingTargets(t *testing.T) {
 	ledger := New("attempt")
 	start := core.Resource{Source: "external", Kind: "Volume", Name: "data", UID: "volume"}
-	if err := ledger.Observe(ResourceAdded, Observation{ResourceMetadata: ResourceMetadata{Resource: start}, ExecutionID: "attempt"}, time.Now()); err != nil {
+	if err := ledger.Observe(core.EventUpsert, Observation{ResourceMetadata: ResourceMetadata{Resource: start}, ExecutionID: "attempt"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	related := core.Resource{Source: "external", Kind: "Snapshot", Name: "snap", UID: "snapshot"}
@@ -256,36 +287,37 @@ func TestDiscoveryRejectsConflictingResourcesAndMissingTargets(t *testing.T) {
 	}
 }
 
-type discoveryRecorderFunc func(context.Context, DiscoveryResult) error
-
-func (f discoveryRecorderFunc) RecordDiscovery(ctx context.Context, result DiscoveryResult) ([]core.Resource, error) {
-	return result.Resources, f(ctx, result)
+type testTypedTracker struct {
+	core.Tracker[K8sKey]
+	track func(core.Resource)
 }
 
-type resourceTrackerFunc func(context.Context, core.Resource) error
+func (t testTypedTracker) TrackObject(_ context.Context, key K8sKey) error {
+	t.track(key.resource())
+	return nil
+}
 
-func (f resourceTrackerFunc) Track(ctx context.Context, ref core.Resource) error {
-	return f(ctx, ref)
+func testOrchestrator(execution *ExecutionInventory, discovery Discovery, track func(core.Resource)) *core.Orchestrator[K8sKey] {
+	brain := &Korrel8rBrain{Discovery: discovery, reader: execution.coordinator, record: execution.RecordDiscovery}
+	return core.NewOrchestrator(testTypedTracker{track: track}, brain, core.NewMemoryLedger[K8sKey]())
 }
 
 func TestDiscoveryTracksConfirmedResourcesDespiteCoverageError(t *testing.T) {
 	resource := core.Resource{Source: kubernetesSource, Kind: "VolumeAttachment", Name: "va-a", UID: "uid-a"}
 	coverageErr := errors.New("attachment for PV b is missing")
 	recorded, tracked := false, false
-	worker := discoveryWorker{
-		discovery: discoveryFunc(func(context.Context, core.Resource) (DiscoveryResult, error) {
+	brain := &Korrel8rBrain{
+		Discovery: discoveryFunc(func(context.Context, core.Resource) (DiscoveryResult, error) {
 			return DiscoveryResult{Resources: []core.Resource{resource}}, coverageErr
 		}),
-		recorder: discoveryRecorderFunc(func(_ context.Context, result DiscoveryResult) error {
+		record: func(_ context.Context, result DiscoveryResult) ([]core.Resource, error) {
 			recorded = len(result.Resources) == 1 && result.Resources[0] == resource
-			return nil
-		}),
-		tracker: resourceTrackerFunc(func(_ context.Context, found core.Resource) error {
-			tracked = found == resource
-			return nil
-		}),
+			return result.Resources, nil
+		},
 	}
-	err := worker.discoverOnce(t.Context(), core.Resource{})
+	tracker := testTypedTracker{track: func(found core.Resource) { tracked = found == resource }}
+	orchestrator := core.NewOrchestrator(tracker, brain, core.NewMemoryLedger[K8sKey]())
+	err := orchestrator.Spread(t.Context(), K8sKey{})
 	if !recorded || !tracked || !errors.Is(err, coverageErr) {
 		t.Fatalf("recorded=%v tracked=%v error=%v", recorded, tracked, err)
 	}
@@ -294,14 +326,14 @@ func TestDiscoveryTracksConfirmedResourcesDespiteCoverageError(t *testing.T) {
 func TestCleanupDeadlineDoesNotWaitForBackgroundRefresh(t *testing.T) {
 	ledger := New("attempt")
 	survivor := core.Resource{Source: kubernetesSource, Kind: "PersistentVolume", Name: "disk", UID: "disk"}
-	if err := ledger.Observe(ResourceAdded, Observation{
+	if err := ledger.Observe(core.EventUpsert, Observation{
 		ResourceMetadata: ResourceMetadata{Resource: survivor},
 		ExecutionID:      "attempt",
 	}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	execution := testExecution(t, ledger)
-	session, err := (&Tracker{}).NewSession(t.Context(), kubernetesTranslator{execution.coordinator})
+	session, err := (&Tracker{}).NewSession(t.Context(), fixtureTracker(execution.coordinator))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,24 +370,24 @@ func TestPeriodicDiscoveryIncludesDeletionBeforeFirstTick(t *testing.T) {
 		var lookups atomic.Int32
 		discovery := readerDiscovery(func(_ context.Context, src core.Resource, reader ResourceReader) (DiscoveryResult, error) {
 			r, ok := reader.GetByID(src.Source, src.UID)
-			if !ok || !r.Deleted || r.UID != "short-lived" {
+			if !ok || !r.DeleteObserved || r.UID != "short-lived" {
 				t.Errorf("expected deleted record, got %+v", r)
 			}
 			lookups.Add(1)
 			return DiscoveryResult{}, nil
 		})
 		c.call(func(s *executionState) {
-			execution.startDiscovery(s, discovery, func(history, changed []Record) []DiscoveryRequest {
+			execution.startDiscovery(s, testOrchestrator(execution, discovery, nil).Spread, func(history, changed []Record) []DiscoveryRequest {
 				return kubernetesDiscoveryRequests(history, changed, nil)
 			})
 		})
 		item := Observation{ExecutionID: "attempt", ResourceMetadata: ResourceMetadata{
 			Resource: core.Resource{Source: "example", Kind: "Disk", Name: "disk", UID: "short-lived"}, ResourceVersion: "1",
 		}}
-		if err := c.Observe(ResourceAdded, item, false, time.Now()); err != nil {
+		if err := observeForTest(c, core.EventUpsert, item, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		if err := c.Missing(item.Resource(), time.Now()); err != nil {
+		if err := missingForTest(c, item.Resource(), time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)

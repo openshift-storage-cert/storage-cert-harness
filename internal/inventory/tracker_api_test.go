@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -14,9 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -148,9 +150,16 @@ func (e *ExecutionInventory) TrackFixture(t *testing.T, obj apiObject) {
 	t.Helper()
 	target := fixtureRef(obj)
 	target.UID = ""
-	if err := e.coordinator.session.Track(t.Context(), target); err != nil {
+	requestDiscoveryLookup(t, e.coordinator.session, target)
+}
+
+func requestDiscoveryLookup(t *testing.T, session KubernetesSession, target core.Resource) {
+	t.Helper()
+	kind, err := session.ResolveKind(target)
+	if err != nil {
 		t.Fatal(err)
 	}
+	session.Request(TrackedLookup{Kind: kind, Namespace: target.Namespace, Name: target.Name, ExpectedUID: types.UID(target.UID), discovered: true})
 }
 
 // Each session opens one continuous watch per namespaced kind in each workload namespace.
@@ -177,20 +186,28 @@ func (f *TrackerTestAPI) serve(kind schema.GroupVersionKind, w http.ResponseWrit
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	fieldSelector, err := fields.ParseSelector(r.URL.Query().Get("fieldSelector"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	_, named := fieldSelector.RequiresExactMatch("metadata.name")
 	matches := func(raw runtime.Object) bool {
 		obj := raw.(apiObject)
-		return selector.Matches(labels.Set(obj.GetLabels())) && obj.GetObjectKind().GroupVersionKind() == kind && (r.PathValue("ns") == "" || r.PathValue("ns") == obj.GetNamespace())
+		return fieldSelector.Matches(fields.Set{"metadata.name": obj.GetName()}) && selector.Matches(labels.Set(obj.GetLabels())) && obj.GetObjectKind().GroupVersionKind() == kind && (r.PathValue("ns") == "" || r.PathValue("ns") == obj.GetNamespace())
 	}
 	enc := json.NewEncoder(w)
 	f.mu.Lock()
-	if f.scopes[kind] && r.PathValue("ns") == "" {
+	if f.scopes[kind] && r.PathValue("ns") == "" && !named {
 		f.unscoped++
 	}
 	if r.URL.Query().Get("watch") != "true" {
 		defer f.mu.Unlock()
-		n := f.requests[kind]
-		n.lists++
-		f.requests[kind] = n
+		if !named {
+			n := f.requests[kind]
+			n.lists++
+			f.requests[kind] = n
+		}
 		list := metav1.List{TypeMeta: metav1.TypeMeta{APIVersion: kind.GroupVersion().String(), Kind: kind.Kind + "List"}, ListMeta: metav1.ListMeta{ResourceVersion: strconv.Itoa(f.version)}, Items: []runtime.RawExtension{}}
 		for _, obj := range f.live {
 			if matches(obj) {
@@ -200,11 +217,13 @@ func (f *TrackerTestAPI) serve(kind schema.GroupVersionKind, w http.ResponseWrit
 		_ = enc.Encode(list)
 		return
 	}
-	n := f.requests[kind]
-	n.watches++
-	f.requests[kind] = n
+	if !named {
+		n := f.requests[kind]
+		n.watches++
+		f.requests[kind] = n
+		defer func() { f.mu.Lock(); defer f.mu.Unlock(); n := f.requests[kind]; n.closed++; f.requests[kind] = n }()
+	}
 	f.mu.Unlock()
-	defer func() { f.mu.Lock(); defer f.mu.Unlock(); n := f.requests[kind]; n.closed++; f.requests[kind] = n }()
 	version, err := strconv.Atoi(r.URL.Query().Get("resourceVersion"))
 	if err != nil {
 		http.Error(w, "invalid resourceVersion", 400)

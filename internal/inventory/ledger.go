@@ -1,5 +1,5 @@
-// Package inventory records resource observations for an execution.
-package inventory
+// Package k8s records Kubernetes observations for an execution.
+package k8s
 
 import (
 	"fmt"
@@ -8,14 +8,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-)
-
-type ResourceEventType string
-
-const (
-	ResourceAdded   ResourceEventType = "ADDED"
-	ResourceUpdated ResourceEventType = "MODIFIED"
-	ResourceDeleted ResourceEventType = "DELETED"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // ResourceReader returns detached records, including deleted resources.
@@ -27,7 +20,7 @@ type ResourceReader interface {
 type Record struct {
 	Observation
 	FirstSeen, LastSeen    time.Time
-	Deleted                bool
+	DeleteObserved         bool // A delete event or confirmed absence of this UID, including replacement.
 	PresentBeforeExecution bool
 	NamespaceUID           string
 	Evidence               string
@@ -35,11 +28,11 @@ type Record struct {
 }
 
 // SourceData copies the sanitized fields only when discovery needs them.
-func (r Record) SourceData() SourcePayload {
+func (r Record) SourceData() runtime.Object {
 	if r.payload == nil {
 		return nil
 	}
-	return r.payload.Clone()
+	return r.payload.DeepCopyObject()
 }
 
 // Resource returns the shared resource representation of this record.
@@ -55,6 +48,10 @@ func (l *Ledger) GetByID(source, uid string) (Record, bool) {
 	if !ok {
 		return Record{}, false
 	}
+	item, _ := l.items.Get(k8sKey(r.ResourceMetadata.Resource))
+	r.DeleteObserved = item.State == core.StateDeleted
+	r.DeletionTimestamp = item.DeletionTimestamp
+	r.Finalizers = item.Diagnostics
 	r.ResourceMetadata = r.clone()
 	r.Relationships = slices.Clone(r.Relationships)
 	r.Consumes = slices.Clone(r.Consumes)
@@ -87,13 +84,19 @@ func (l *Ledger) List() []Record {
 type Ledger struct {
 	executionID string
 	objects     map[resourceID]Record
+	items       *core.MemoryLedger[K8sKey]
+	pipeline    *core.Orchestrator[K8sKey]
 	byName      map[ledgerKey][]resourceID
 	gaps        map[ResourceKind]string
-	lookupGaps  []string
 }
 
 func New(executionID string) *Ledger {
-	return &Ledger{executionID: executionID, objects: make(map[resourceID]Record), byName: make(map[ledgerKey][]resourceID), gaps: make(map[ResourceKind]string)}
+	items := core.NewMemoryLedger[K8sKey]()
+	return &Ledger{
+		executionID: executionID, objects: make(map[resourceID]Record),
+		items: items, pipeline: core.NewOrchestrator[K8sKey](nil, nil, items),
+		byName: make(map[ledgerKey][]resourceID), gaps: make(map[ResourceKind]string),
+	}
 }
 
 // ExecutionID identifies the execution associated with this ledger.
@@ -101,13 +104,13 @@ func (l *Ledger) ExecutionID() string {
 	return l.executionID
 }
 
-// CoverageGaps returns recorded collection and lookup errors.
-func (l *Ledger) CoverageGaps() (map[ResourceKind]string, []string) {
+// CoverageGaps returns collections with gaps in their observation history.
+func (l *Ledger) CoverageGaps() map[ResourceKind]string {
 	gaps := make(map[ResourceKind]string, len(l.gaps))
 	for kind, reason := range l.gaps {
 		gaps[kind] = reason
 	}
-	return gaps, slices.Clone(l.lookupGaps)
+	return gaps
 }
 
 // RecordGap stores a coverage gap and the attribution evidence supplied by the resolver.
@@ -127,40 +130,37 @@ func (l *Ledger) RecordGap(resource ResourceKind, reason string, attributed []Re
 	l.gaps[resource] = reason
 }
 
-// Seed records a UID from the pre-execution list so it stays excluded from this execution’s inventory.
-func (l *Ledger) Seed(object LedgerObject, at time.Time) error {
-	return l.record(ResourceAdded, object, at, true)
+// Seed records a UID from the pre-execution list.
+func (l *Ledger) Seed(facts Observation, at time.Time) error {
+	return l.record(objectEvent(core.EventUpsert, facts), facts, at, true)
 }
 
-// Observe consumes one collection's watch events in stream order.
-func (l *Ledger) Observe(event ResourceEventType, object LedgerObject, at time.Time) error {
-	switch event {
-	case ResourceAdded, ResourceUpdated, ResourceDeleted:
-	default:
-		return fmt.Errorf("unknown inventory event %q", event)
+// Observe records a lifecycle event with its Kubernetes evidence.
+func (l *Ledger) Observe(kind core.EventType, facts Observation, at time.Time) error {
+	if kind != core.EventUpsert && kind != core.EventDelete {
+		return fmt.Errorf("invalid object event %d", kind)
 	}
-	return l.record(event, object, at, false)
+	return l.record(objectEvent(kind, facts), facts, at, false)
+}
+
+func objectEvent(kind core.EventType, facts Observation) core.Event[K8sKey] {
+	item := toItem(facts)
+	if kind == core.EventDelete {
+		item.State = core.StateDeleted
+	}
+	return core.Event[K8sKey]{Type: kind, Key: item.Key, Item: item}
 }
 
 // ObserveMissingResource marks one source's resource as deleted.
 func (l *Ledger) ObserveMissingResource(source, uid string, at time.Time) error {
 	record, ok := l.GetByID(source, uid)
-	if !ok || record.Deleted {
+	if !ok || record.DeleteObserved {
 		return nil
 	}
-	return l.Observe(ResourceDeleted, record.Observation, at)
+	return l.Observe(core.EventDelete, record.Observation, at)
 }
 
-func (l *Ledger) SetLookupGaps(gaps []string) {
-	l.lookupGaps = slices.Clone(gaps)
-}
-
-func (l *Ledger) record(event ResourceEventType, object LedgerObject, at time.Time, presentBeforeExecution bool) error {
-	if object == nil {
-		return fmt.Errorf("missing resource")
-	}
-	o := object.LedgerData()
-
+func (l *Ledger) record(event core.Event[K8sKey], o Observation, at time.Time, presentBeforeExecution bool) error {
 	if o.UID == "" || o.Name == "" {
 		return fmt.Errorf("object has no identity")
 	}
@@ -174,19 +174,22 @@ func (l *Ledger) record(event ResourceEventType, object LedgerObject, at time.Ti
 	if exists && ((e.Source != o.Source || e.APIVersion != o.APIVersion || e.Kind != o.Kind) || e.Name != o.Name || e.Namespace != o.Namespace) {
 		return fmt.Errorf("identity changed for UID %s", o.UID)
 	}
-	if e.Deleted && event != ResourceDeleted {
+	prior, _ := l.items.Get(event.Key)
+	if prior.State == core.StateDeleted && event.Type != core.EventDelete {
 		return nil
 	}
 	o.ResourceMetadata = o.clone()
 	o.Relationships = slices.Clone(o.Relationships)
 	if o.payload != nil {
-		o.payload = o.payload.Clone()
+		o.payload = o.payload.DeepCopyObject()
 	} else {
 		o.payload = e.payload
 	}
+	l.pipeline.Apply(event)
+	o.DeletionTimestamp = nil
+	o.Finalizers = nil
 	e.Observation = o
 	e.LastSeen = at
-	e.Deleted = event == ResourceDeleted
 	e.PresentBeforeExecution = e.PresentBeforeExecution || presentBeforeExecution
 	l.objects[id] = e
 	return nil

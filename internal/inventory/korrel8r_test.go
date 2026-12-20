@@ -1,4 +1,4 @@
-package inventory_test
+package k8s_test
 
 import (
 	"fmt"
@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
+	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/korrel8r"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -25,7 +25,7 @@ func serviceDiscovery(t *testing.T) (*inventory.TrackerTestAPI, *korrel8r.Discov
 	return api, d
 }
 
-func recordSource(t *testing.T, l *inventory.Ledger, event inventory.ResourceEventType, data string) {
+func recordSource(t *testing.T, l *inventory.Ledger, event core.EventType, data string) {
 	t.Helper()
 	var o unstructured.Unstructured
 	if err := o.UnmarshalJSON([]byte(data)); err != nil {
@@ -35,7 +35,7 @@ func recordSource(t *testing.T, l *inventory.Ledger, event inventory.ResourceEve
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.Observe(event, item, time.Now()); err != nil {
+	if err := l.Observe(event, item.Evidence(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -70,7 +70,7 @@ func TestPVCDiscovery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			api, d := serviceDiscovery(t)
 			ledger := inventory.New("test")
-			recordSource(t, ledger, inventory.ResourceAdded, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim"},"spec":{"volumeName":"pv-a"}}`)
+			recordSource(t, ledger, core.EventUpsert, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim"},"spec":{"volumeName":"pv-a"}}`)
 			publishObject(t, api, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim"},"spec":{"volumeName":"pv-a"}}`)
 			if tc.ref != "" {
 				publishObject(t, api, fmt.Sprintf(`{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"pv-a","uid":"pv"},"spec":{"claimRef":{"name":%q,"namespace":"work","uid":%q}}}`, tc.ref, tc.refUID))
@@ -91,7 +91,7 @@ func TestPVCDiscovery(t *testing.T) {
 func TestSnapshotContentDiscovery(t *testing.T) {
 	api, d := serviceDiscovery(t)
 	ledger := inventory.New("test")
-	recordSource(t, ledger, inventory.ResourceAdded, `{"apiVersion":"snapshot.storage.k8s.io/v1","kind":"VolumeSnapshot","metadata":{"name":"snap","namespace":"work","uid":"snap-uid"},"status":{"boundVolumeSnapshotContentName":"content-a"}}`)
+	recordSource(t, ledger, core.EventUpsert, `{"apiVersion":"snapshot.storage.k8s.io/v1","kind":"VolumeSnapshot","metadata":{"name":"snap","namespace":"work","uid":"snap-uid"},"status":{"boundVolumeSnapshotContentName":"content-a"}}`)
 	publishObject(t, api, `{"apiVersion":"snapshot.storage.k8s.io/v1","kind":"VolumeSnapshot","metadata":{"name":"snap","namespace":"work","uid":"snap-uid"},"status":{"boundVolumeSnapshotContentName":"content-a"}}`)
 	publishObject(t, api, `{"apiVersion":"snapshot.storage.k8s.io/v1","kind":"VolumeSnapshotContent","metadata":{"name":"content-a","uid":"content-uid"},"spec":{"volumeSnapshotRef":{"name":"snap","namespace":"work","uid":"snap-uid"}}}`)
 	result, err := d.FindRelated(t.Context(), core.Resource{Source: "kubernetes", APIVersion: "snapshot.storage.k8s.io/v1", Kind: "VolumeSnapshot", Namespace: "work", Name: "snap", UID: "snap-uid"}, ledger)
@@ -105,9 +105,9 @@ func TestStorageProfileDiscovery(t *testing.T) {
 		t.Run(owner, func(t *testing.T) {
 			api, d := serviceDiscovery(t)
 			ledger := inventory.New("test")
-			recordSource(t, ledger, inventory.ResourceAdded, `{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","metadata":{"name":"fast","uid":"class"}}`)
+			recordSource(t, ledger, core.EventUpsert, `{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","metadata":{"name":"fast","uid":"class"}}`)
 			publishObject(t, api, `{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","metadata":{"name":"fast","uid":"class"}}`)
-			recordSource(t, ledger, inventory.ResourceAdded, fmt.Sprintf(`{"apiVersion":"cdi.kubevirt.io/v1beta1","kind":"StorageProfile","metadata":{"name":"fast","uid":"profile","ownerReferences":[{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","name":"fast","uid":%q}]}}`, owner))
+			recordSource(t, ledger, core.EventUpsert, fmt.Sprintf(`{"apiVersion":"cdi.kubevirt.io/v1beta1","kind":"StorageProfile","metadata":{"name":"fast","uid":"profile","ownerReferences":[{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","name":"fast","uid":%q}]}}`, owner))
 			publishObject(t, api, fmt.Sprintf(`{"apiVersion":"cdi.kubevirt.io/v1beta1","kind":"StorageProfile","metadata":{"name":"fast","uid":"profile","ownerReferences":[{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","name":"fast","uid":%q}]}}`, owner))
 			result, err := d.FindRelated(t.Context(), core.Resource{Source: "kubernetes", APIVersion: "storage.k8s.io/v1", Kind: "StorageClass", Name: "fast", UID: "class"}, ledger)
 			if (err != nil) != (owner == "foreign") || (err == nil && (len(result.Relationships) != 1 || !result.Relationships[0].Attribution)) {
@@ -138,14 +138,14 @@ func testPodTwoClaims(t *testing.T, secondAttachment, optionalAttachment, wantFo
 	t.Helper()
 	api, d := serviceDiscovery(t)
 	ledger := inventory.New("test")
-	recordSource(t, ledger, inventory.ResourceAdded, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"app","namespace":"work","uid":"pod"},"spec":{"nodeName":"worker","volumes":[{"persistentVolumeClaim":{"claimName":"data-a"}},{"persistentVolumeClaim":{"claimName":"data-b"}}]}}`)
+	recordSource(t, ledger, core.EventUpsert, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"app","namespace":"work","uid":"pod"},"spec":{"nodeName":"worker","volumes":[{"persistentVolumeClaim":{"claimName":"data-a"}},{"persistentVolumeClaim":{"claimName":"data-b"}}]}}`)
 	publishObject(t, api, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"app","namespace":"work","uid":"pod"},"spec":{"nodeName":"worker","volumes":[{"persistentVolumeClaim":{"claimName":"data-a"}},{"persistentVolumeClaim":{"claimName":"data-b"}}]}}`)
 	attachmentNames := map[string]string{
 		"a": "csi-d51b9258be5534eb3a32d512026b53a41d1ff4779af41e8081ccc91d6a6141c8",
 		"b": "csi-40f67f80ed8905f8f9740c047e94d798bdb7ce94110eaae35e944f663e90b716",
 	}
 	for _, id := range []string{"a", "b"} {
-		recordSource(t, ledger, inventory.ResourceAdded, fmt.Sprintf(`{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data-%[1]s","namespace":"work","uid":"claim-%[1]s"},"spec":{"volumeName":"disk-%[1]s"}}`, id))
+		recordSource(t, ledger, core.EventUpsert, fmt.Sprintf(`{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data-%[1]s","namespace":"work","uid":"claim-%[1]s"},"spec":{"volumeName":"disk-%[1]s"}}`, id))
 		publishObject(t, api, fmt.Sprintf(`{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data-%[1]s","namespace":"work","uid":"claim-%[1]s"},"spec":{"volumeName":"disk-%[1]s"}}`, id))
 		publishObject(t, api, fmt.Sprintf(`{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"disk-%[1]s","uid":"pv-%[1]s"},"spec":{"claimRef":{"name":"data-%[1]s","namespace":"work","uid":"claim-%[1]s"},"csi":{"driver":"driver","volumeHandle":"handle-%[1]s"}}}`, id))
 		if id == "a" || secondAttachment {
@@ -205,7 +205,7 @@ func TestDiscoveryUsesObservedBindingAfterSourceDisappears(t *testing.T) {
 					if binding.sourceKind == "VolumeSnapshot" {
 						fields = `"status":{"boundVolumeSnapshotContentName":"dependent"}`
 					}
-					recordSource(t, ledger, inventory.ResourceDeleted, fmt.Sprintf(`{"apiVersion":%q,"kind":%q,"metadata":{"name":"source","namespace":"work","uid":"original"},%s}`, binding.sourceVersion, binding.sourceKind, fields))
+					recordSource(t, ledger, core.EventDelete, fmt.Sprintf(`{"apiVersion":%q,"kind":%q,"metadata":{"name":"source","namespace":"work","uid":"original"},%s}`, binding.sourceVersion, binding.sourceKind, fields))
 					result, err := d.FindRelated(t.Context(), start, ledger)
 					if (err != nil) != tc.wantErr || (len(result.Resources) == 1) != tc.wantResource {
 						t.Fatalf("result=%+v error=%v", result, err)
@@ -226,8 +226,8 @@ func TestDiscoveryUsesObservedPlacementAfterPodAndClaimDisappeared(t *testing.T)
 	api, d := serviceDiscovery(t)
 	ledger := inventory.New("test")
 	publishObject(t, api, `{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"disk","uid":"pv"},"spec":{"claimRef":{"name":"data","namespace":"work","uid":"claim"},"csi":{"driver":"driver","volumeHandle":"handle"}}}`)
-	recordSource(t, ledger, inventory.ResourceDeleted, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"app","namespace":"work","uid":"pod"},"spec":{"nodeName":"worker","volumes":[{"persistentVolumeClaim":{"claimName":"data"}}]}}`)
-	recordSource(t, ledger, inventory.ResourceDeleted, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim"},"spec":{"volumeName":"disk"}}`)
+	recordSource(t, ledger, core.EventDelete, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"app","namespace":"work","uid":"pod"},"spec":{"nodeName":"worker","volumes":[{"persistentVolumeClaim":{"claimName":"data"}}]}}`)
+	recordSource(t, ledger, core.EventDelete, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim"},"spec":{"volumeName":"disk"}}`)
 	result, err := d.FindRelated(t.Context(), pod, ledger)
 	if err != nil || len(result.Resources) != 1 || len(result.Followups) != 1 {
 		t.Fatalf("result = %+v, error = %v", result, err)
@@ -240,7 +240,7 @@ func TestDiscoveryUsesObservedPlacementAfterPodAndClaimDisappeared(t *testing.T)
 func TestDiscoveryPVDeletedBeforeTrackerRead(t *testing.T) {
 	api, d := serviceDiscovery(t)
 	ledger := inventory.New("test")
-	recordSource(t, ledger, inventory.ResourceAdded, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim","labels":{"storage-cert.openshift.io/execution-id":"test"}},"spec":{"volumeName":"disk"}}`)
+	recordSource(t, ledger, core.EventUpsert, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim","labels":{"storage-cert.openshift.io/execution-id":"test"}},"spec":{"volumeName":"disk"}}`)
 	pv := `{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"disk","uid":"pv"},"spec":{"claimRef":{"name":"data","namespace":"work","uid":"claim"},"csi":{"driver":"driver","volumeHandle":"handle"}}}`
 	disk := publishObject(t, api, pv)
 	claim, _ := ledger.GetByID("kubernetes", "claim")
@@ -255,7 +255,7 @@ func TestDiscoveryPVDeletedBeforeTrackerRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	recordSource(t, ledger, inventory.ResourceDeleted, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"app","namespace":"work","uid":"pod"},"spec":{"nodeName":"worker","volumes":[{"persistentVolumeClaim":{"claimName":"data"}}]}}`)
+	recordSource(t, ledger, core.EventDelete, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"app","namespace":"work","uid":"pod"},"spec":{"nodeName":"worker","volumes":[{"persistentVolumeClaim":{"claimName":"data"}}]}}`)
 	pod, _ := ledger.GetByID("kubernetes", "pod")
 	result, err = d.FindRelated(t.Context(), pod.Resource(), ledger)
 	if err != nil || len(result.Followups) != 1 || result.Followups[0].Target().Name != workerAttachmentName {
@@ -266,9 +266,9 @@ func TestDiscoveryPVDeletedBeforeTrackerRead(t *testing.T) {
 func TestDiscoveryUsesObservedPVWhenOnlyAttachmentSurvives(t *testing.T) {
 	api, d := serviceDiscovery(t)
 	ledger := inventory.New("test")
-	recordSource(t, ledger, inventory.ResourceDeleted, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"app","namespace":"work","uid":"pod"},"spec":{"nodeName":"worker","volumes":[{"persistentVolumeClaim":{"claimName":"data"}}]}}`)
-	recordSource(t, ledger, inventory.ResourceDeleted, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim"},"spec":{"volumeName":"disk"}}`)
-	recordSource(t, ledger, inventory.ResourceDeleted, `{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"disk","uid":"pv"},"spec":{"claimRef":{"name":"data","namespace":"work","uid":"claim"},"csi":{"driver":"driver","volumeHandle":"handle"}}}`)
+	recordSource(t, ledger, core.EventDelete, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"app","namespace":"work","uid":"pod"},"spec":{"nodeName":"worker","volumes":[{"persistentVolumeClaim":{"claimName":"data"}}]}}`)
+	recordSource(t, ledger, core.EventDelete, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim"},"spec":{"volumeName":"disk"}}`)
+	recordSource(t, ledger, core.EventDelete, `{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"disk","uid":"pv"},"spec":{"claimRef":{"name":"data","namespace":"work","uid":"claim"},"csi":{"driver":"driver","volumeHandle":"handle"}}}`)
 	name := workerAttachmentName
 	publishObject(t, api, fmt.Sprintf(`{"apiVersion":"storage.k8s.io/v1","kind":"VolumeAttachment","metadata":{"name":%q,"uid":"va"},"spec":{"nodeName":"worker","attacher":"driver","source":{"persistentVolumeName":"disk"}}}`, name))
 	pod, _ := ledger.GetByID("kubernetes", "pod")
@@ -287,7 +287,7 @@ func TestDiscoveryUsesObservedPVWhenOnlyAttachmentSurvives(t *testing.T) {
 func TestDiscoveryUsesObservedClaimAndReportsDeniedPV(t *testing.T) {
 	api, d := serviceDiscovery(t)
 	ledger := inventory.New("test")
-	recordSource(t, ledger, inventory.ResourceDeleted, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim"},"spec":{"volumeName":"disk"}}`)
+	recordSource(t, ledger, core.EventDelete, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"claim"},"spec":{"volumeName":"disk"}}`)
 	api.FailNamedGet(schema.FromAPIVersionAndKind("v1", "PersistentVolume"), "disk")
 	claim, _ := ledger.GetByID("kubernetes", "claim")
 	result, err := d.FindRelated(t.Context(), claim.Resource(), ledger)
@@ -300,7 +300,7 @@ func TestDiscoveryUsesObservedClaimAndReportsDeniedPV(t *testing.T) {
 func TestDiscoveryUsesObservedClassAfterBothObjectsDisappear(t *testing.T) {
 	_, d := serviceDiscovery(t)
 	ledger := inventory.New("test")
-	recordSource(t, ledger, inventory.ResourceDeleted, `{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","metadata":{"name":"fast","uid":"class"}}`)
+	recordSource(t, ledger, core.EventDelete, `{"apiVersion":"storage.k8s.io/v1","kind":"StorageClass","metadata":{"name":"fast","uid":"class"}}`)
 	start, _ := ledger.GetByID("kubernetes", "class")
 	result, err := d.FindRelated(t.Context(), start.Resource(), ledger)
 	if err != nil || len(result.Resources) != 0 {
@@ -311,7 +311,7 @@ func TestDiscoveryUsesObservedClassAfterBothObjectsDisappear(t *testing.T) {
 func TestDiscoveryUsesObservedClaimRejectsReplacementWithoutReverseUID(t *testing.T) {
 	api, d := serviceDiscovery(t)
 	ledger := inventory.New("test")
-	recordSource(t, ledger, inventory.ResourceAdded, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"first"},"spec":{"volumeName":"disk"}}`)
+	recordSource(t, ledger, core.EventUpsert, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"first"},"spec":{"volumeName":"disk"}}`)
 	publishObject(t, api, `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"data","namespace":"work","uid":"second"},"spec":{"volumeName":"disk"}}`)
 	publishObject(t, api, `{"apiVersion":"v1","kind":"PersistentVolume","metadata":{"name":"disk","uid":"pv"},"spec":{"claimRef":{"name":"data","namespace":"work"}}}`)
 	start, _ := ledger.GetByID("kubernetes", "first")

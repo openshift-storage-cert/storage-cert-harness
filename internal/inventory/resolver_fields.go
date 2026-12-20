@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"fmt"
@@ -83,11 +83,7 @@ func (o *Object) bindTo(kind schema.GroupVersionKind, ref *corev1.ObjectReferenc
 }
 
 func (v AttachmentBinding) verify(obj Observation, _ string) bool {
-	data, ok := obj.payload.(KubernetesPayload)
-	if !ok {
-		return false
-	}
-	attachment, ok := data.Object.(*storagev1.VolumeAttachment)
+	attachment, ok := obj.payload.(*storagev1.VolumeAttachment)
 	if !ok || attachment.Spec.Source.PersistentVolumeName == nil {
 		return false
 	}

@@ -1,8 +1,10 @@
-package inventory
+package k8s
 
 import (
 	"context"
 	"fmt"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
@@ -10,6 +12,7 @@ import (
 // ExecutionInventory is the handle for one attempt's tracking session.
 type ExecutionInventory struct {
 	coordinator *Coordinator
+	tracker     *K8sTracker
 	id          string
 }
 
@@ -21,29 +24,43 @@ func BeginExecution(ctx context.Context, tracker KubernetesSessionFactory, id st
 		return nil, fmt.Errorf("execution requires a tracker, ID and workload namespaces")
 	}
 	c := newCoordinator(ctx, New(id))
-	session, err := tracker.NewSession(c.ctx, kubernetesTranslator{c}, labels...)
+	watcher := newK8sTracker(c)
+	watcher.names = names
+	session, err := tracker.NewSession(c.ctx, watcher, labels...)
 	if err != nil {
 		c.Close()
 		return nil, err
 	}
 	c.session = session
-	execution := &ExecutionInventory{coordinator: c, id: id}
-	initial := make([]TrackedLookup, 0, len(names))
+	watcher.session = session
+	execution := &ExecutionInventory{coordinator: c, tracker: watcher, id: id}
+	var startErr error
 	if !c.call(func(s *executionState) {
-		if discovery != nil {
-			scope, _ := discovery.(DiscoveryScope)
-			execution.startDiscovery(s, discovery, func(history, changed []Record) []DiscoveryRequest {
-				return kubernetesDiscoveryRequests(history, changed, scope)
-			})
-		}
+		brain := &Korrel8rBrain{Discovery: discovery, reader: c, record: execution.RecordDiscovery}
+		s.pipeline = core.NewOrchestrator[K8sKey](watcher, brain, s.resolver.ledger.items)
+		s.resolver.ledger.pipeline = s.pipeline
 		for _, ns := range names {
-			initial = append(initial, s.register(lookup{kind: namespaceKind, name: ns, verify: executionVerifier{}}))
+			watcher.initial = append(watcher.initial, s.register(lookup{kind: namespaceKind, name: ns, verify: executionVerifier{}}))
+		}
+		c.objects = watcher.objects
+		c.events, startErr = s.pipeline.Start(c.ctx)
+		if startErr != nil {
+			return
+		}
+		if discovery != nil {
+			execution.startDiscovery(s, s.pipeline.Spread, func(history, changed []Record) []DiscoveryRequest {
+				return kubernetesDiscoveryRequests(history, changed, discovery)
+			})
 		}
 	}) {
 		c.Close()
 		return nil, c.ctx.Err()
 	}
-	if err := session.Start(names, initial); err != nil {
+	if startErr != nil {
+		c.Close()
+		return nil, startErr
+	}
+	if err := <-watcher.started; err != nil {
 		c.Close()
 		return nil, err
 	}
@@ -51,13 +68,10 @@ func BeginExecution(ctx context.Context, tracker KubernetesSessionFactory, id st
 }
 
 // Start discovery before the first baseline or watch callback.
-func (e *ExecutionInventory) startDiscovery(s *executionState, discovery Discovery, reconcile func(history, changed []Record) []DiscoveryRequest) {
+func (e *ExecutionInventory) startDiscovery(s *executionState, spread func(context.Context, K8sKey) error, reconcile func(history, changed []Record) []DiscoveryRequest) {
 	c := e.coordinator
 	worker := &discoveryWorker{
-		discovery: discovery,
-		reader:    c,
-		recorder:  e,
-		tracker:   c.session,
+		spread:    spread,
 		reconcile: reconcile,
 		notify:    func() { c.call((*executionState).signal) },
 		pending:   make(map[resourceID]core.Resource),
@@ -82,6 +96,9 @@ func (e *ExecutionInventory) WatchCollection(resource core.Resource) error {
 	kind, err := session.ResolveKind(resource)
 	if err != nil {
 		return err
+	}
+	if e.tracker != nil {
+		return e.tracker.followRule(e.coordinator.ctx, K8sRule{Namespace: resource.Namespace, GVKs: []schema.GroupVersionKind{kind}}, ExecutionLabel+"="+e.id)
 	}
 	return session.Watch(resource.Namespace, kind, ExecutionLabel+"="+e.id)
 }
