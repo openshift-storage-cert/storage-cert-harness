@@ -105,10 +105,10 @@ func parseCollectedFIO(collected fioCollectedResults, raw []byte, trID string) (
 	if err := json.Unmarshal(collected.Summary, &summary); err != nil {
 		return nil, fmt.Errorf("virtbench: parse fio summary: %w", err)
 	}
-	if summary.TotalVMs == 0 {
+	if summary.TotalVMs <= 0 {
 		return nil, fmt.Errorf("virtbench: fio summary reports 0 VMs")
 	}
-	if summary.Successful+summary.Failed != summary.TotalVMs {
+	if summary.Successful < 0 || summary.Failed < 0 || summary.Successful+summary.Failed != summary.TotalVMs {
 		return nil, fmt.Errorf("virtbench: fio summary counts are inconsistent")
 	}
 	metrics := fioRunMetrics(summary)
@@ -166,7 +166,8 @@ func parseFIORaw(data []byte, trID string) ([]core.TestResult, error) {
 	}
 
 	return []core.TestResult{{
-		TRID: trID,
+		ObservedParams: map[string]any{"num_vms": 1},
+		TRID:           trID,
 		Metrics: []core.Metric{
 			{Name: "read_latency", Value: readP99 / 1e6, Unit: "ms", Percentile: "p99"},
 			{Name: "write_latency", Value: writeP99 / 1e6, Unit: "ms", Percentile: "p99"},
@@ -220,11 +221,9 @@ type summaryMetric struct {
 	Count  int      `json:"count"`
 }
 
-// detailEntry is one per-VM row from the datasource-clone detailed results file
-// (utils/common.py save_results detailed JSON). Only clone_duration_sec is read;
-// the summary file carries avg/max/min, this file carries the raw samples a
-// percentile needs.
+// detailEntry is one per-VM row from the datasource-clone details file.
 type detailEntry struct {
+	Namespace        string   `json:"namespace"`
 	CloneDurationSec *float64 `json:"clone_duration_sec"`
 }
 
@@ -314,8 +313,11 @@ func parseSummary(metricBase map[string]string, metricOrder []string, data []byt
 	if err := json.Unmarshal(data, &s); err != nil {
 		return nil, fmt.Errorf("virtbench: parse summary: %w", err)
 	}
-	if s.TotalVMs == 0 {
+	if s.TotalVMs <= 0 {
 		return nil, fmt.Errorf("virtbench: summary reports 0 VMs (no data to grade)")
+	}
+	if s.Successful < 0 || s.Failed < 0 || s.Successful+s.Failed != s.TotalVMs {
+		return nil, fmt.Errorf("virtbench: inconsistent VM population: total=%d successful=%d failed=%d", s.TotalVMs, s.Successful, s.Failed)
 	}
 
 	byName := make(map[string]summaryMetric, len(s.Metrics))
@@ -365,25 +367,37 @@ func parseSummary(metricBase map[string]string, metricOrder []string, data []byt
 	}}, nil
 }
 
-// ClonePercentiles computes percentile metrics for clone_duration from the per-VM
-// detailed results array. Each label in pcts (e.g. "p99") becomes one
-// clone_duration@<pct> metric (unit s). Returns nil when the file has no samples.
+// ClonePercentiles computes clone-duration percentiles from distinct per-VM samples.
 func ClonePercentiles(data []byte, pcts []string) ([]core.Metric, error) {
+	metrics, _, err := clonePercentiles(data, pcts)
+	return metrics, err
+}
+
+func clonePercentiles(data []byte, pcts []string) ([]core.Metric, int, error) {
 	if len(data) == 0 {
-		return nil, nil
+		return nil, 0, nil
 	}
 	var rows []detailEntry
 	if err := json.Unmarshal(data, &rows); err != nil {
-		return nil, fmt.Errorf("virtbench: parse detailed results: %w", err)
+		return nil, 0, fmt.Errorf("virtbench: parse detailed results: %w", err)
 	}
 	var samples []float64
+	seen := make(map[string]bool, len(rows))
 	for _, r := range rows {
-		if r.CloneDurationSec != nil {
-			samples = append(samples, *r.CloneDurationSec)
+		if r.CloneDurationSec == nil {
+			continue
 		}
+		if strings.TrimSpace(r.Namespace) == "" {
+			return nil, 0, fmt.Errorf("virtbench: clone sample missing VM namespace")
+		}
+		if seen[r.Namespace] {
+			return nil, 0, fmt.Errorf("virtbench: duplicate clone sample for VM namespace %q", r.Namespace)
+		}
+		seen[r.Namespace] = true
+		samples = append(samples, *r.CloneDurationSec)
 	}
 	if len(samples) == 0 {
-		return nil, nil
+		return nil, 0, nil
 	}
 	sort.Float64s(samples)
 	var out []core.Metric
@@ -394,7 +408,7 @@ func ClonePercentiles(data []byte, pcts []string) ([]core.Metric, error) {
 		}
 		out = append(out, core.Metric{Name: "clone_duration", Percentile: p, Value: percentile(samples, frac), Unit: "s"})
 	}
-	return out, nil
+	return out, len(samples), nil
 }
 
 // parsePercentile turns a "pNN" label into a 0..1 fraction ("p99" -> 0.99).
@@ -487,6 +501,22 @@ func ParseDrain(data []byte, trID string) ([]core.TestResult, error) {
 	total, ok := before[target]
 	if !ok || total == 0 {
 		return nil, fmt.Errorf("virtbench: no VMs on target node %q in the BEFORE distribution (nothing to grade)", target)
+	}
+	beforeTotal, afterTotal := 0, 0
+	for _, count := range before {
+		if count < 0 {
+			return nil, fmt.Errorf("virtbench: invalid BEFORE VM population")
+		}
+		beforeTotal += count
+	}
+	for _, count := range after {
+		if count < 0 {
+			return nil, fmt.Errorf("virtbench: invalid AFTER VM population")
+		}
+		afterTotal += count
+	}
+	if len(after) == 0 || afterTotal < beforeTotal {
+		return nil, fmt.Errorf("virtbench: AFTER distribution does not account for the original VM population")
 	}
 	remaining := after[target]
 	evacuated := total - remaining
@@ -680,8 +710,9 @@ func ParseDiskOps(data []byte, trID string) ([]core.TestResult, error) {
 	}
 
 	return []core.TestResult{{
-		TRID:    trID,
-		Metrics: metrics,
-		Native:  native,
+		ObservedParams: map[string]any{"count": d.Summary.TotalVMs},
+		TRID:           trID,
+		Metrics:        metrics,
+		Native:         native,
 	}}, nil
 }

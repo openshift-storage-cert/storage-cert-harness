@@ -190,20 +190,30 @@ func TestPVCDensityCatalogGrading(t *testing.T) {
 		name               string
 		gate               float64
 		failedJob          bool
+		unverified         bool
 		wantSLA, wantCheck core.Outcome
 	}{
 		// synthetic pass/fail boundaries around the fixture's one-second latency.
-		{"pass", 2, false, core.OutcomePass, core.OutcomePass},
+		{"pass", 2, false, false, core.OutcomePass, core.OutcomeSkip},
 		// synthetic fail boundary.
-		{"latency failure", 0.5, false, core.OutcomeFail, core.OutcomePass},
+		{"latency failure", 0.5, false, false, core.OutcomeFail, core.OutcomeSkip},
 		// synthetic successful latency with failed workload.
-		{"job failure", 2, true, core.OutcomePass, core.OutcomeFail},
+		{"job failure", 2, true, false, core.OutcomeFail, core.OutcomeFail},
+		{"readiness unchecked", 2, false, true, core.OutcomeFail, core.OutcomeFail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			gate = tc.gate
 			data["jobSummary.json"] = mustRead(t, "pvc-density", "jobSummary.json")
 			if tc.failedJob {
 				data["jobSummary.json"] = mustRead(t, "pvc-density", "jobSummary-fail.json")
+			}
+			if tc.unverified {
+				var summaries []jobSummary
+				if err := json.Unmarshal(data["jobSummary.json"], &summaries); err != nil {
+					t.Fatal(err)
+				}
+				summaries[0].JobConfig.WaitWhenFinished = false
+				data["jobSummary.json"], _ = json.Marshal(summaries)
 			}
 			res, err := ParseResults(WorkloadPVCDensity, tr.ID, data)
 			if err != nil {

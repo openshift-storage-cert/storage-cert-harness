@@ -2,6 +2,7 @@ package kubeburner
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"os"
@@ -104,7 +105,7 @@ func TestParseResults_TR027ReportsSnapshotsPerVolume(t *testing.T) {
 	}
 }
 
-func TestParseResults_TR027QuantilesOnlyUsesPassingJobCount(t *testing.T) {
+func TestParseResults_TR027QuantilesCannotEstablishSnapshotCount(t *testing.T) {
 	data := readFixtures(t,
 		"jobSummary.json",
 		"volumeSnapshotLatencyQuantilesMeasurement-vmsnapshot-snapshot.json")
@@ -112,14 +113,14 @@ func TestParseResults_TR027QuantilesOnlyUsesPassingJobCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseResults: %v", err)
 	}
-	if res.Native != core.OutcomePass {
-		t.Fatalf("native=%s, want pass", res.Native)
+	if res.Native != core.OutcomeFail {
+		t.Fatalf("native=%s, want fail", res.Native)
 	}
 	for _, want := range []core.Metric{
-		{Name: MetricSnapshotReadyCount, Value: 3, Unit: "count"},
-		{Name: MetricSnapshotFailedCount, Value: 0, Unit: "count"},
-		{Name: MetricSnapshotSuccessRate, Value: 100, Unit: "%"},
-		{Name: MetricSnapshotsPerVolume, Value: 3, Unit: "count"},
+		{Name: MetricSnapshotReadyCount, Value: 0, Unit: "count"},
+		{Name: MetricSnapshotFailedCount, Value: 3, Unit: "count"},
+		{Name: MetricSnapshotSuccessRate, Value: 0, Unit: "%"},
+		{Name: MetricSnapshotsPerVolume, Value: 0, Unit: "count"},
 	} {
 		if !slices.Contains(res.Metrics, want) {
 			t.Errorf("missing metric %+v in %+v", want, res.Metrics)
@@ -598,5 +599,44 @@ func TestStageConfig_PreservesLegacySnapshotJob(t *testing.T) {
 	}
 	if !strings.Contains(string(template), "name: vmsnap-{{.Replica}}") || strings.Contains(string(template), "snapshotBatch") {
 		t.Errorf("template does not preserve legacy snapshot names:\n%s", template)
+	}
+}
+
+func TestSnapshotEvidenceAcrossNamespacesAndJSON(t *testing.T) {
+	data := map[string][]byte{
+		"jobSummary.json": []byte(`[
+			{"passed":true,"jobConfig":{"name":"vmsnapshot-provision","objects":[{"replicas":1}]}},
+			{"passed":true,"elapsedTime":1,"jobConfig":{"name":"vmsnapshot-snapshot-1"}}
+		]`),
+		"volumeSnapshotLatencyMeasurement.json": []byte(`[
+			{"namespace":"ns-1","vsName":"snap","vsReadyLatency":1},
+			{"namespace":"ns-1","vsName":"snap","vsReadyLatency":1},
+			{"namespace":"ns-2","vsName":"snap","vsReadyLatency":1}
+		]`),
+	}
+	res, err := parseResults("TR-VIRT-027", data, 2)
+	if err != nil || res.Native != core.OutcomePass || res.ObservedParams["snapshot_count"] != 2 {
+		t.Fatalf("result=%+v err=%v", res, err)
+	}
+	blob, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded core.TestResult
+	if err := json.Unmarshal(blob, &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	limit := 2.0
+	tr := core.TestRequirement{ID: res.TRID, Params: map[string]any{"snapshot_count": 2, "replicas": 1},
+		SLAs: []core.SLA{{Metric: MetricSnapshotsPerVolume}},
+		Bars: []core.SLA{{Metric: MetricSnapshotsPerVolume, Unit: "count", Operator: ">=", Value: &limit,
+			When: map[string]any{"snapshot_count": 2}}},
+		Checks: []core.Check{{ID: "jobs_passed", Kind: core.CheckSuite}},
+	}
+	vs, err := (snapshotEvaluator{}).Evaluate(context.Background(), tr, decoded)
+	if err != nil || len(vs) != 3 || vs[0].Outcome != core.OutcomeSkip ||
+		vs[1].Outcome != core.OutcomePass || vs[2].Outcome != core.OutcomeSkip {
+		t.Fatalf("verdicts=%+v err=%v", vs, err)
 	}
 }
