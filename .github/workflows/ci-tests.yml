@@ -55,17 +55,14 @@ jobs:
         env:
           GOPROXY: https://proxy.golang.org,direct
           GOFLAGS: ""
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
-      # Direct tarball: gosec's install.sh resolves the tag via the unauthenticated GitHub API and fails on rate limit.
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
       - name: Install gosec
+        env:
+          GOPROXY: https://proxy.golang.org,direct
+          GOFLAGS: ""
         run: |
-          set -euo pipefail
           source ci/scripts/images.sh
-          ver="${GOSEC_VERSION#v}"
-          bindir="$(go env GOPATH)/bin"
-          mkdir -p "${bindir}"
-          curl -sSfL "https://github.com/securego/gosec/releases/download/${GOSEC_VERSION}/gosec_${ver}_linux_amd64.tar.gz" \
-            | tar xz -C "${bindir}" gosec
+          go install "github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}"
       # Avoid the upstream installer's get.trivy.dev dependency, which fails DNS resolution.
       - name: Install Trivy
         run: |

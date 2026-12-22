@@ -21,7 +21,7 @@ func TestPreflightMissingBinaryStillChecksParameters(t *testing.T) {
 	if len(findings) != 5 {
 		t.Fatalf("findings = %+v, want binary, command, storage class, and parameter checks", findings)
 	}
-	for i, level := range []string{"error", "skip", "error", "error", "error"} {
+	for i, level := range []core.FindingLevel{core.FindingLevelError, core.FindingLevelSkip, core.FindingLevelError, core.FindingLevelError, core.FindingLevelError} {
 		if findings[i].Level != level {
 			t.Errorf("check %d = %+v, want %s", i, findings[i], level)
 		}
@@ -35,10 +35,10 @@ func TestPreflightReplayReportsLiveChecksAsSkipped(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	for _, missing := range []bool{false, true} {
 		dir := t.TempDir()
-		wantLevel := "info"
+		wantLevel := core.FindingLevelInfo
 		if missing {
 			dir = filepath.Join(dir, "missing")
-			wantLevel = "error"
+			wantLevel = core.FindingLevelError
 		}
 		sc := Scenario{CommandCheck: []string{"fio", "--help"}, Preflight: drainPreflight, Validate: func(core.TestRequirement) error {
 			t.Fatal("live parameter validation called in replay")
@@ -53,7 +53,7 @@ func TestPreflightReplayReportsLiveChecksAsSkipped(t *testing.T) {
 			t.Fatalf("findings = %+v, want replay directory result and all 7 live checks", findings)
 		}
 		for _, f := range findings[1:] {
-			if f.Level != "skip" || !strings.Contains(f.Message, "replay mode") {
+			if f.Level != core.FindingLevelSkip || !strings.Contains(f.Message, "replay mode") {
 				t.Errorf("finding = %+v, want skip with replay reason", f)
 			}
 		}

@@ -37,17 +37,17 @@ func runConfigEquivalence(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
-			p := resolveParams([]core.TestRequirement{{Params: tc.Params}})
 			// The frozen cases exercise the shared template's historical total
 			// count transport, independently of TR-VIRT-010's plan API.
 			trID := ""
 			if tc.Name == "zero" {
 				trID = "TR-VIRT-027"
 			}
-			if err := p.validateFor(trID); err != nil {
+			p, err := resolveParams(core.TestRequirement{ID: trID, Params: tc.Params})
+			if err != nil {
 				t.Fatal(err)
 			}
-			rendered := []byte(renderConfig(t, p))
+			rendered := []byte(renderConfig(t, p, false))
 			docs, err := manifest.Documents(rendered)
 			if err != nil {
 				t.Fatal(err)

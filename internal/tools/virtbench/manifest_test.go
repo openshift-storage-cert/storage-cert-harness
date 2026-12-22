@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/manifest"
 )
@@ -115,6 +117,59 @@ func TestManifestAdapterSkipsNonProvisioningActions(t *testing.T) {
 	}
 }
 
+// Decode only the volume and disk settings that the FIO profiles control.
+type fioTestVolume struct {
+	Spec struct {
+		Storage struct {
+			VolumeMode string `yaml:"volumeMode"`
+		}
+	}
+}
+
+type fioTestDisk struct {
+	Name, Cache, IO string
+	Dedicated       bool `yaml:"dedicatedIOThread"`
+	Disk            struct{ Bus string }
+}
+
+type fioTestDomain struct {
+	Policy  string `yaml:"ioThreadsPolicy"`
+	Threads struct {
+		Count int `yaml:"supplementalPoolThreadCount"`
+	} `yaml:"ioThreads"`
+	Devices struct {
+		Multiqueue bool `yaml:"blockMultiQueue"`
+		Disks      []fioTestDisk
+	}
+}
+
+func readFIOSettings(t *testing.T, data []byte) (string, fioTestDomain, fioTestDisk) {
+	t.Helper()
+	var vm struct {
+		Spec struct {
+			Volumes  []fioTestVolume `yaml:"dataVolumeTemplates"`
+			Template struct {
+				Spec struct{ Domain fioTestDomain }
+			}
+		}
+	}
+	if err := yaml.Unmarshal(data, &vm); err != nil {
+		t.Fatal(err)
+	}
+	volumes := vm.Spec.Volumes
+	if len(volumes) != 2 || volumes[0].Spec.Storage.VolumeMode != "" {
+		t.Fatalf("expected root and scratch volumes with an unset root volume mode, got %+v", volumes)
+	}
+	domain := vm.Spec.Template.Spec.Domain
+	for _, disk := range domain.Devices.Disks {
+		if disk.Name == "scratchdisk" {
+			return volumes[1].Spec.Storage.VolumeMode, domain, disk
+		}
+	}
+	t.Fatal("missing scratchdisk")
+	return "", fioTestDomain{}, fioTestDisk{}
+}
+
 func TestExecVirtbenchRendersBeforeStartingProcess(t *testing.T) {
 	root := t.TempDir()
 	script := `#!/bin/sh
@@ -128,13 +183,35 @@ exit 1
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", root)
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	if err := execVirtbench(t.Context(), rc, manifestRequest{Directory: root, Args: []string{"fio", "--storage-class", "fast"}}); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(filepath.Join(root, "received.yaml"))
-	if err != nil || bytes.Contains(data, []byte("{{")) || !bytes.Contains(data, []byte("runtime=600")) {
-		t.Fatalf("process received unrendered input: %s error=%v", data, err)
+	for _, tc := range []struct {
+		name, storageType, volumeMode, policy, io, cache string
+		count                                            int
+		dedicated                                        bool
+	}{
+		{name: "default block", volumeMode: "Block", policy: "supplementalPool", io: "native", cache: "none", count: 4},
+		{name: "file", storageType: "file", volumeMode: "Filesystem", policy: "shared", io: "threads", dedicated: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Backend: &core.ResolvedBackend{StorageType: tc.storageType}}
+			request := manifestRequest{Directory: root, Args: []string{fioCommand, "--storage-class", "fast"}}
+			if err := execVirtbench(t.Context(), rc, request); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(root, "received.yaml"))
+			if err != nil || bytes.Contains(data, []byte("{{")) || !bytes.Contains(data, []byte("runtime=600")) || !bytes.Contains(data, []byte("direct=1")) {
+				t.Fatalf("process received incorrect FIO inputs: %s error=%v", data, err)
+			}
+			mode, domain, disk := readFIOSettings(t, data)
+			if mode != tc.volumeMode {
+				t.Errorf("scratch volume mode = %q, want %q", mode, tc.volumeMode)
+			}
+			if domain.Policy != tc.policy || domain.Threads.Count != tc.count || !domain.Devices.Multiqueue {
+				t.Errorf("want policy %s, %d supplemental threads and multiqueue, got %+v", tc.policy, tc.count, domain)
+			}
+			if disk.Disk.Bus != "virtio" || disk.IO != tc.io || disk.Cache != tc.cache || disk.Dedicated != tc.dedicated {
+				t.Errorf("unexpected FIO scratch disk settings: %+v", disk)
+			}
+		})
 	}
 }
 
@@ -167,7 +244,7 @@ func TestInvalidManifestNeverStartsVirtbench(t *testing.T) {
 }
 
 func TestAllOwnedTemplatesRender(t *testing.T) {
-	values, err := resolveTemplateValues("fio", []string{"--storage-class", "fast", "--vm-name", defaultVMName})
+	values, err := resolveTemplateValues("fio", []string{"--storage-class", "fast", "--vm-name", defaultVMName}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +291,7 @@ func TestTemplateValuesRejectInvalidNumbersAndMultilineSettings(t *testing.T) {
 		{"--fio-iodepth", "0"}, {"--fio-numjobs", "-1"}, {"--fio-runtime", "bad"},
 		{"--fio-size", "1G\nruntime=1"}, {"--vm-name", ""},
 	} {
-		if _, err := resolveTemplateValues("fio", args); err == nil {
+		if _, err := resolveTemplateInputs(fioCommand, args); err == nil {
 			t.Fatalf("accepted %v", args)
 		}
 	}

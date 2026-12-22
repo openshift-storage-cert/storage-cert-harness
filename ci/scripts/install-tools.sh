@@ -2,8 +2,9 @@
 # Install local CI tools. Idempotent: a second run is a no-op when versions match.
 # Does not source ci/lib.sh (that file sets GOPROXY=off, which would break go install).
 #
-# Prerequisites (not installed here): Go 1.26.9+, git, python3, pip, npm.
+# Prerequisites (not installed here): Go 1.27+, git, python3, pip, npm.
 # Podman is the default container engine; OS-package it if missing.
+# jq is required by developer smoke/image tests, but not by partner certification hosts.
 #
 # Usage:
 #   ./ci/scripts/install-tools.sh          # install only what is missing or wrong version
@@ -34,8 +35,43 @@ have() {
 	command -v "$1" >/dev/null 2>&1
 }
 
+go_version_ok() {
+	local version
+	version="$(go version 2>/dev/null || true)"
+	[[ "${version}" =~ go1\.([0-9]+) ]] && (( BASH_REMATCH[1] >= 27 ))
+}
+
 need() {
 	have "$1" || die "prerequisite not found: $1"
+}
+
+acquire_install_lock() {
+	[[ "${check_only}" -eq 1 ]] && return 0
+	local lock_root="${XDG_RUNTIME_DIR:-${HOME}/.cache}/storage-cert-harness"
+	[[ ! -L "${lock_root}" ]] || die "installer lock directory is a symlink: ${lock_root}"
+	mkdir -p "${lock_root}"
+	chmod 700 "${lock_root}"
+	if have flock; then
+		exec 9<"${lock_root}"
+		flock -w 300 9 || die "could not acquire installer lock: ${lock_root}"
+		return 0
+	fi
+	install_fallback_lock="${lock_root}/install.lock"
+	[[ ! -L "${install_fallback_lock}" ]] || die "installer lock is a symlink: ${install_fallback_lock}"
+	local deadline=$((SECONDS + 300))
+	while ! mkdir "${install_fallback_lock}" 2>/dev/null; do
+		if [[ ! -f "${install_fallback_lock}/pid" ]] || [[ ! -s "${install_fallback_lock}/pid" ]]; then
+			rmdir "${install_fallback_lock}" 2>/dev/null || true
+		elif ! kill -0 "$(<"${install_fallback_lock}/pid")" 2>/dev/null; then
+			rm -f -- "${install_fallback_lock}/pid"
+			rmdir "${install_fallback_lock}" 2>/dev/null || true
+		elif (( SECONDS >= deadline )); then
+			die "could not acquire installer lock: ${install_fallback_lock}"
+		fi
+		sleep 1
+	done
+	printf '%s\n' "$$" >"${install_fallback_lock}/pid"
+	trap 'rm -f -- "${install_fallback_lock}/pid"; rmdir -- "${install_fallback_lock}" 2>/dev/null || true' EXIT
 }
 
 # PATH or ~/.local/bin. Empty if not installed.
@@ -104,7 +140,14 @@ install_go_pkg() {
 			echo "missing  ${bin}  (need go)"
 			return
 		fi
-			die "Go 1.26.9+ is required to install ${bin}"
+		die "Go 1.27+ is required to install ${bin}"
+	fi
+	if ! go_version_ok; then
+		if [[ "${check_only}" -eq 1 ]]; then
+			echo "missing  ${bin}  (Go 1.27+ is required; found $(go version))"
+			return
+		fi
+		die "Go 1.27+ is required to install ${bin} (found $(go version))"
 	fi
 	local dest
 	dest="$(go_bin_dir)/${bin}"
@@ -126,7 +169,7 @@ install_go_pkg() {
 }
 
 # Official release binary is OK only if the pin matches and it was compiled
-# with Go >= 1.26 (go.mod). Distro copies (often go1.24) must not count.
+# with Go >= 1.27 (go.mod). Distro copies (often go1.24) must not count.
 golangci_bin_ok() {
 	local bin="$1"
 	local ver="$2"
@@ -135,7 +178,7 @@ golangci_bin_ok() {
 	out="$("${bin}" version 2>&1 || true)"
 	[[ "${out}" == *"${ver}"* ]] || return 1
 	[[ "${out}" =~ built\ with\ go1\.([0-9]+) ]] || return 1
-	[[ "${BASH_REMATCH[1]}" -ge 26 ]]
+	[[ "${BASH_REMATCH[1]}" -ge 27 ]]
 }
 
 install_golangci_lint() {
@@ -150,7 +193,7 @@ install_golangci_lint() {
 		return
 	fi
 	if [[ "${check_only}" -eq 1 ]]; then
-			echo "missing  golangci-lint  (want v${ver} built with go1.26.9+)"
+		echo "missing  golangci-lint  (want v${ver} built with go1.27+)"
 		return
 	fi
 	need curl
@@ -217,17 +260,7 @@ ensure_release_bin() {
 }
 
 install_gosec() {
-	local ver="${GOSEC_VERSION#v}"
-	local mach tar_arch
-	mach="$(uname -m)"
-	case "${mach}" in
-	x86_64 | amd64) tar_arch="linux_amd64" ;;
-	aarch64 | arm64) tar_arch="linux_arm64" ;;
-	*) die "unsupported architecture for gosec: ${mach}" ;;
-	esac
-	ensure_release_bin gosec "${ver}" \
-		"https://github.com/securego/gosec/releases/download/${GOSEC_VERSION}/gosec_${ver}_${tar_arch}.tar.gz" \
-		gosec
+	install_go_pkg gosec "github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}" "${GOSEC_VERSION}"
 }
 
 install_trivy() {
@@ -309,37 +342,27 @@ install_markdownlint() {
 	echo "ok  markdownlint-cli2  $(command -v markdownlint-cli2)"
 }
 
-install_virtbench() {
-	local ver="${VIRTBENCH_VERSION}"
-	local repo_dir="${HOME}/.local/opt/virtbench"
-	local bin="${USER_BIN}/virtbench"
-	local profile_line="export VIRTBENCH_REPO=${repo_dir}"
-
-	if have virtbench && [[ -d "${repo_dir}" ]]; then
-		echo "ok  virtbench  $(command -v virtbench)  ${ver}"
-		return
+apt_install() {
+	local package="$1"
+	local -a apt=(apt-get)
+	local attempt
+	if [[ "$(id -u)" -ne 0 ]]; then
+		have sudo || return 1
+		apt=(sudo apt-get)
 	fi
-	if [[ "${check_only}" -eq 1 ]]; then
-		echo "missing  virtbench  (want ${ver})"
-		return
-	fi
-	need curl
-	need python3
-	echo "installing virtbench ${ver}"
-	mkdir -p "${repo_dir}" "${USER_BIN}"
-	curl -sSfL "https://github.com/portworx/kubevirt-benchmark/archive/refs/tags/${ver}.tar.gz" \
-		| tar xz --strip-components=1 -C "${repo_dir}"
-	python3 -m pip install --user --quiet --disable-pip-version-check "${repo_dir}"
-	[[ -f "${bin}" ]] || ln -sf "$(python3 -m site --user-base)/bin/virtbench" "${bin}" 2>/dev/null || true
-	for rc in "${HOME}/.bashrc" "${HOME}/.bash_profile" "${HOME}/.profile"; do
-		[[ -f "${rc}" ]] || continue
-		grep -qF "VIRTBENCH_REPO" "${rc}" && continue
-		echo "${profile_line}" >>"${rc}"
-		echo "  added VIRTBENCH_REPO to ${rc}"
-		break
+	for attempt in 1 2 3 4 5; do
+		if "${apt[@]}" update -qq && "${apt[@]}" install -y "${package}"; then
+			return 0
+		fi
+		if have "${package}"; then
+			return 0
+		fi
+		if [[ "${attempt}" -lt 5 ]]; then
+			echo "warning: apt operation for ${package} failed; retrying shortly" >&2
+			sleep 3
+		fi
 	done
-	export VIRTBENCH_REPO="${repo_dir}"
-	echo "ok  virtbench  ${bin}  ${ver}  (VIRTBENCH_REPO=${repo_dir})"
+	return 1
 }
 
 install_podman() {
@@ -356,22 +379,54 @@ install_podman() {
 	fi
 	if have apt-get; then
 		echo "installing podman (apt)"
-		sudo apt-get update -qq
-		sudo apt-get install -y podman
+		apt_install podman || die "could not install podman with apt"
 		echo "ok  podman  $(command -v podman)"
 		return
 	fi
 	die "podman is the default container engine. Install it (Fedora: sudo dnf install -y podman) or set CONTAINER_ENGINE=docker|buildah"
 }
 
+install_jq() {
+	if have jq; then
+		echo "ok  jq  $(command -v jq)"
+		return
+	fi
+	if [[ "${check_only}" -eq 1 ]]; then
+		echo "missing  jq  (developer smoke/image tests require jq)"
+		return
+	fi
+	if have dnf; then
+		echo "installing jq (dnf)"
+		if have sudo; then sudo dnf install -y jq; else dnf install -y jq; fi
+	elif have apt-get; then
+		echo "installing jq (apt)"
+		apt_install jq || die "could not install jq with apt"
+	elif have brew; then
+		echo "installing jq (brew)"
+		brew install jq
+	else
+		die "jq is required by developer smoke/image tests; install it with your OS package manager"
+	fi
+	echo "ok  jq  $(command -v jq)"
+}
+
 echo "==> CI tools  $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+acquire_install_lock
 need git
 if have go; then
-	echo "ok  go  $(go version)"
+	if ! go_version_ok; then
+		if [[ "${check_only}" -eq 1 ]]; then
+			echo "missing  go  (need 1.27+; found $(go version))"
+		else
+			die "Go 1.27+ is required (found $(go version); see go.mod)"
+		fi
+	else
+		echo "ok  go  $(go version)"
+	fi
 	ensure_dir_on_path "$(go_bin_dir)"
 else
-	[[ "${check_only}" -eq 1 ]] && echo "missing  go  (need 1.26.9+)"
-	[[ "${check_only}" -eq 0 ]] && die "Go 1.26.9+ is required (see go.mod)"
+	[[ "${check_only}" -eq 1 ]] && echo "missing  go  (need 1.27+)"
+	[[ "${check_only}" -eq 0 ]] && die "Go 1.27+ is required (see go.mod)"
 fi
 ensure_dir_on_path "${USER_BIN}"
 
@@ -379,17 +434,21 @@ install_yamllint
 install_markdownlint
 install_golangci_lint
 install_actionlint
-install_go_pkg govulncheck "golang.org/x/vuln/cmd/govulncheck@latest"
+install_go_pkg govulncheck "golang.org/x/vuln/cmd/govulncheck@v1.10.0"
 install_gosec
 install_trivy
 install_dive
 install_hadolint
 install_podman
-install_virtbench
+install_jq
 
 if [[ "${check_only}" -eq 1 ]]; then
 	missing=0
-	for c in yamllint markdownlint-cli2 golangci-lint actionlint govulncheck gosec trivy dive hadolint podman go git; do
+	for c in yamllint markdownlint-cli2 golangci-lint actionlint govulncheck gosec trivy dive hadolint podman jq go git; do
+		if [[ "${c}" == "go" ]]; then
+			go_version_ok || missing=1
+			continue
+		fi
 		if [[ "${c}" == "golangci-lint" ]]; then
 			golangci_bin_ok "${USER_BIN}/golangci-lint" "${GOLANGCI_LINT_VERSION#v}" ||
 				{ have go && golangci_bin_ok "$(go_bin_dir)/golangci-lint" "${GOLANGCI_LINT_VERSION#v}"; } ||

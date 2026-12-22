@@ -50,13 +50,13 @@ See **Verify prerequisites** in [PARTNER-CERTIFICATION-GUIDE.md](PARTNER-CERTIFI
 to install missing **make**, **tar**, **curl** (when needed), and **podman**
 using **dnf** or **apt** on Linux, or **brew** on macOS. On macOS, Homebrew
 installs GNU Make as `gmake`; the script makes it available as `make` under
-`~/.local/bin`. **yq** and **jq** are downloaded from GitHub into
-**`~/.local/bin`** for your user, not `/usr/bin`. New terminals do not pick
-that up until you run
+`~/.local/bin`. **yq** is downloaded from GitHub into **`~/.local/bin`** for
+your user, not `/usr/bin`. New terminals do not pick that up until you run
 `source ./ci/scripts/partner-host-env.sh` (or put `~/.local/bin` on `PATH`).
-**git** must be installed before cloning; **oc** must be installed from Red
-Hat. Re-run `./ci/scripts/install-partner-tools.sh` if you removed
-`~/.local/bin/yq` or `~/.local/bin/jq` while testing. See
+`jq` is not required on a partner certification host: it is packaged in the
+harness image for kube-burner-ocp hooks and used by developer smoke/image
+tests. **git** must be installed before cloning; **oc** must be installed from
+Red Hat. See
 [PARTNER-CERTIFICATION-GUIDE.md](PARTNER-CERTIFICATION-GUIDE.md) Prerequisites.
 
 ---
@@ -70,7 +70,13 @@ Hat. Re-run `./ci/scripts/install-partner-tools.sh` if you removed
 ### Prerequisites
 
 - GNU Make
-- Go 1.26.9 or newer
+- Go 1.27 or newer
+- `jq` for developer smoke/image tests and CI lease helpers
+- `virtbench` only when running `bin/harness` directly outside the container
+
+Container-based runs use the virtbench binary packaged in the harness image;
+the developer installer does not install virtbench on the host. Direct host
+runs must install virtbench separately and place it on `PATH`.
 
 Verify the required tools:
 
@@ -123,8 +129,11 @@ results for submission:
   --verbose
 ```
 
-The output directory contains `report.junit.xml`, `report.junit.flat.xml`, `report.json`, `report.md`,
-and `run.log`. `run.log` contains harness log messages and stdout/stderr from
+The output directory contains `report.junit.xml`, `report.junit.flat.xml`, `report.json`, `report.md`, `report.html`,
+and `run.log`. `report.html` is updated during the run and when it finishes. It shows one row
+per TR execution, with outcome details and explicitly supplied plan/variant
+parameters; catalog defaults are omitted. Failed checks and tool results are
+distinguished from SLA failures in the row details. `run.log` contains harness log messages and stdout/stderr from
 the kube-burner and kube-burner-ocp subprocesses. virtbench output is included
 through the harness logger. During a run, progress messages show completed and
 remaining plan executions; add `--verbose` (or `-v`) to include running and

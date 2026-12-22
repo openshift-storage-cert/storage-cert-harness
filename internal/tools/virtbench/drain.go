@@ -40,36 +40,36 @@ func drainPreflight(ctx context.Context, _ *core.RunCtx, trs []core.TestRequirem
 	replay := replayDir(trs) != ""
 	_, cliErr := exec.LookPath("kubectl")
 	if replay {
-		findings = append(findings, core.Finding{Level: "skip", Message: "kubectl on PATH: replay mode"})
+		findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "kubectl on PATH: replay mode"})
 	} else if cliErr != nil {
-		findings = append(findings, core.Finding{Level: "error", Message: "kubectl not found on PATH (needed to drain the target node)"})
+		findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: "kubectl not found on PATH (needed to drain the target node)"})
 	} else {
-		findings = append(findings, core.Finding{Level: "info", Message: "kubectl found on PATH"})
+		findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: "kubectl found on PATH"})
 	}
 	for _, tr := range trs {
 		if replay {
-			findings = append(findings, core.Finding{Level: "skip", Message: tr.ID + " target_node: replay mode"})
+			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: tr.ID + " target_node: replay mode"})
 		} else if target := strParamOr(tr, "target_node", ""); target == "" {
-			findings = append(findings, core.Finding{Level: "error", Message: fmt.Sprintf("virtbench: %s requires a target_node param (the worker to drain)", tr.ID)})
+			findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: %s requires a target_node param (the worker to drain)", tr.ID)})
 		} else {
-			findings = append(findings, core.Finding{Level: "info", Message: tr.ID + " target_node=" + target})
+			findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: tr.ID + " target_node=" + target})
 		}
 	}
 	if replay {
-		return append(findings, core.Finding{Level: "skip", Message: "schedulable workers for drain: replay mode"})
+		return append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "schedulable workers for drain: replay mode"})
 	}
 	if cliErr != nil {
-		return append(findings, core.Finding{Level: "skip", Message: "schedulable workers for drain: kubectl not found on PATH"})
+		return append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "schedulable workers for drain: kubectl not found on PATH"})
 	}
 	kc := kubeconfigOf(trs)
 	schedulable, _, err := listWorkers(ctx, kc)
 	if err != nil {
-		return append(findings, core.Finding{Level: "error", Message: fmt.Sprintf("virtbench: cannot list worker nodes: %v", err)})
+		return append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: cannot list worker nodes: %v", err)})
 	}
 	if len(schedulable) < 2 {
-		findings = append(findings, core.Finding{Level: "error", Message: fmt.Sprintf("virtbench: node drain needs >=2 schedulable workers (a migration target); found %d", len(schedulable))})
+		findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: node drain needs >=2 schedulable workers (a migration target); found %d", len(schedulable))})
 	} else {
-		findings = append(findings, core.Finding{Level: "info", Message: fmt.Sprintf("virtbench: %d schedulable workers available for drain", len(schedulable))})
+		findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: fmt.Sprintf("virtbench: %d schedulable workers available for drain", len(schedulable))})
 	}
 	return findings
 }

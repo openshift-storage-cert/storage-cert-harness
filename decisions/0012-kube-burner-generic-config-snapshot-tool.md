@@ -22,7 +22,8 @@ VM/snapshot templates.
   sequential jobs, each creating one snapshot per VM and waiting before the
   next job. TR-VIRT-027 retains `snapshot_count` for its single source volume.
 - TR-VIRT-010 creates a unique namespace per execution. Its `namespace` option
-  is a prefix; teardown deletes only the namespace instance created by that run.
+  is a prefix. The adapter disables kube-burner's job-name-scoped cleanup and
+  deletes only the namespace UID it recorded, including after cancellation.
 - Take the StorageClass from the selected backend. The threshold bundle supplies
   `snapshot_ready_time@p99`; thresholds may be committed in the clear under
   ADR-0017. Parse milliseconds and use shared unit-normalized grading.

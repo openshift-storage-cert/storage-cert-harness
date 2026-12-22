@@ -51,7 +51,7 @@ Acceptable latency limits are **to-be-validated**.
 - Plan param `workload: virt-parallel` selects the subcommand
 - Native grading: all kube-burner jobs `passed` ([jobs_passed](../output-schema/harness-parsed-metrics.md))
 - Example plans: [tr-virt-019-parallel-vm-lifecycle](../plans/tr-virt-019-parallel-vm-lifecycle.md) (progressive),
-  [smoke](../plans/tr-virt-019-parallel-vm-lifecycle-smoke.md) (2 VMs, 1 iter)
+  [smoke](../plans/tr-virt-019-parallel-vm-lifecycle-smoke.md) (3 VMs, 1 iter, migration enabled)
 
 ## Cluster prerequisites
 

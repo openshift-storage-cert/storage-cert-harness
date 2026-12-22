@@ -112,7 +112,7 @@ func newRecoverCmd() *cobra.Command {
 				if outputDir == "" {
 					return fmt.Errorf("provide --report or --output")
 				}
-				reportPath = filepath.Join(outputDir, "report.json")
+				reportPath = filepath.Join(outputDir, reportJSONName)
 			}
 			rep, err := report.ReadJSON(reportPath)
 			if err != nil {

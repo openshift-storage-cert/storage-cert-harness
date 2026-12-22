@@ -43,6 +43,11 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 	if err != nil {
 		return core.Report{}, err
 	}
+	return RunResolved(ctx, cfg, selected, prov, schemaVersion, rc)
+}
+
+// RunResolved executes a selection that has already been expanded and parameterized.
+func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
 	progress := newProgressTracker(rc.Logger, selected)
 
 	var scorable []core.TestRequirement
@@ -70,7 +75,10 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 	executionStates := make(map[core.ExecutionKey]core.RunExecution, len(selected))
 	for _, tr := range selected {
 		key := core.ExecutionKey{TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario}
-		executionStates[key] = core.RunExecution{TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario, State: core.ExecutionQueued}
+		executionStates[key] = core.RunExecution{
+			TR: tr.ID, Variant: tr.Variant, Scenario: cfg.Scenario,
+			UserParameters: ReportUserParameters(tr), State: core.ExecutionQueued,
+		}
 	}
 	incidents := []core.Incident{}
 
@@ -99,8 +107,10 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 			return core.ExecutionLabel(ss[i].TR, ss[i].Variant) < core.ExecutionLabel(ss[j].TR, ss[j].Variant)
 		})
 		r.Status = status
+		metadata := rc.Metadata.Clone()
 		r.Composition = core.RunComposition{PartsCount: 1, Parts: []core.RunPart{{
 			PartID: rc.RunID, Kind: partKind, StartedAt: startedAt, Status: status,
+			Metadata: &metadata,
 		}}}
 		stateMu.Lock()
 		for _, execution := range executionStates {
@@ -359,6 +369,19 @@ func ResolveTool(tr core.TestRequirement) (stages.ToolIntegration, bool) {
 	return registry.ForTRID(tr.ID)
 }
 
+// ReportUserParameters applies the tool's sensitivity metadata before a report
+// snapshot can persist explicitly supplied values.
+func ReportUserParameters(tr core.TestRequirement) core.UserParameterList {
+	if len(tr.UserParams) == 0 {
+		return nil
+	}
+	integration, ok := ResolveTool(tr)
+	if !ok {
+		return report.FormatUserParameters(tr.UserParams)
+	}
+	return report.FormatUserParameters(tr.UserParams, integration.SensitiveParameters...)
+}
+
 func resolveTool(tr core.TestRequirement) (stages.ToolIntegration, bool) { return ResolveTool(tr) }
 
 // SelectTRs applies the filter to a TR list. Exported for CLI subcommands (list,
@@ -479,6 +502,10 @@ func applyOverrides(trs []core.TestRequirement, overrides map[string]map[string]
 		maps.Copy(merged, out[i].Params)
 		maps.Copy(merged, ov)
 		out[i].Params = merged
+		supplied := make(map[string]any, len(out[i].UserParams)+len(ov))
+		maps.Copy(supplied, out[i].UserParams)
+		maps.Copy(supplied, ov)
+		out[i].UserParams = supplied
 	}
 	return out
 }
@@ -658,10 +685,10 @@ func relativeTo(workdir string, paths []string) (kept, dropped []string) {
 const perTestTimeout = 2 * time.Hour
 
 func runJob(ctx context.Context, j job, rc *core.RunCtx, g *grader.Grader) (verdicts []core.Verdict, measurements []core.Measurement) {
-	return runJobWithTimeout(ctx, j, rc, g, perTestTimeout)
+	return runJobWithTimeout(ctx, j, rc, g, nil, perTestTimeout)
 }
 
-func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader.Grader, timeout time.Duration) (verdicts []core.Verdict, measurements []core.Measurement) {
+func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader.Grader, progress *progressTracker, timeout time.Duration) (verdicts []core.Verdict, measurements []core.Measurement) {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	// Time the whole tool run for this job and stamp it onto every verdict, so the
@@ -697,7 +724,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 			verdicts = nil
 			measurements = nil
 			for _, tr := range j.trs {
-				verdicts = append(verdicts, itemVerdicts(tr, core.OutcomeFail, fmt.Sprintf("test exceeded %s limit", timeout))...)
+				verdicts = append(verdicts, itemVerdicts(tr, core.OutcomeError, fmt.Sprintf("test exceeded %s limit", timeout))...)
 			}
 		}
 	}()
@@ -711,25 +738,64 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		if err := ctx.Err(); err != nil {
 			return errTRs(j.trs, "preflight: "+err.Error()), nil
 		}
+
+		// Collect blocked TRs and warnings
+		blocked := map[string]string{} // TR ID -> reason
 		for _, f := range findings {
 			if rc.Logger != nil && f.Level == "warn" {
 				rc.Logger.Warn("preflight: " + f.Message)
 			}
 			if f.Level == "error" {
+				if len(f.BlocksTRs) == 0 {
+					// Unscoped failure = environment-level breakage, so the whole job errors;
+					// scoped BlocksTRs failures below are per-TR skips even if they total all TRs.
+					if rc.Logger != nil {
+						rc.Logger.Error("preflight: " + f.Message)
+					}
+					return errTRs(j.trs, "preflight failed: "+f.Message), nil
+				}
+				for _, trID := range f.BlocksTRs {
+					if blocked[trID] == "" {
+						blocked[trID] = f.Message
+					} else {
+						blocked[trID] += "; " + f.Message
+					}
+				}
 				if rc.Logger != nil {
 					rc.Logger.Error("preflight: " + f.Message)
 				}
-				return errTRs(j.trs, "preflight failed: "+f.Message), nil
 			}
+		}
+
+		// Partition: blocked TRs get skip verdicts, rest continue
+		if len(blocked) > 0 {
+			var runnable []core.TestRequirement
+			for _, tr := range j.trs {
+				if reason, isBlocked := blocked[tr.ID]; isBlocked {
+					verdicts = append(verdicts, skipTR(tr, "preflight: "+reason)...)
+					if progress != nil {
+						progress.complete(tr, core.OutcomeSkip)
+					}
+				} else {
+					runnable = append(runnable, tr)
+				}
+			}
+
+			if len(runnable) == 0 {
+				return verdicts, nil // All blocked, skip rest of pipeline
+			}
+			j.trs = runnable // Continue with unblocked TRs only
 		}
 	}
 	if ti.Provisioner != nil {
 		rc.SetStage("provision", j.trs)
 		if err := ti.Provisioner.Provision(ctx, rc, bag, j.trs); err != nil {
-			return errTRs(j.trs, "provision: "+err.Error()), nil
+			verdicts = append(verdicts, errTRs(j.trs, "provision: "+err.Error())...)
+			return verdicts, nil
 		}
 		if err := ctx.Err(); err != nil {
-			return errTRs(j.trs, "provision: "+err.Error()), nil
+			verdicts = append(verdicts, errTRs(j.trs, "provision: "+err.Error())...)
+			return verdicts, nil
 		}
 	}
 	var handle stages.RunHandle
@@ -737,10 +803,12 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		rc.SetStage("run", j.trs)
 		h, err := ti.Runner.Run(ctx, rc, bag, j.trs)
 		if err != nil {
-			return errTRs(j.trs, "run: "+err.Error()), nil
+			verdicts = append(verdicts, errTRs(j.trs, "run: "+err.Error())...)
+			return verdicts, nil
 		}
 		if err := ctx.Err(); err != nil {
-			return errTRs(j.trs, "run: "+err.Error()), nil
+			verdicts = append(verdicts, errTRs(j.trs, "run: "+err.Error())...)
+			return verdicts, nil
 		}
 		handle = h
 	}
@@ -831,6 +899,11 @@ func errTR(tr core.TestRequirement, reason string) []core.Verdict {
 	return itemVerdicts(tr, core.OutcomeError, reason)
 }
 
+// skipTR yields skip verdicts for a TR blocked by preflight
+func skipTR(tr core.TestRequirement, reason string) []core.Verdict {
+	return itemVerdicts(tr, core.OutcomeSkip, reason)
+}
+
 // itemVerdicts emits one verdict per scorable item (each sla + each check) with
 // the given outcome/reason; a single "(none)" verdict if the TR has neither.
 func itemVerdicts(tr core.TestRequirement, outcome core.Outcome, reason string) []core.Verdict {
@@ -880,6 +953,9 @@ func ResolveExecutions(trs []core.TestRequirement, cfg config.Config) ([]core.Te
 			copyTR.Params = make(map[string]any, len(tr.Params)+len(v.Params))
 			maps.Copy(copyTR.Params, tr.Params)
 			maps.Copy(copyTR.Params, v.Params)
+			copyTR.UserParams = make(map[string]any, len(tr.UserParams)+len(v.Params))
+			maps.Copy(copyTR.UserParams, tr.UserParams)
+			maps.Copy(copyTR.UserParams, v.Params)
 			out = append(out, copyTR)
 		}
 	}
@@ -904,7 +980,7 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 		batch := j
 		batch.trs = []core.TestRequirement{tr}
 		progress.start(tr)
-		v, m := runJobWithTimeout(ctx, batch, rc, g, timeout)
+		v, m := runJobWithTimeout(ctx, batch, rc, g, progress, timeout)
 		if ctx.Err() != nil {
 			progress.abort(tr, core.OutcomeError)
 		} else {
@@ -932,7 +1008,7 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 		batch := j
 		batch.trs = []core.TestRequirement{tr}
 		progress.start(tr)
-		v, m := runJobWithTimeout(ctx, batch, &variantRC, g, timeout)
+		v, m := runJobWithTimeout(ctx, batch, &variantRC, g, progress, timeout)
 		if ctx.Err() != nil {
 			progress.abort(tr, core.OutcomeError)
 		} else {

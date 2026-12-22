@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
@@ -12,69 +11,51 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 )
 
+// trCheckFuncs maps TR IDs to their specific check functions.
+// Currently empty - all kubeburnerocp TRs use the same generic param validation
+// and workload prerequisite checks. Add entries here only for TRs with genuinely
+// TR-specific checks beyond params and workload prereqs.
+var trCheckFuncs = map[string]func(context.Context, core.TestRequirement, *core.RunCtx, string) []core.Finding{}
+
 type preflight struct{}
 
 func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) ([]core.Finding, error) {
-	p := resolveParams(trs)
-	bag.Set("params", p)
-
+	cli := clustercheck.KubeCLI()
 	var findings []core.Finding
+
+	// Tool-level checks
+	findings = append(findings, commonChecks(ctx, rc, cli)...)
+
+	// Per-TR checks: param validation + workload prereqs for all TRs
 	for _, tr := range trs {
 		params := resolveParams([]core.TestRequirement{tr})
 		if err := params.validate(); err != nil {
-			findings = append(findings, core.Finding{Level: "error", Message: tr.ID + " parameters: " + err.Error()})
-			findings = append(findings, core.Finding{Level: "skip", Message: tr.ID + " workload prerequisites: cannot select checks without a valid workload"})
+			findings = append(findings, core.Finding{
+				Level:     core.FindingLevelError,
+				Message:   tr.ID + " parameters: " + err.Error(),
+				BlocksTRs: []string{tr.ID},
+			})
+			findings = append(findings, core.Finding{
+				Level:   core.FindingLevelSkip,
+				Message: tr.ID + " workload prerequisites: cannot select checks without a valid workload",
+			})
 		} else {
-			findings = append(findings, core.Finding{Level: "info", Message: tr.ID + " workload=" + params.Workload})
+			findings = append(findings, core.Finding{
+				Level:   core.FindingLevelInfo,
+				Message: tr.ID + " workload=" + params.Workload,
+			})
+			findings = append(findings, checkWorkloadPrereqs(ctx, tr, rc, cli, params.Workload)...)
+		}
+
+		// TR-specific checks (if any)
+		if checkFunc, exists := trCheckFuncs[tr.ID]; exists {
+			findings = append(findings, checkFunc(ctx, tr, rc, cli)...)
 		}
 	}
 
-	if rc.Backend != nil && rc.Backend.StorageClass != "" {
-		findings = append(findings, core.Finding{Level: "info", Message: "storage_class=" + rc.Backend.StorageClass})
-	}
-
-	seenHost := map[string]bool{}
-	for _, bin := range []string{"kube-burner-ocp"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			findings = append(findings, core.Finding{Level: "error",
-				Message: fmt.Sprintf("host execution needs %q on PATH: %v", bin, err)})
-		} else {
-			findings = append(findings, core.Finding{Level: "info", Message: "host binary found: " + bin})
-		}
-	}
-	for _, tr := range trs {
-		trParams := resolveParams([]core.TestRequirement{tr})
-		for _, bin := range workloadSpecs[trParams.Workload].hostBins {
-			if seenHost[bin] {
-				continue
-			}
-			seenHost[bin] = true
-			if _, err := exec.LookPath(bin); err != nil {
-				findings = append(findings, core.Finding{Level: "error",
-					Message: fmt.Sprintf("workload %s needs %q on PATH: %v", trParams.Workload, bin, err)})
-			} else {
-				findings = append(findings, core.Finding{Level: "info", Message: "host binary found: " + bin})
-			}
-		}
-	}
-
-	cli := clustercheck.KubeCLI()
-
-	// Run the union of every selected workload's cluster prerequisites, once each.
-	seen := map[string]bool{}
-	for _, tr := range trs {
-		for _, c := range workloadSpecs[resolveParams([]core.TestRequirement{tr}).Workload].prereqs {
-			if seen[c.Name] {
-				continue
-			}
-			seen[c.Name] = true
-			if cli == "" {
-				findings = append(findings, core.Finding{Level: "skip", Message: c.Name + ": neither kubectl nor oc found on PATH"})
-			} else {
-				findings = append(findings, c.Check(ctx, cli))
-			}
-		}
-	}
+	// Store resolved params in Bag
+	p := resolveParams(trs)
+	bag.Set("params", p)
 
 	return findings, nil
 }

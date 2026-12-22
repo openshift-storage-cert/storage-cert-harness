@@ -10,8 +10,13 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"k8s.io/apimachinery/pkg/util/validation"
+)
+
+const (
+	namespaceOwnerKey   = "owned_namespace"
+	namespaceOwnerLabel = "storage-cert-harness.io/namespace-owner"
 )
 
 // ownedNamespace identifies the exact namespace instance created for this run.
@@ -36,56 +41,86 @@ func namespaceName(prefix string) (string, string, error) {
 	return prefix + "-" + token, token, nil
 }
 
-func createRunNamespace(ctx context.Context, prefix string) (ownedNamespace, error) {
-	cli := clustercheck.KubeCLI()
+func provisionOwnedNamespace(ctx context.Context, rc *core.RunCtx, bag *core.Bag, execution snapshotExecution) error {
+	owner, err := createRunNamespace(ctx, execution.cli, execution.params.NS)
+	if owner.UID != "" {
+		bag.Set(namespaceOwnerKey, owner)
+	}
+	if err == nil {
+		rc.Logger.Info("kube-burner: created run namespace", "namespace", owner.Name)
+	}
+	return err
+}
+
+func teardownOwnedNamespace(ctx context.Context, _ *core.RunCtx, bag *core.Bag, execution snapshotExecution) error {
+	owner, ok := core.GetAs[ownedNamespace](bag, namespaceOwnerKey)
+	if !ok {
+		return nil
+	}
+	return deleteRunNamespace(ctx, execution.cli, owner)
+}
+
+func createRunNamespace(ctx context.Context, cli, prefix string) (ownedNamespace, error) {
 	if cli == "" {
-		return ownedNamespace{}, fmt.Errorf("create run namespace: neither oc nor kubectl found")
+		return ownedNamespace{}, fmt.Errorf("create run namespace: Kubernetes CLI missing (preflight first)")
 	}
 	name, token, err := namespaceName(prefix)
 	if err != nil {
 		return ownedNamespace{}, err
 	}
-	const ownerLabel = "storage-cert-harness.io/namespace-owner"
-	manifest := map[string]any{
+	body, err := namespaceManifest(name, token)
+	if err != nil {
+		return ownedNamespace{}, err
+	}
+	return deployRunNamespace(ctx, cli, name, token, body)
+}
+
+func namespaceManifest(name, token string) ([]byte, error) {
+	return json.Marshal(map[string]any{
 		"apiVersion": "v1",
 		"kind":       "Namespace",
 		"metadata": map[string]any{
 			"name":   name,
-			"labels": map[string]string{ownerLabel: token},
+			"labels": map[string]string{namespaceOwnerLabel: token},
 		},
-	}
-	body, err := json.Marshal(manifest)
-	if err != nil {
-		return ownedNamespace{}, err
-	}
+	})
+}
+
+func deployRunNamespace(ctx context.Context, cli, name, token string, body []byte) (ownedNamespace, error) {
 	cmd := exec.CommandContext(ctx, cli, "create", "-f", "-", "-o", "json") // #nosec G204 -- CLI is resolved and input is structured JSON.
-	cmd.Stdin = strings.NewReader(string(body))
+	cmd.Stdin = bytes.NewReader(body)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err == nil {
-		owner, parseErr := parseOwnedNamespace(out, name, token, ownerLabel)
-		if parseErr == nil {
+		var owner ownedNamespace
+		owner, err = parseOwnedNamespace(out, name, token)
+		if err == nil {
 			return owner, nil
 		}
-		err = parseErr
 	}
 	// A timed-out create may have committed on the server. Reconcile only the
 	// unique namespace carrying our token; never adopt an AlreadyExists result.
-	if !strings.Contains(stderr.String(), "AlreadyExists") {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-		defer cancel()
-		check := exec.CommandContext(cleanupCtx, cli, "get", "namespace", name, "-o", "json") // #nosec G204 -- name is validated and generated locally.
-		if observed, checkErr := check.Output(); checkErr == nil {
-			if owner, parseErr := parseOwnedNamespace(observed, name, token, ownerLabel); parseErr == nil {
-				return owner, fmt.Errorf("create run namespace %s: %w", name, err)
-			}
-		}
+	createErr := fmt.Errorf("create run namespace %s: %w: %s", name, err, strings.TrimSpace(stderr.String()))
+	if strings.Contains(stderr.String(), "AlreadyExists") {
+		return ownedNamespace{}, createErr
 	}
-	return ownedNamespace{}, fmt.Errorf("create run namespace %s: %w: %s", name, err, strings.TrimSpace(stderr.String()))
+	return recoverNamespaceOwner(ctx, cli, name, token), createErr
 }
 
-func parseOwnedNamespace(data []byte, name, token, label string) (ownedNamespace, error) {
+func recoverNamespaceOwner(ctx context.Context, cli, name, token string) ownedNamespace {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	check := exec.CommandContext(cleanupCtx, cli, "get", "namespace", name, "-o", "json") // #nosec G204 -- name is validated and generated locally.
+	observed, err := check.Output()
+	if err != nil {
+		return ownedNamespace{}
+	}
+	owner, _ := parseOwnedNamespace(observed, name, token)
+	return owner
+}
+
+func parseOwnedNamespace(data []byte, name, token string) (ownedNamespace, error) {
 	var ns struct {
 		Metadata struct {
 			Name   string            `json:"name"`
@@ -96,22 +131,21 @@ func parseOwnedNamespace(data []byte, name, token, label string) (ownedNamespace
 	if err := json.Unmarshal(data, &ns); err != nil {
 		return ownedNamespace{}, fmt.Errorf("decode namespace response: %w", err)
 	}
-	if ns.Metadata.Name != name || ns.Metadata.UID == "" || ns.Metadata.Labels[label] != token {
+	if ns.Metadata.Name != name || ns.Metadata.UID == "" || ns.Metadata.Labels[namespaceOwnerLabel] != token {
 		return ownedNamespace{}, fmt.Errorf("namespace response lacks expected identity or ownership")
 	}
 	return ownedNamespace{Name: name, UID: ns.Metadata.UID}, nil
 }
 
-func deleteRunNamespace(ctx context.Context, owner ownedNamespace) error {
+func deleteRunNamespace(ctx context.Context, cli string, owner ownedNamespace) error {
 	if owner.Name == "" || owner.UID == "" {
 		return fmt.Errorf("refusing to delete a namespace without its name and UID")
 	}
 	if errs := validation.IsDNS1123Label(owner.Name); len(errs) != 0 {
 		return fmt.Errorf("invalid owned namespace name: %s", strings.Join(errs, "; "))
 	}
-	cli := clustercheck.KubeCLI()
 	if cli == "" {
-		return fmt.Errorf("delete run namespace: neither oc nor kubectl found")
+		return fmt.Errorf("delete run namespace: Kubernetes CLI missing (preflight first)")
 	}
 	options := map[string]any{
 		"apiVersion":        "v1",
@@ -124,7 +158,7 @@ func deleteRunNamespace(ctx context.Context, owner ownedNamespace) error {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, cli, "delete", "--raw", "/api/v1/namespaces/"+owner.Name, "-f", "-") // #nosec G204 -- name is validated and UID is passed as JSON.
-	cmd.Stdin = strings.NewReader(string(body))
+	cmd.Stdin = bytes.NewReader(body)
 	out, err := cmd.CombinedOutput()
 	if err != nil && !strings.Contains(string(out), "NotFound") {
 		return fmt.Errorf("delete owned namespace %s: %w: %s", owner.Name, err, strings.TrimSpace(string(out)))

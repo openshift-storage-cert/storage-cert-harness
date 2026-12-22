@@ -177,7 +177,7 @@ func TestSelectByPartnerLevel(t *testing.T) {
 }
 
 func TestApplyOverridesDoesNotMutateCatalog(t *testing.T) {
-	orig := map[string]any{"iodepth": 1}
+	orig := map[string]any{"iodepth": 1, "runtime": 120}
 	trs := []core.TestRequirement{{ID: "TR-1", Params: orig}}
 	out := applyOverrides(trs, map[string]map[string]any{
 		"TR-1": {"iodepth": 32, "runtime": 120},
@@ -185,32 +185,35 @@ func TestApplyOverridesDoesNotMutateCatalog(t *testing.T) {
 	if out[0].Params["iodepth"] != 32 || out[0].Params["runtime"] != 120 {
 		t.Fatalf("override not applied: %+v", out[0].Params)
 	}
-	if orig["iodepth"] != 1 || len(orig) != 1 {
+	if out[0].UserParams["iodepth"] != 32 || out[0].UserParams["runtime"] != 120 {
+		t.Fatalf("user-supplied values not retained: %+v", out[0].UserParams)
+	}
+	if orig["iodepth"] != 1 || orig["runtime"] != 120 || len(orig) != 2 {
 		t.Fatalf("shared catalog params were mutated: %+v", orig)
 	}
 }
 
-type storageFindingProbe struct{ level string }
+type storageFindingProbe struct{ level core.FindingLevel }
 
 func (p storageFindingProbe) Check(context.Context, *core.RunCtx, *core.Bag, []core.TestRequirement) ([]core.Finding, error) {
 	return []core.Finding{{Level: p.level, Message: "source and target StorageClasses differ"}}, nil
 }
 
 func TestPreflightStorageFindingsAreLogged(t *testing.T) {
-	for _, level := range []string{"warn", "error"} {
-		t.Run(level, func(t *testing.T) {
-			name := "storage-finding-" + level
+	for _, level := range []core.FindingLevel{core.FindingLevelWarn, core.FindingLevelError} {
+		t.Run(string(level), func(t *testing.T) {
+			name := "storage-finding-" + string(level)
 			rec := &recorder{}
 			registry.Register(stages.ToolIntegration{Name: name, Preflight: storageFindingProbe{level: level}, Runner: recRunner{name: name, rec: rec}})
 			var output strings.Builder
 			rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(&output, nil)), SetStage: func(string, []core.TestRequirement) {}}
 			tr := core.TestRequirement{ID: "storage-test", AutomationTool: name}
 			runJob(t.Context(), job{tool: name, trs: []core.TestRequirement{tr}}, rc, nil)
-			if !strings.Contains(output.String(), "level="+strings.ToUpper(level)) || !strings.Contains(output.String(), "source and target StorageClasses differ") {
+			if !strings.Contains(output.String(), "level="+strings.ToUpper(string(level))) || !strings.Contains(output.String(), "source and target StorageClasses differ") {
 				t.Fatalf("missing finding: %s", output.String())
 			}
 			wantRuns := 1
-			if level == "error" {
+			if level == core.FindingLevelError {
 				wantRuns = 0
 			}
 			if rec.count("job:"+name) != wantRuns {
@@ -252,7 +255,7 @@ func TestTimeoutFailsTestAndAllowsNextJob(t *testing.T) {
 	}
 	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), SetStage: func(string, []core.TestRequirement) {}}
 	verdicts, _ := runToolExecutionsWithTimeout(t.Context(), jobs[0], rc, nil, nil, 20*time.Millisecond)
-	if len(verdicts) != 2 || verdicts[0].Outcome != core.OutcomeFail || !strings.Contains(verdicts[0].Reason, "limit") || !strings.Contains(verdicts[1].Reason, "second test ran") {
+	if len(verdicts) != 2 || verdicts[0].Outcome != core.OutcomeError || !strings.Contains(verdicts[0].Reason, "limit") || !strings.Contains(verdicts[1].Reason, "second test ran") {
 		t.Fatalf("got verdicts %+v", verdicts)
 	}
 	if len(probe.runs) != 2 || probe.runs[1] != "b" || probe.cleaned != 2 {

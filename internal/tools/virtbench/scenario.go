@@ -198,7 +198,7 @@ func configureScenarios() {
 			Run:            runFIO,
 			Parse:          ParseFIO,
 			Collect:        collectFIOResults,
-			CommandCheck:   []string{"fio", "--help"},
+			CommandCheck:   []string{fioCommand, "--help"},
 			Validate:       fioValidate,
 		},
 		{
@@ -240,20 +240,23 @@ func configureScenarios() {
 // individual provisioners recheck it in case a previous scenario evicted it.
 const setupGroup = "virtbench"
 
+const vmPasswordParamName = "vm_password"
+
 func init() {
 	configureScenarios()
 	registry.RegisterSetup(sharedSSHSetup)
 	for _, sc := range scenarios {
 		registry.Register(stages.ToolIntegration{
-			Name:         sc.AutomationTool,
-			Image:        "", // no upstream image; phase-1 local-exec (decisions/0007)
-			Provides:     []string{sc.ProvidesTR},
-			Preflight:    preflight{sc},
-			Provisioner:  provisioner{sc},
-			Runner:       runner{sc},
-			LogCollector: collector{sc},
-			ResultParser: parser{sc},
-			Teardown:     teardown{sc},
+			Name:                sc.AutomationTool,
+			Image:               "", // no upstream image; phase-1 local-exec (decisions/0007)
+			Provides:            []string{sc.ProvidesTR},
+			SensitiveParameters: []string{vmPasswordParamName},
+			Preflight:           preflight{sc},
+			Provisioner:         provisioner{sc},
+			Runner:              runner{sc},
+			LogCollector:        collector{sc},
+			ResultParser:        parser{sc},
+			Teardown:            teardown{sc},
 
 			// virtbench drives a whole cluster's storage/virt stack at scale; never
 			// overlap it with another job.

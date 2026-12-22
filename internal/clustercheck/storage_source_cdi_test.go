@@ -20,29 +20,31 @@ func cdiSnapshotCLI(t *testing.T) {
 
 func TestCDISnapshotClassInvestigation(t *testing.T) {
 	for _, tc := range []struct {
-		name, target, class, level, fragment string
-		setup                                func(*testing.T)
+		name, target, class string
+		level               core.FindingLevel
+		fragment            string
+		setup               func(*testing.T)
 	}{
-		{name: "missing optional snapshot content", target: "nas", class: "nas", level: "info", fragment: "matches target", setup: func(t *testing.T) { t.Setenv("STORAGE_CONTENT", "") }},
-		{name: "matching recorded import", target: "nas", class: "nas", level: "info", fragment: "matches target"},
-		{name: "different recorded import", target: "economy", class: "nas", level: "warn", fragment: "differs from target"},
-		{name: "stale current import", target: "nas", level: "warn", fragment: "original StorageClass is unavailable", setup: func(t *testing.T) {
+		{name: "missing optional snapshot content", target: "nas", class: "nas", level: core.FindingLevelInfo, fragment: "matches target", setup: func(t *testing.T) { t.Setenv("STORAGE_CONTENT", "") }},
+		{name: "matching recorded import", target: "nas", class: "nas", level: core.FindingLevelInfo, fragment: "matches target"},
+		{name: "different recorded import", target: "economy", class: "nas", level: core.FindingLevelWarn, fragment: "differs from target"},
+		{name: "stale current import", target: "nas", level: core.FindingLevelWarn, fragment: "original StorageClass is unavailable", setup: func(t *testing.T) {
 			t.Setenv("STORAGE_CRON", strings.ReplaceAll(os.Getenv("STORAGE_CRON"), `"DataVolumeName":"image"`, `"DataVolumeName":"older"`))
 		}},
-		{name: "wrong original PVC", target: "nas", level: "warn", fragment: "original StorageClass is unavailable", setup: func(t *testing.T) {
+		{name: "wrong original PVC", target: "nas", level: core.FindingLevelWarn, fragment: "original StorageClass is unavailable", setup: func(t *testing.T) {
 			t.Setenv("STORAGE_CRON", strings.ReplaceAll(os.Getenv("STORAGE_CRON"), `"name":"original"`, `"name":"another"`))
 		}},
-		{name: "wrong source namespace", target: "nas", level: "warn", fragment: "original StorageClass is unavailable", setup: func(t *testing.T) {
+		{name: "wrong source namespace", target: "nas", level: core.FindingLevelWarn, fragment: "original StorageClass is unavailable", setup: func(t *testing.T) {
 			t.Setenv("STORAGE_CRON", strings.ReplaceAll(os.Getenv("STORAGE_CRON"), `"namespace":"images"`, `"namespace":"other"`))
 		}},
-		{name: "missing class annotation", target: "nas", level: "warn", fragment: "original StorageClass is unavailable", setup: func(t *testing.T) {
+		{name: "missing class annotation", target: "nas", level: core.FindingLevelWarn, fragment: "original StorageClass is unavailable", setup: func(t *testing.T) {
 			t.Setenv("STORAGE_CRON", strings.ReplaceAll(os.Getenv("STORAGE_CRON"), `"nas"`, `""`))
 		}},
-		{name: "managed DataSource moved", target: "nas", level: "warn", fragment: "original StorageClass is unavailable", setup: func(t *testing.T) {
+		{name: "managed DataSource moved", target: "nas", level: core.FindingLevelWarn, fragment: "original StorageClass is unavailable", setup: func(t *testing.T) {
 			t.Setenv("STORAGE_SOURCE", strings.ReplaceAll(os.Getenv("STORAGE_SOURCE"), `"name":"image"`, `"name":"new-image"`))
 		}},
-		{name: "missing optional cron", target: "nas", level: "warn", fragment: "original StorageClass is unavailable", setup: func(t *testing.T) { t.Setenv("STORAGE_CRON", "") }},
-		{name: "optional cron forbidden", target: "nas", level: "warn", fragment: "original StorageClass is unavailable", setup: func(t *testing.T) { t.Setenv("CRON_DENIED", "true") }},
+		{name: "missing optional cron", target: "nas", level: core.FindingLevelWarn, fragment: "original StorageClass is unavailable", setup: func(t *testing.T) { t.Setenv("STORAGE_CRON", "") }},
+		{name: "optional cron forbidden", target: "nas", level: core.FindingLevelWarn, fragment: "original StorageClass is unavailable", setup: func(t *testing.T) { t.Setenv("CRON_DENIED", "true") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cdiSnapshotCLI(t)
@@ -64,7 +66,7 @@ func TestCDISnapshotClassInvestigation(t *testing.T) {
 			if !findingContains(findings, tc.level, tc.fragment) {
 				t.Fatalf("missing %s/%s: %+v", tc.level, tc.fragment, findings)
 			}
-			if tc.class != "" && !findingContains(findings, "info", "inferred from CDI DataImportCron images/image-cron") {
+			if tc.class != "" && !findingContains(findings, core.FindingLevelInfo, "inferred from CDI DataImportCron images/image-cron") {
 				t.Fatalf("inference provenance missing: %+v", findings)
 			}
 		})
@@ -114,7 +116,7 @@ func TestCDISnapshotClassLive(t *testing.T) {
 				t.Fatalf("%s blocked: %+v", id, findings)
 			}
 		}
-		if !findingContains(findings, "info", "matches target") {
+		if !findingContains(findings, core.FindingLevelInfo, "matches target") {
 			t.Fatalf("%s class match missing: %+v", id, findings)
 		}
 		t.Logf("%s: source matches requested StorageClass; no blocking findings", id)

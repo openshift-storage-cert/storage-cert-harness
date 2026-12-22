@@ -17,10 +17,11 @@ import (
 )
 
 type manifestRequest struct {
-	Prepared  bool
-	TR        core.TestRequirement
-	Directory string
-	Args      []string
+	StorageType string
+	Prepared    bool
+	TR          core.TestRequirement
+	Directory   string
+	Args        []string
 }
 
 // Legacy aliases allow released upstream templates to use the same Go template engine.
@@ -42,7 +43,7 @@ type templateInput struct {
 func templateInputs(command string) []templateInput {
 	name := defaultVMName
 	switch command {
-	case "fio":
+	case fioCommand:
 		name = defaultFIOVMName
 	case "disk-ops":
 		name = "disk-ops-vm"
@@ -54,7 +55,7 @@ func templateInputs(command string) []templateInput {
 		{"DATASOURCE_NAME", "--datasource-name", "", true},
 		{"DATASOURCE_NAMESPACE", "--datasource-namespace", imageNamespace, true},
 	}
-	if command == "fio" {
+	if command == fioCommand {
 		inputs = append(inputs,
 			templateInput{"FIO_RUNTIME", "--fio-runtime", defaultFIORuntime, false},
 			templateInput{"FIO_BS", "--fio-bs", "4k", false},
@@ -67,7 +68,25 @@ func templateInputs(command string) []templateInput {
 	return inputs
 }
 
-func resolveTemplateValues(command string, args []string) (map[string]any, error) {
+func resolveTemplateValues(command string, args []string, storageType string) (map[string]any, error) {
+	values, err := resolveTemplateInputs(command, args)
+	if err != nil {
+		return nil, err
+	}
+	if command == fioCommand {
+		switch storageType {
+		case "", "block":
+			values["FIO_VOLUME_MODE"] = "Block"
+		case "file":
+			values["FIO_VOLUME_MODE"] = "Filesystem"
+		default:
+			return nil, fmt.Errorf("storage_type must be block or file")
+		}
+	}
+	return values, nil
+}
+
+func resolveTemplateInputs(command string, args []string) (map[string]any, error) {
 	values := make(map[string]any)
 	for _, input := range templateInputs(command) {
 		value := input.fallback
@@ -96,10 +115,10 @@ func prepareManifest(ctx context.Context, request manifestRequest) ([]string, er
 	}
 	args := slices.Clone(request.Args)
 	command := virtbenchCommand(args)
-	if command != "datasource-clone" && command != "fio" && command != "disk-ops" {
+	if command != "datasource-clone" && command != fioCommand && command != "disk-ops" {
 		return args, nil
 	}
-	values, err := resolveTemplateValues(command, append(slices.Clone(args), planTemplateArgs(command, request.TR)...))
+	values, err := resolveTemplateValues(command, append(slices.Clone(args), planTemplateArgs(command, request.TR)...), request.StorageType)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +132,7 @@ func prepareManifest(ctx context.Context, request manifestRequest) ([]string, er
 			}
 		}
 	}
-	if command == "fio" {
+	if command == fioCommand {
 		if action, _ := argument(args, "--action"); action != "" && action != "deploy" && action != "run-all" {
 			return args, nil
 		}
@@ -129,7 +148,7 @@ func prepareManifest(ctx context.Context, request manifestRequest) ([]string, er
 		tr := request.TR
 		if tr.ID == "" {
 			tr.ID = "TR-VIRT-002"
-			if command == "fio" {
+			if command == fioCommand {
 				tr.ID = "TR-STOR-002"
 			}
 			if command == "disk-ops" {
@@ -418,5 +437,9 @@ func resolvePlanTemplateValues(command string, rc *core.RunCtx, tr core.TestRequ
 	if sc := storageClass(rc, tr); sc != "" {
 		args = setArgument(args, "--storage-class", sc)
 	}
-	return resolveTemplateValues(command, args)
+	var storageType string
+	if rc != nil && rc.Backend != nil {
+		storageType = rc.Backend.StorageType
+	}
+	return resolveTemplateValues(command, args, storageType)
 }

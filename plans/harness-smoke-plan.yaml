@@ -15,6 +15,7 @@ select:
     - TR-VIRT-010  # VM snapshot; kube-burner
     - TR-VIRT-013  # Per-node scale ceiling; virtbench
     - TR-VIRT-018  # Clone at scale; virtbench
+    - TR-VIRT-019  # Parallel VM lifecycle; kube-burner-ocp
     - TR-VIRT-027  # Snapshot depth per volume; kube-burner
 overrides:
   TR-STOR-002:
@@ -49,6 +50,18 @@ overrides:
   TR-VIRT-018:
     iteration_clones: 3
     use_snapshot: true
+  TR-VIRT-019:
+    workload: virt-parallel
+    vms: 3
+    initial_vms: 3
+    increment: 0
+    data_volume_count: 1
+    max_iterations: 1
+    # run-image-tests.sh also serializes standard smoke runs with a cluster lease;
+    # keep a dedicated namespace for direct TR-VIRT-019 executions as well.
+    namespace: harness-smoke-virt-019
+    timeout: 20m
+    skip_migration_job: false
   TR-VIRT-027:
     snapshot_count: 3
     replicas: 1

@@ -79,16 +79,21 @@ func TestNamespaceNameUniqueAndValid(t *testing.T) {
 
 func TestCreateAndDeleteOwnedNamespace(t *testing.T) {
 	dir := fakeNamespaceCLI(t)
-	owner, err := createRunNamespace(t.Context(), "existing-prefix")
+	cli := filepath.Join(dir, "oc")
+	owner, err := createRunNamespace(t.Context(), cli, "existing-prefix")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(owner.Name, "existing-prefix-") || owner.UID != "created-uid" {
 		t.Fatalf("owner = %+v", owner)
 	}
+	otherRun, err := createRunNamespace(t.Context(), cli, "existing-prefix")
+	if err != nil || otherRun.Name == owner.Name {
+		t.Fatalf("second owner = %+v, error = %v; want a separate namespace", otherRun, err)
+	}
 	bag := core.NewBag()
-	bag.Set("params", Params{NS: owner.Name, trID: "TR-VIRT-010"})
-	bag.Set("owned_namespace", owner)
+	bag.Set(executionKey, snapshotExecution{trID: "TR-VIRT-010", cli: cli})
+	bag.Set(namespaceOwnerKey, owner)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := (teardown{}).Teardown(ctx, &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}, bag); err != nil {
@@ -110,7 +115,8 @@ func TestCreateAndDeleteOwnedNamespace(t *testing.T) {
 		t.Fatalf("delete precondition = %q, want %q", options.Preconditions.UID, owner.UID)
 	}
 	commands, _ := os.ReadFile(filepath.Join(dir, "commands"))
-	if !strings.Contains(string(commands), "delete --raw /api/v1/namespaces/"+owner.Name+" -f -") {
+	if strings.Count(string(commands), "delete ") != 1 ||
+		!strings.Contains(string(commands), "delete --raw /api/v1/namespaces/"+owner.Name+" -f -") {
 		t.Fatalf("commands = %s", commands)
 	}
 }
@@ -118,7 +124,7 @@ func TestCreateAndDeleteOwnedNamespace(t *testing.T) {
 func TestTR010TeardownNeverDeletesUnownedNamespace(t *testing.T) {
 	dir := fakeNamespaceCLI(t)
 	bag := core.NewBag()
-	bag.Set("params", Params{NS: "existing-namespace", trID: "TR-VIRT-010"})
+	bag.Set(executionKey, snapshotExecution{trID: "TR-VIRT-010", cli: filepath.Join(dir, "oc"), params: Params{NS: "existing-namespace"}})
 	if err := (teardown{}).Teardown(t.Context(), &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}, bag); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +136,7 @@ func TestTR010TeardownNeverDeletesUnownedNamespace(t *testing.T) {
 func TestNamespaceCollisionIsNotAdopted(t *testing.T) {
 	dir := fakeNamespaceCLI(t)
 	t.Setenv("TEST_CREATE_MODE", "collision")
-	owner, err := createRunNamespace(t.Context(), "test")
+	owner, err := createRunNamespace(t.Context(), filepath.Join(dir, "oc"), "test")
 	if err == nil || owner.UID != "" {
 		t.Fatalf("owner=%+v err=%v, want collision and no ownership", owner, err)
 	}
@@ -141,9 +147,9 @@ func TestNamespaceCollisionIsNotAdopted(t *testing.T) {
 }
 
 func TestUncertainCreateRecordsOwnershipForCleanup(t *testing.T) {
-	fakeNamespaceCLI(t)
+	dir := fakeNamespaceCLI(t)
 	t.Setenv("TEST_CREATE_MODE", "uncertain")
-	owner, err := createRunNamespace(t.Context(), "test")
+	owner, err := createRunNamespace(t.Context(), filepath.Join(dir, "oc"), "test")
 	if err == nil || owner.UID != "created-uid" {
 		t.Fatalf("owner=%+v err=%v, want error and recovered ownership", owner, err)
 	}
@@ -152,7 +158,7 @@ func TestUncertainCreateRecordsOwnershipForCleanup(t *testing.T) {
 func TestNamespaceUIDMismatchDoesNotFallBackToNameDeletion(t *testing.T) {
 	dir := fakeNamespaceCLI(t)
 	t.Setenv("TEST_DELETE_MODE", "conflict")
-	err := deleteRunNamespace(t.Context(), ownedNamespace{Name: "test-ns", UID: "original-uid"})
+	err := deleteRunNamespace(t.Context(), filepath.Join(dir, "oc"), ownedNamespace{Name: "test-ns", UID: "original-uid"})
 	if err == nil || !strings.Contains(err.Error(), "precondition") {
 		t.Fatalf("delete error = %v, want UID conflict", err)
 	}
@@ -165,19 +171,23 @@ func TestNamespaceUIDMismatchDoesNotFallBackToNameDeletion(t *testing.T) {
 func TestProvisionAndRunnerUseOwnedNamespace(t *testing.T) {
 	dir := fakeNamespaceCLI(t)
 	binary := `#!/bin/sh
-printf '%s\n' "$NAMESPACE" "$REPLICAS" "$SNAPSHOT_COUNT" > "$TEST_DIR/run-env"
+printf '%s\n' "$NAMESPACE" "$REPLICAS" "$SNAPSHOT_COUNT" "$HARNESS_OWNS_NAMESPACE" > "$TEST_DIR/run-env"
 `
 	if err := os.WriteFile(filepath.Join(dir, "kube-burner"), []byte(binary), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	tr := core.TestRequirement{ID: "TR-VIRT-010", Params: map[string]any{"replicas": 5, "snapshots_per_vm": 5, "namespace": "custom-prefix"}}
 	bag := core.NewBag()
-	bag.Set("params", resolveParams([]core.TestRequirement{tr}))
+	params, err := resolveParams(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bag.Set(executionKey, snapshotExecution{trID: tr.ID, cli: filepath.Join(dir, "oc"), params: params})
 	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), WorkDir: t.TempDir(), Backend: &core.ResolvedBackend{StorageClass: "test-sc"}}
 	if err := (provisioner{}).Provision(t.Context(), rc, bag, []core.TestRequirement{tr}); err != nil {
 		t.Fatal(err)
 	}
-	owner, ok := core.GetAs[ownedNamespace](bag, "owned_namespace")
+	owner, ok := core.GetAs[ownedNamespace](bag, namespaceOwnerKey)
 	if !ok || !strings.HasPrefix(owner.Name, "custom-prefix-") {
 		t.Fatalf("namespace owner = %+v, %t", owner, ok)
 	}
@@ -188,13 +198,19 @@ printf '%s\n' "$NAMESPACE" "$REPLICAS" "$SNAPSHOT_COUNT" > "$TEST_DIR/run-env"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(env), owner.Name+"\n5\n25\n"; got != want {
+	if got, want := string(env), owner.Name+"\n5\n25\ntrue\n"; got != want {
 		t.Fatalf("runner env = %q, want %q", got, want)
+	}
+	got, _ := core.GetAs[string](bag, "kb_subdir")
+	want := filepath.Join(rc.WorkDir, resultsSubdir, tr.ID, owner.Name)
+	if got != want {
+		t.Fatalf("result directory = %q, want %q", got, want)
 	}
 }
 
 func TestDeleteRunNamespaceUsingRealCLI(t *testing.T) {
-	if _, err := exec.LookPath("oc"); err != nil {
+	cli, err := exec.LookPath("oc")
+	if err != nil {
 		t.Skip("oc not installed")
 	}
 	type request struct{ method, path, uid string }
@@ -221,7 +237,7 @@ func TestDeleteRunNamespaceUsingRealCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("KUBECONFIG", configPath)
-	if err := deleteRunNamespace(t.Context(), ownedNamespace{Name: "test-run", UID: "namespace-uid"}); err != nil {
+	if err := deleteRunNamespace(t.Context(), cli, ownedNamespace{Name: "test-run", UID: "namespace-uid"}); err != nil {
 		t.Fatal(err)
 	}
 	got := <-requests

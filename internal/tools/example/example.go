@@ -47,7 +47,7 @@ type preflight struct{}
 
 func (preflight) Check(_ context.Context, rc *core.RunCtx, _ *core.Bag, _ []core.TestRequirement) ([]core.Finding, error) {
 	rc.Logger.Debug("example: preflight ok")
-	return []core.Finding{{Level: "info", Message: "example integration ready"}}, nil
+	return []core.Finding{{Level: core.FindingLevelInfo, Message: "example integration ready"}}, nil
 }
 
 type provisioner struct{}

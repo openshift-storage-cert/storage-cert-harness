@@ -48,6 +48,7 @@ backends:
   - name: ontap-san
     vendor: netapp-trident
     storage_class: ontap-san
+    storage_type: block  # Use file for NFS or other file storage.
     snapshot_class: csi-trident-volumesnapshotclass
 
   # Non-existent StorageClass so PVCs never bind (pvc-density negative plan).

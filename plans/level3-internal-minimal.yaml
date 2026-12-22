@@ -30,7 +30,6 @@ overrides:
   TR-VIRT-010:
     replicas: 3
     snapshots_per_vm: 2
-    namespace: l3-internal-snap
   TR-VIRT-027:
     snapshot_count: 3
     replicas: 1

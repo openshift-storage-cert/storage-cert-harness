@@ -4,10 +4,12 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"path/filepath"
+	"sync"
 )
 
 // Outcome is the result of scoring a single item after evaluation.
@@ -70,17 +72,28 @@ const (
 	ExecutionAborted   ExecutionState = "aborted"
 )
 
+// UserParameter is an explicitly supplied execution parameter formatted for reporting.
+type UserParameter struct {
+	Name            string          `json:"name"`
+	Value           json.RawMessage `json:"value"`
+	ShowInClearText *bool           `json:"show_in_clear_text,omitempty"` // nil defaults to true.
+}
+
+// UserParameterList keeps explicitly supplied parameter values typed in reports.
+type UserParameterList []UserParameter
+
 // RunExecution records progress for one selected TR/variant.
 type RunExecution struct {
-	TR        string         `json:"tr"`
-	Variant   string         `json:"variant,omitempty"`
-	Scenario  string         `json:"scenario,omitempty"`
-	State     ExecutionState `json:"state"`
-	Outcome   Outcome        `json:"outcome,omitempty"`
-	Stage     string         `json:"stage,omitempty"`
-	StartedAt string         `json:"started_at,omitempty"`
-	EndedAt   string         `json:"ended_at,omitempty"`
-	Reason    string         `json:"reason,omitempty"`
+	TR             string            `json:"tr"`
+	Variant        string            `json:"variant,omitempty"`
+	Scenario       string            `json:"scenario,omitempty"`
+	UserParameters UserParameterList `json:"user_parameters,omitempty"`
+	State          ExecutionState    `json:"state"`
+	Outcome        Outcome           `json:"outcome,omitempty"`
+	Stage          string            `json:"stage,omitempty"`
+	StartedAt      string            `json:"started_at,omitempty"`
+	EndedAt        string            `json:"ended_at,omitempty"`
+	Reason         string            `json:"reason,omitempty"`
 	// Artifacts are the result files this execution was graded from, relative
 	// to the run's working directory. They tie a verdict to the bytes behind
 	// it; absolute paths are never recorded (they leak the operator's home).
@@ -91,12 +104,35 @@ type RunExecution struct {
 // composed report. A resumed run adds another part rather than erasing the
 // original execution history.
 type RunPart struct {
-	PartID    string    `json:"part_id"`
-	Kind      string    `json:"kind,omitempty"` // initial | resume | recovery | retry
-	StartedAt string    `json:"started_at,omitempty"`
-	EndedAt   string    `json:"ended_at,omitempty"`
-	Status    RunStatus `json:"status"`
-	Reason    string    `json:"reason,omitempty"`
+	PartID    string       `json:"part_id"`
+	Kind      string       `json:"kind,omitempty"` // initial | resume | recovery | retry
+	StartedAt string       `json:"started_at,omitempty"`
+	EndedAt   string       `json:"ended_at,omitempty"`
+	Status    RunStatus    `json:"status"`
+	Reason    string       `json:"reason,omitempty"`
+	Metadata  *RunMetadata `json:"metadata,omitempty"`
+}
+
+// RunMetadata groups the environment and tool versions observed for one run part.
+type RunMetadata struct {
+	HarnessVersion string        `json:"harness_version,omitempty"`
+	ToolVersions   []ToolVersion `json:"tool_versions,omitempty"`
+	Backend        string        `json:"backend,omitempty"`
+	StorageClasses []string      `json:"storage_classes,omitempty"`
+}
+
+// Clone copies the slice fields so a report snapshot cannot share mutable storage.
+func (m RunMetadata) Clone() RunMetadata {
+	m.ToolVersions = append([]ToolVersion(nil), m.ToolVersions...)
+	m.StorageClasses = append([]string(nil), m.StorageClasses...)
+	return m
+}
+
+// ToolVersion records the version observed for one executable used by a run part.
+type ToolVersion struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Source  string `json:"source,omitempty"`
 }
 
 // RunComposition describes how many independent run parts produced a report.
@@ -213,6 +249,9 @@ type TestRequirement struct {
 	// Params are the resolved per-TR tool params: catalog defaults overlaid with a
 	// plan's overrides — never serialized to the KB.
 	Params map[string]any `json:"-"`
+	// UserParams contains only values explicitly supplied by plan overrides or
+	// variants; catalog defaults are intentionally excluded.
+	UserParams map[string]any `json:"-"`
 }
 
 // Metric is a single normalized measurement emitted by a ResultParser. It is
@@ -271,12 +310,23 @@ type Provenance struct {
 	GeneratedDate string `json:"generated_date,omitempty"`
 }
 
+// FindingLevel is the severity of a preflight check result.
+type FindingLevel string
+
+const (
+	FindingLevelInfo  FindingLevel = "info"
+	FindingLevelError FindingLevel = "error"
+	FindingLevelSkip  FindingLevel = "skip"
+	FindingLevelWarn  FindingLevel = "warn"
+)
+
 // Finding is one preflight check result. Successful checks use info, failed
 // checks use error, and checks that did not run use skip with a reason.
 // Warning findings are non-fatal and displayed as WARN by the CLI.
 type Finding struct {
-	Level   string `json:"level"` // info | error | skip | warn
-	Message string `json:"message"`
+	Level     FindingLevel `json:"level"`
+	Message   string       `json:"message"`
+	BlocksTRs []string     `json:"-"` // TR IDs this error blocks; empty = blocks all in job
 }
 
 // Report is the certification run output.
@@ -418,6 +468,7 @@ type Attestation struct {
 type RunCtx struct {
 	RunID    string
 	PartKind string // initial | resume | recovery | retry
+	Metadata RunMetadata
 	WorkDir  string
 	Logger   *slog.Logger
 	// LogOutput receives subprocess stdout/stderr when the CLI is configured to
@@ -443,6 +494,9 @@ type RunCtx struct {
 	// a verdict in the report can be traced to the bytes behind it. The
 	// receiver makes the paths relative to WorkDir.
 	RecordArtifacts func([]TestRequirement, []string)
+	// checkResults caches preflight check findings by checkID to avoid duplicate
+	// checks across tools. Used by CheckOnce().
+	checkResults *sync.Map
 }
 
 // ExecutionDir is the results root for one execution of one TR under one tool.
@@ -462,6 +516,52 @@ func (r *RunCtx) ExecutionDir(toolSubdir, trID, variant string) string {
 		leaf = trID + "." + variant
 	}
 	return filepath.Join(base, toolSubdir, leaf, r.RunID)
+}
+
+// CheckOnce executes a preflight check only if it hasn't been cached yet.
+// If a check with the given ID has already been executed, returns the cached
+// Finding. Otherwise executes the check function with the provided context,
+// caches the result, and returns it. Thread-safe for concurrent use across
+// scheduled tools.
+//
+// Error findings are not cached, allowing later calls to retry after transient
+// failures or timeout. Only successful (info), skip, and warning findings are
+// cached for reuse.
+//
+// If multiple goroutines call CheckOnce for the same checkID concurrently before
+// any result is cached, the check may execute multiple times. This is acceptable
+// for idempotent preflight checks. The first result stored wins.
+//
+// Use namespaced checkIDs to avoid collisions: "crd:<name>", "binary:<name>",
+// "storageclass:<name>", etc.
+func (r *RunCtx) CheckOnce(ctx context.Context, checkID string, check func(context.Context) Finding) Finding {
+	if r.checkResults == nil {
+		r.checkResults = &sync.Map{}
+	}
+
+	// Check cache
+	if cached, ok := r.checkResults.Load(checkID); ok {
+		return cached.(Finding)
+	}
+
+	// Execute check (might run concurrently for same checkID, but that's OK)
+	result := check(ctx)
+
+	// Only cache non-error findings; errors may be transient
+	if result.Level != FindingLevelError {
+		r.checkResults.Store(checkID, result)
+	}
+
+	return result
+}
+
+// CheckResults returns the check results cache for direct access to cached findings.
+// Useful for extracting information from cached checks beyond the Finding itself.
+func (r *RunCtx) CheckResults() *sync.Map {
+	if r.checkResults == nil {
+		r.checkResults = &sync.Map{}
+	}
+	return r.checkResults
 }
 
 // ToolOutput mirrors a subprocess stream to the terminal and, when configured,

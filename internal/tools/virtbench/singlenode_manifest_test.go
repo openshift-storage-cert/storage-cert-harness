@@ -91,7 +91,7 @@ spec:
 
 func TestPlanTemplateValuesIncludeSeparateDataSourceFields(t *testing.T) {
 	tr := core.TestRequirement{Params: map[string]any{"datasource_name": "custom-image", "datasource_namespace": "my-images"}}
-	values, err := resolveTemplateValues("datasource-clone", planTemplateArgs("datasource-clone", tr))
+	values, err := resolveTemplateValues("datasource-clone", planTemplateArgs("datasource-clone", tr), "")
 	if err != nil {
 		t.Fatal(err)
 	}

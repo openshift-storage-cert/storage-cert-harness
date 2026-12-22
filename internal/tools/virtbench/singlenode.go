@@ -184,23 +184,23 @@ func singleNodeCeilingPreflight(ctx context.Context, _ *core.RunCtx, trs []core.
 	var findings []core.Finding
 	for _, tr := range trs {
 		if replayDir(trs) != "" {
-			findings = append(findings, core.Finding{Level: "skip", Message: tr.ID + " node_name schedulability: replay mode"})
+			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: tr.ID + " node_name schedulability: replay mode"})
 			continue
 		}
 		node := strParamOr(tr, "node_name", "")
 		if node == "" {
-			findings = append(findings, core.Finding{Level: "skip", Message: fmt.Sprintf("virtbench: %s: no node_name pinned; virtbench will select a random worker", tr.ID)})
+			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: fmt.Sprintf("virtbench: %s: no node_name pinned; virtbench will select a random worker", tr.ID)})
 			continue
 		}
 		schedulable, _, err := listWorkers(ctx, kubeconfigOf(trs))
 		if err != nil {
-			findings = append(findings, core.Finding{Level: "error", Message: fmt.Sprintf("virtbench: cannot list worker nodes: %v", err)})
+			findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: cannot list worker nodes: %v", err)})
 			continue
 		}
 		if !slices.Contains(schedulable, node) {
-			findings = append(findings, core.Finding{Level: "error", Message: fmt.Sprintf("virtbench: %s: node_name %q is not a schedulable worker", tr.ID, node)})
+			findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: %s: node_name %q is not a schedulable worker", tr.ID, node)})
 		} else {
-			findings = append(findings, core.Finding{Level: "info", Message: fmt.Sprintf("virtbench: %s: node_name %q is a schedulable worker", tr.ID, node)})
+			findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: fmt.Sprintf("virtbench: %s: node_name %q is a schedulable worker", tr.ID, node)})
 		}
 	}
 	return findings

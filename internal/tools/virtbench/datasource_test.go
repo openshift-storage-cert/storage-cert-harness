@@ -72,8 +72,12 @@ func TestDataSourceAppliedAtEveryCLIProvisioningBoundary(t *testing.T) {
 			if err != nil || len(refs) != 1 || refs[0].Name != "selected" || refs[0].Namespace != "images" {
 				t.Fatalf("datasource not selected: %+v %v", refs, err)
 			}
-			if strings.Contains(string(data), "{{") || strings.Contains(string(data), "volumeMode:") {
-				t.Fatalf("unresolved inputs or forced volume mode: %s", data)
+			wantVolumeModes := 0
+			if virtbenchCommand(args) == fioCommand {
+				wantVolumeModes = 1
+			}
+			if strings.Contains(string(data), "{{") || strings.Count(string(data), "volumeMode:") != wantVolumeModes {
+				t.Fatalf("unresolved inputs or unexpected volume modes: %s", data)
 			}
 			files, err := filepath.Glob(filepath.Join(root, "rendered", "*.yaml"))
 			if err != nil || len(files) != 1 {

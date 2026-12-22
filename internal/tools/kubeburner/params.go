@@ -2,12 +2,9 @@ package kubeburner
 
 import (
 	"fmt"
-	"math"
 	"strconv"
-	"strings"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 const (
@@ -22,28 +19,7 @@ const (
 	defaultDiskSize = "10Gi"
 )
 
-type snapshotScenario struct {
-	TemplateDir        string
-	SnapshotsPerVolume bool
-	SingleSourceVolume bool
-	AllowZeroSnapshots bool
-}
-
-var snapshotScenarios = map[string]snapshotScenario{
-	"TR-VIRT-010": {TemplateDir: workloadTemplatesDir},
-	"TR-VIRT-027": {
-		TemplateDir:        workloadTemplatesDir,
-		SnapshotsPerVolume: true,
-		SingleSourceVolume: true,
-		AllowZeroSnapshots: true,
-	},
-}
-
-func scenarioFor(trID string) snapshotScenario {
-	return snapshotScenarios[trID]
-}
-
-// Params are the harness-local per-TR knobs (plan overrides) that shape the kube-burner run; storage class comes from the backend, not here. See decisions/0012.
+// Params holds resolved workload inputs. The backend supplies the storage class.
 type Params struct {
 	Replicas       int
 	SnapshotCount  int
@@ -56,58 +32,16 @@ type Params struct {
 	NS             string
 	UsePopulator   bool
 
-	snapshotCountSet       bool
-	snapshotsPerVMSet      bool
-	invalidSnapshotsPerVM  bool
-	snapshotCountOverflow  bool
-	legacySnapshotCountSet bool
-	trID                   string
+	legacySnapshotJob bool
 }
 
-func resolveParams(trs []core.TestRequirement) Params {
-	p := Params{VMImage: DefaultVMImage, DiskSize: defaultDiskSize, QPS: defaultQPS, Burst: defaultBurst, MaxWait: defaultMaxWait, NS: defaultNS, UsePopulator: true}
-	if len(trs) > 0 {
-		p.trID = trs[0].ID
+func resolveParams(tr core.TestRequirement) (Params, error) {
+	raw := tr.Params
+	p := Params{
+		VMImage: DefaultVMImage, DiskSize: defaultDiskSize, QPS: defaultQPS,
+		Burst: defaultBurst, MaxWait: defaultMaxWait, NS: defaultNS, UsePopulator: true,
 	}
-	if len(trs) == 0 || trs[0].Params == nil {
-		return p
-	}
-	raw := trs[0].Params
-	if n, ok := core.AsInt(raw["replicas"]); ok {
-		p.Replicas = n
-	}
-	if trs[0].ID == "TR-VIRT-010" {
-		_, p.legacySnapshotCountSet = raw["snapshot_count"]
-		v, present := raw["snapshots_per_vm"]
-		p.snapshotsPerVMSet = present
-		if present {
-			n, ok := core.AsInt(v)
-			if f, isFloat := v.(float64); isFloat && (math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) || f >= float64(int(^uint(0)>>1))) {
-				ok = false
-			}
-			p.invalidSnapshotsPerVM = !ok
-			if ok {
-				p.SnapshotsPerVM = n
-				if n > 0 && p.Replicas > 0 {
-					if p.Replicas > int(^uint(0)>>1)/n {
-						p.snapshotCountOverflow = true
-					} else {
-						p.SnapshotCount = p.Replicas * n
-					}
-				}
-			}
-		}
-		// TR-VIRT-010 always uses explicit sequential snapshot batches.
-		p.snapshotCountSet = true
-	} else {
-		_, p.snapshotCountSet = raw["snapshot_count"]
-		if n, ok := core.AsInt(raw["snapshot_count"]); ok {
-			p.SnapshotCount = n
-		}
-		if !p.snapshotCountSet {
-			p.SnapshotCount = p.Replicas
-		}
-	}
+	p.Replicas, _ = core.AsInt(raw["replicas"])
 	if s, ok := core.AsString(raw["disk_size"]); ok && s != "" {
 		p.DiskSize = s
 	}
@@ -126,47 +60,44 @@ func resolveParams(trs []core.TestRequirement) Params {
 	if s, ok := core.AsString(raw["namespace"]); ok && s != "" {
 		p.NS = s
 	}
-	return p
-}
-
-func (p Params) validate() error {
-	return p.validateFor("")
-}
-
-func (p Params) validateFor(trID string) error {
-	scenario := scenarioFor(trID)
 	if p.Replicas < 1 {
-		return fmt.Errorf("kube-burner: param %q must be >= 1", "replicas")
+		return p, fmt.Errorf("kube-burner: param %q must be >= 1", "replicas")
 	}
-	if trID == "TR-VIRT-010" {
-		if p.legacySnapshotCountSet {
-			return fmt.Errorf("kube-burner: TR-VIRT-010 no longer accepts %q; set %q instead", "snapshot_count", "snapshots_per_vm")
-		}
-		if !p.snapshotsPerVMSet || p.invalidSnapshotsPerVM || p.SnapshotsPerVM < 2 {
-			return fmt.Errorf("kube-burner: param %q must be an integer >= 2", "snapshots_per_vm")
-		}
-		if p.snapshotCountOverflow {
-			return fmt.Errorf("kube-burner: replicas multiplied by snapshots_per_vm exceeds the supported integer range")
-		}
-		if errs := validation.IsDNS1123Label(p.NS); len(errs) != 0 {
-			return fmt.Errorf("kube-burner: invalid namespace prefix %q: %s", p.NS, strings.Join(errs, "; "))
-		}
+	scenario := scenarioFor(tr.ID)
+	if scenario.ResolveSnapshots != nil {
+		return scenario.ResolveSnapshots(raw, p)
 	}
+	return resolveSnapshotCount(raw, p, scenario)
+}
+
+func resolveSnapshotCount(raw map[string]any, p Params, scenario snapshotScenario) (Params, error) {
 	if scenario.SingleSourceVolume && p.Replicas != 1 {
-		return fmt.Errorf("kube-burner: TR-VIRT-027 requires exactly one source volume (replicas=1)")
+		return p, fmt.Errorf("kube-burner: TR-VIRT-027 requires exactly one source volume (replicas=1)")
 	}
-	if p.SnapshotCount < 0 || (p.SnapshotCount == 0 && !scenario.AllowZeroSnapshots) {
-		return fmt.Errorf("kube-burner: param %q must be >= 1", "snapshot_count")
+	if value, present := raw["snapshot_count"]; present {
+		count, ok := core.AsInt(value)
+		if !ok || count < 0 || (count == 0 && !scenario.AllowZeroSnapshots) {
+			minimum := 1
+			if scenario.AllowZeroSnapshots {
+				minimum = 0
+			}
+			return p, fmt.Errorf("kube-burner: param %q must be >= %d", "snapshot_count", minimum)
+		}
+		p.SnapshotCount = count
+		return p, nil
 	}
-	return nil
+	p.SnapshotCount = p.Replicas
+	p.legacySnapshotJob = true
+	return p, nil
 }
 
 // buildEnv supplies scalar workload values to kube-burner's native renderer.
-func buildEnv(p Params, storageClass string) []string {
+func buildEnv(p Params, storageClass string, ownsNamespace bool) []string {
 	return []string{
 		"REPLICAS=" + strconv.Itoa(p.Replicas),
 		"SNAPSHOT_COUNT=" + strconv.Itoa(p.SnapshotCount),
-		"LEGACY_SNAPSHOT_JOB=" + strconv.FormatBool(!p.snapshotCountSet && p.SnapshotCount == p.Replicas),
+		"LEGACY_SNAPSHOT_JOB=" + strconv.FormatBool(p.legacySnapshotJob),
+		"HARNESS_OWNS_NAMESPACE=" + strconv.FormatBool(ownsNamespace),
 		"VM_IMAGE=" + p.VMImage,
 		"DISK_SIZE=" + p.DiskSize,
 		"STORAGE_CLASS=" + storageClass,

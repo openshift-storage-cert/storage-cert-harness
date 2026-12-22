@@ -2,8 +2,8 @@
 type: plan
 title: tr-virt-019-parallel-vm-lifecycle-smoke
 description: >-
-  Smoke run of TR-VIRT-019: 2 VMs, 1 DataVolume each, 1 iteration — verifies the
-  full virt-parallel pipeline at minimal scale.
+  Smoke run of TR-VIRT-019: 3 VMs, 1 DataVolume each, 1 iteration — verifies the
+  full virt-parallel pipeline at smoke scale, including live migration.
 tags: [tr-virt-019, virt-parallel, smoke, vm, lifecycle]
 resource: plans/tr-virt-019-parallel-vm-lifecycle-smoke.yaml
 timestamp: 2026-09-03T00:00:00Z
@@ -20,11 +20,12 @@ to confirm end-to-end wiring before a progressive run.
 
 | Param | Value | Notes |
 |-------|-------|-------|
-| `initial_vms` | 2 | minimal VM count |
+| `vms` | 3 | smoke/catalog VM count |
+| `initial_vms` | 3 | must match `vms` |
 | `increment` | 0 | no scale-up |
 | `data_volume_count` | 1 | minimal DVs |
 | `max_iterations` | 1 | single iteration |
-| `skip_migration_job` | `true` | set on clusters with < 3 schedulable workers |
+| `skip_migration_job` | `false` | migration is required for TR-VIRT-019 |
 
 ## Run
 

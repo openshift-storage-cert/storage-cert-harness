@@ -719,11 +719,12 @@ only after re-benchmark on edge-112 and update §6.3 timing table.
 | TR-VIRT-018 | `iteration_clones`   | `3`                                                   |                                                            |
 | TR-VIRT-018 | `use_snapshot`       | `true`                                                |                                                            |
 | TR-VIRT-019 | `workload`           | `virt-parallel`                                       |                                                            |
-| TR-VIRT-019 | `initial_vms`        | `2`–`3`                                               | Use `2` if 3 VMs exceed 20m on CI cluster                  |
+| TR-VIRT-019 | `vms`                | `3`                                                   | Must match the effective catalog count                     |
+| TR-VIRT-019 | `initial_vms`        | `3`                                                   | Must match `vms`                                            |
 | TR-VIRT-019 | `increment`          | `0`                                                   |                                                            |
 | TR-VIRT-019 | `data_volume_count`  | `1`                                                   |                                                            |
 | TR-VIRT-019 | `max_iterations`     | `1`                                                   |                                                            |
-| TR-VIRT-019 | `skip_migration_job` | `true`                                                | Shorter path                                               |
+| TR-VIRT-019 | `skip_migration_job` | `false`                                               | Migration is required for TR-VIRT-019                      |
 | TR-VIRT-019 | `timeout`            | `20m`                                                 | Hard cap aligned with per-TR policy                        |
 | TR-VIRT-019 | `qps` / `burst`      | `5` / `10`                                            |                                                            |
 | TR-VIRT-027 | `snapshot_count`     | `3`                                                   | vs catalog default 250                                     |
