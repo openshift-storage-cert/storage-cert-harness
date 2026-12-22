@@ -14,6 +14,7 @@ import (
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -100,6 +101,9 @@ func buildRunCmd(ctx context.Context, rc *core.RunCtx, env []string, resultsDir,
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = filepath.Join(absResults, subdir)
 	cmd.Env = append(os.Environ(), env...)
+	if err := kube.PreserveKubeconfig(cmd); err != nil {
+		return nil, err
+	}
 	rc.Logger.Info("kube-burner: running host binary", "path", path)
 	return cmd, nil
 }

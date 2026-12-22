@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
 
@@ -116,6 +117,9 @@ func buildRunCmd(ctx context.Context, rc *core.RunCtx, args []string, resultsDir
 	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- path comes from LookPath and args are harness-generated.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = filepath.Join(resultsDir, subdir)
+	if err := kube.PreserveKubeconfig(cmd); err != nil {
+		return nil, err
+	}
 	rc.Logger.Info("kube-burner-ocp: running host binary", "path", path)
 	return cmd, nil
 }

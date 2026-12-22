@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -817,9 +818,19 @@ func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest
 	if err != nil {
 		return err
 	}
+	if path, ok := argument(args, "--kubeconfig"); ok {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		args = setArgument(args, "--kubeconfig", absolute)
+	}
 	cmd := exec.CommandContext(ctx, binary, args...) // #nosec G204 -- arguments are assembled by the harness scenario.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = request.Directory
+	if err := kube.PreserveKubeconfig(cmd); err != nil {
+		return err
+	}
 	cmd.Stdout = logWriter{log: rc.Logger, stream: "stdout"}
 	cmd.Stderr = logWriter{log: rc.Logger, stream: "stderr"}
 	return cmd.Run()

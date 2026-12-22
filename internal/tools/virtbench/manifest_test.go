@@ -170,6 +170,32 @@ func readFIOSettings(t *testing.T, data []byte) (string, fioTestDomain, fioTestD
 	return "", fioTestDomain{}, fioTestDisk{}
 }
 
+func TestExecVirtbenchResolvesRelativeKubeconfig(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.WriteFile("config", []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+test -f "$KUBECONFIG" || exit 1
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --kubeconfig ]; then test -f "$2"; exit; fi
+  shift
+done
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(root, "virtbench"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	t.Setenv("KUBECONFIG", "config")
+	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	request := manifestRequest{Directory: t.TempDir(), Prepared: true, Args: []string{"version", "--kubeconfig", "config"}}
+	if err := execVirtbench(t.Context(), rc, request); err != nil {
+		t.Fatalf("virtbench could not use relative kubeconfig: %v", err)
+	}
+}
+
 func TestExecVirtbenchRendersBeforeStartingProcess(t *testing.T) {
 	root := t.TempDir()
 	script := `#!/bin/sh
