@@ -1,14 +1,15 @@
-package inventory
+package k8s
 
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -20,59 +21,63 @@ const ExecutionLabel = "storage-cert.openshift.io/execution-id"
 var namespaceKind = schema.GroupVersionKind{Version: "v1", Kind: "Namespace"}
 
 type DiscoveryService interface {
-	Projector() k8s.RelationshipProjector
-	Brain(*k8s.K8sTracker) core.Brain[k8s.K8sKey]
+	Projector() RelationshipProjector
+	Brain(EvidenceReader) core.Brain[K8sKey]
 	Close(context.Context) error
 }
 
 type executionTracker interface {
-	core.Tracker[k8s.K8sKey]
-	TrackRule(context.Context, k8s.K8sRule) error
-	Snapshot(context.Context) ([]core.Event[k8s.K8sKey], map[k8s.K8sKey]error)
+	core.Tracker[K8sKey]
+	TrackRule(context.Context, K8sRule) error
+	Snapshot(context.Context) ([]core.Event[K8sKey], map[K8sKey]error)
+}
+
+type ExecutionTracker interface {
+	executionTracker
+	EvidenceReader
 }
 
 type ExecutionInventory struct {
-	id         string
-	label      string
-	ctx        context.Context
-	cancel     context.CancelFunc
-	tracker    executionTracker
-	evidence   k8s.EvidenceReader
-	ledger     core.Ledger[k8s.K8sKey]
-	brain      core.Brain[k8s.K8sKey]
-	trackingMu sync.Mutex
-	registered map[k8s.K8sKey]struct{}
-	pending    map[k8s.K8sKey]struct{}
-	gaps       map[k8s.K8sKey]string
-	workers    sync.WaitGroup
+	id       string
+	label    string
+	ctx      context.Context
+	cancel   context.CancelFunc
+	tracker  executionTracker
+	evidence EvidenceReader
+	ledger   core.Ledger[K8sKey]
+	brain    core.Brain[K8sKey]
+	tracking *inventory.Tracking[K8sKey]
+	workers  sync.WaitGroup
 
 	refreshMu       sync.Mutex
 	mu              sync.Mutex
-	initial         map[k8s.K8sKey]struct{}
-	scopes          map[k8s.K8sKey]struct{}
-	namespaces      map[string]k8s.K8sKey
+	initial         map[K8sKey]struct{}
+	scopes          map[K8sKey]struct{}
+	namespaces      map[string]K8sKey
 	workload        map[string]struct{}
-	unowned         map[k8s.K8sKey]core.Event[k8s.K8sKey]
-	verified        map[k8s.K8sKey]struct{}
-	discoveryErrors map[k8s.K8sKey]string
-	confirmation    map[k8s.K8sKey]error
+	unowned         map[K8sKey]core.Event[K8sKey]
+	verified        map[K8sKey]struct{}
+	discoveryErrors map[K8sKey]string
+	confirmation    map[K8sKey]error
+	discoveryGaps   []string
 	discoveryDirty  bool
 	discoveryBusy   bool
 	changed         chan struct{}
 }
 
-func BeginExecution(ctx context.Context, tracker *k8s.K8sTracker, id string, names []string, discovery DiscoveryService, label string) (*ExecutionInventory, error) {
-	if id == "" || len(names) == 0 || tracker == nil || discovery == nil {
+func BeginExecution(ctx context.Context, tracker ExecutionTracker, id string, names []string, discovery DiscoveryService, label string, available ...WorkloadDiscovery) (*ExecutionInventory, error) {
+	if id == "" || len(names) == 0 || tracker == nil || (reflect.ValueOf(tracker).Kind() == reflect.Pointer && reflect.ValueOf(tracker).IsNil()) || discovery == nil {
 		return nil, fmt.Errorf("execution requires inventory tracking, discovery, and workload namespaces")
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	e := &ExecutionInventory{
 		id: id, label: label, ctx: ctx, cancel: cancel, tracker: tracker, evidence: tracker,
-		ledger: core.NewMemoryLedger[k8s.K8sKey](), initial: map[k8s.K8sKey]struct{}{},
-		scopes: map[k8s.K8sKey]struct{}{}, namespaces: map[string]k8s.K8sKey{}, workload: map[string]struct{}{},
-		unowned: map[k8s.K8sKey]core.Event[k8s.K8sKey]{}, verified: map[k8s.K8sKey]struct{}{},
-		discoveryErrors: map[k8s.K8sKey]string{}, registered: map[k8s.K8sKey]struct{}{}, pending: map[k8s.K8sKey]struct{}{}, gaps: map[k8s.K8sKey]string{}, changed: make(chan struct{}),
+		ledger: core.NewMemoryLedger[K8sKey](), initial: map[K8sKey]struct{}{},
+		scopes: map[K8sKey]struct{}{}, namespaces: map[string]K8sKey{}, workload: map[string]struct{}{},
+		unowned: map[K8sKey]core.Event[K8sKey]{}, verified: map[K8sKey]struct{}{},
+		discoveryErrors: map[K8sKey]string{}, changed: make(chan struct{}),
 	}
+	e.tracking = inventory.NewTracking[K8sKey](tracker, e.ledger)
 	brain := discovery.Brain(tracker)
 	if brain == nil {
 		cancel()
@@ -80,6 +85,10 @@ func BeginExecution(ctx context.Context, tracker *k8s.K8sTracker, id string, nam
 	}
 	e.brain = brain
 	kinds := workloadKinds()
+	if len(available) > 0 {
+		kinds = available[0].Kinds
+		e.discoveryGaps = slices.Clone(available[0].Gaps)
+	}
 	for _, name := range names {
 		if err := e.configureNamespace(name, kinds); err != nil {
 			cancel()
@@ -102,25 +111,28 @@ func BeginExecution(ctx context.Context, tracker *k8s.K8sTracker, id string, nam
 
 func (e *ExecutionInventory) configureNamespace(name string, kinds []schema.GroupVersionKind) error {
 	e.workload[name] = struct{}{}
-	root := k8s.K8sKey{GVK: namespaceKind, Name: name}
+	root := K8sKey{GVK: namespaceKind, Name: name}
 	e.initial[root] = struct{}{}
-	if err := e.trackObject(e.ctx, root); err != nil {
+	if err := e.tracking.TrackObject(e.ctx, root); err != nil {
 		return err
 	}
 	for _, kind := range kinds {
-		key := k8s.K8sKey{GVK: kind, Namespace: name}
+		key := K8sKey{GVK: kind, Namespace: name}
 		e.initial[key] = struct{}{}
 		e.scopes[key] = struct{}{}
-		e.expectLookup(key)
+		e.tracking.ExpectLookup(key)
 	}
-	return e.tracker.TrackRule(e.ctx, k8s.K8sRule{Namespace: name, GVKs: kinds})
+	if len(kinds) == 0 {
+		return nil
+	}
+	return e.tracker.TrackRule(e.ctx, K8sRule{Namespace: name, GVKs: kinds})
 }
 
 func (e *ExecutionInventory) TrackNamed(resource core.Resource) error {
 	if resource.Source != "kubernetes" || resource.Name == "" || resource.UID != "" {
 		return fmt.Errorf("named inventory tracking requires a Kubernetes name without a UID")
 	}
-	return e.trackObject(e.ctx, resourceKey(resource))
+	return e.tracking.TrackObject(e.ctx, resourceKey(resource))
 }
 
 func (e *ExecutionInventory) WatchCollection(resource core.Resource) error {
@@ -134,25 +146,25 @@ func (e *ExecutionInventory) WatchCollection(resource core.Resource) error {
 		return nil
 	}
 	e.scopes[key] = struct{}{}
-	e.expectLookup(key)
-	rule := k8s.K8sRule{
+	e.tracking.ExpectLookup(key)
+	rule := K8sRule{
 		Namespace: key.Namespace, GVKs: []schema.GroupVersionKind{key.GVK},
 		Selector: labels.Set{ExecutionLabel: e.id}.String(),
 	}
 	if err := e.tracker.TrackRule(e.ctx, rule); err != nil {
 		delete(e.scopes, key)
-		e.apply(core.Event[k8s.K8sKey]{Type: core.EventGap, Key: key, Diagnostic: err.Error()})
+		e.tracking.Apply(core.Event[K8sKey]{Type: core.EventGap, Key: key, Diagnostic: err.Error()})
 		e.signal()
 		return err
 	}
 	return nil
 }
 
-func resourceKey(resource core.Resource) k8s.K8sKey {
-	return k8s.K8sKey{GVK: schema.FromAPIVersionAndKind(resource.APIVersion, resource.Kind), Namespace: resource.Namespace, Name: resource.Name, UID: types.UID(resource.UID)}
+func resourceKey(resource core.Resource) K8sKey {
+	return K8sKey{GVK: schema.FromAPIVersionAndKind(resource.APIVersion, resource.Kind), Namespace: resource.Namespace, Name: resource.Name, UID: types.UID(resource.UID)}
 }
 
-func (e *ExecutionInventory) consume(events <-chan core.Event[k8s.K8sKey]) {
+func (e *ExecutionInventory) consume(events <-chan core.Event[K8sKey]) {
 	for event := range events {
 		e.mu.Lock()
 		switch event.Type {
@@ -160,14 +172,14 @@ func (e *ExecutionInventory) consume(events <-chan core.Event[k8s.K8sKey]) {
 			e.observe(event)
 		case core.EventLookupDone, core.EventGap:
 			delete(e.initial, event.Key)
-			e.apply(event)
+			e.tracking.Apply(event)
 		}
 		e.signal()
 		e.mu.Unlock()
 	}
 }
 
-func (e *ExecutionInventory) observe(event core.Event[k8s.K8sKey]) {
+func (e *ExecutionInventory) observe(event core.Event[K8sKey]) {
 	key := event.Item.Key
 	evidence, present := e.evidence.Evidence(key)
 	if key.GVK == namespaceKind && event.Type == core.EventUpsert {
@@ -182,7 +194,8 @@ func (e *ExecutionInventory) observe(event core.Event[k8s.K8sKey]) {
 		return
 	}
 	if e.ledger.Has(key) || e.owns(key, evidence) {
-		e.apply(event)
+		e.tracking.Apply(event)
+		delete(e.unowned, key)
 		e.reconcileOwnership()
 		e.queueDiscovery()
 		return
@@ -193,19 +206,22 @@ func (e *ExecutionInventory) observe(event core.Event[k8s.K8sKey]) {
 	}
 }
 
-func (e *ExecutionInventory) owns(key k8s.K8sKey, evidence k8s.Evidence) bool {
+func (e *ExecutionInventory) owns(key K8sKey, evidence Evidence) bool {
 	if evidence.Baseline {
 		return false
 	}
 	if _, ok := e.verified[key]; ok || e.labelled(evidence) {
 		return true
 	}
+	if evidence.OriginUnknown {
+		return false
+	}
 	_, workload := e.workload[key.Namespace]
 	_, ownedNamespace := e.namespaces[key.Namespace]
 	return workload && ownedNamespace
 }
 
-func (e *ExecutionInventory) labelled(evidence k8s.Evidence) bool {
+func (e *ExecutionInventory) labelled(evidence Evidence) bool {
 	values := evidence.Labels
 	return values[ExecutionLabel] == e.id || (e.label != "" && values[e.label] == e.id)
 }
@@ -214,7 +230,7 @@ func (e *ExecutionInventory) reconcileOwnership() {
 	for key, event := range e.unowned {
 		evidence, _ := e.evidence.Evidence(key)
 		if e.owns(key, evidence) {
-			e.apply(event)
+			e.tracking.Apply(event)
 			delete(e.unowned, key)
 			e.queueDiscovery()
 		}
@@ -278,12 +294,18 @@ func (e *ExecutionInventory) Inventory() Inventory {
 }
 
 func (e *ExecutionInventory) inventoryLocked() Inventory {
-	gaps := e.coverageGaps()
+	gaps := e.tracking.CoverageGaps()
+	gaps = append(gaps, e.discoveryGaps...)
 	for key, err := range e.confirmation {
 		gaps = append(gaps, fmt.Sprintf("confirm %v: %v", key, err))
 	}
 	for _, err := range e.discoveryErrors {
 		gaps = append(gaps, err)
+	}
+	for key := range e.unowned {
+		if evidence, ok := e.evidence.Evidence(key); ok && evidence.OriginUnknown {
+			gaps = append(gaps, fmt.Sprintf("ownership unknown for %v", key))
+		}
 	}
 	result := Inventory{Gaps: slices.Sorted(slices.Values(gaps))}
 	for _, item := range e.ledger.Snapshot() {
@@ -308,7 +330,7 @@ func (e *ExecutionInventory) WaitClean(ctx context.Context) (Inventory, error) {
 	e.Refresh(ctx)
 	var settled Inventory
 	err := e.wait(ctx, func() bool {
-		if e.discoveryDirty || e.discoveryBusy || len(e.discoveryErrors) != 0 || len(e.confirmation) != 0 || e.hasPendingLookups() || len(e.coverageGaps()) != 0 {
+		if e.discoveryDirty || e.discoveryBusy || len(e.discoveryErrors) != 0 || e.tracking.HasBlockingConfirmation(e.confirmation) || e.tracking.HasPendingLookups() || e.tracking.HasBlockingGaps() {
 			return false
 		}
 		inv := e.inventoryLocked()
@@ -324,7 +346,7 @@ func (e *ExecutionInventory) WaitClean(ctx context.Context) (Inventory, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	inv := e.inventoryLocked()
-	if e.hasPendingLookups() {
+	if e.tracking.HasPendingLookups() {
 		inv.Gaps = append(inv.Gaps, "inventory observations still pending")
 	}
 	if e.discoveryDirty || e.discoveryBusy {
@@ -333,9 +355,9 @@ func (e *ExecutionInventory) WaitClean(ctx context.Context) (Inventory, error) {
 	return inv, err
 }
 
-func (e *ExecutionInventory) discoveryKeys() []k8s.K8sKey {
+func (e *ExecutionInventory) discoveryKeys() []K8sKey {
 	items := e.ledger.Snapshot()
-	keys := make([]k8s.K8sKey, 0, len(items))
+	keys := make([]K8sKey, 0, len(items))
 	for _, item := range items {
 		keys = append(keys, item.Key)
 	}

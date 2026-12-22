@@ -128,3 +128,76 @@ func TestSnapshotDoesNotOverwriteNewerWatch(t *testing.T) {
 		t.Fatalf("newer observation was overwritten: %+v", evidence)
 	}
 }
+
+func TestFailedInitialListMarksRetryObjectsUnknown(t *testing.T) {
+	var lists atomic.Int32
+	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if req.URL.Query().Get("watch") == "true" {
+			w.(http.Flusher).Flush()
+			<-req.Context().Done()
+			return
+		}
+		if lists.Add(1) == 1 {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, claim)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := tracker.TrackRule(ctx, K8sRule{Namespace: "work", GVKs: []schema.GroupVersionKind{claimKind}}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := tracker.Start(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gap := receive(t, ctx, events, core.EventGap); !gap.HistoryLost {
+		t.Fatalf("missing lost history: %+v", gap)
+	}
+	item := receive(t, ctx, events, core.EventUpsert).Item
+	evidence, ok := tracker.Evidence(item.Key)
+	if !ok || evidence.Baseline || !evidence.OriginUnknown {
+		t.Fatalf("retry did not preserve unknown origin: %+v", evidence)
+	}
+}
+
+func TestFailedInitialReadMarksRetryObjectUnknown(t *testing.T) {
+	var reads atomic.Int32
+	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(req.URL.Path, "/disk") {
+			if reads.Add(1) == 1 {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = fmt.Fprint(w, claim)
+			return
+		}
+		if req.URL.Query().Get("watch") == "true" {
+			w.(http.Flusher).Flush()
+			<-req.Context().Done()
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, claim)
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	key := K8sKey{GVK: claimKind, Namespace: "work", Name: "disk"}
+	if err := tracker.TrackObject(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	events, err := tracker.Start(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gap := receive(t, ctx, events, core.EventGap); !gap.HistoryLost {
+		t.Fatalf("missing lost history: %+v", gap)
+	}
+	item := receive(t, ctx, events, core.EventUpsert).Item
+	evidence, ok := tracker.Evidence(item.Key)
+	if !ok || evidence.Baseline || !evidence.OriginUnknown {
+		t.Fatalf("retry did not preserve unknown origin: %+v", evidence)
+	}
+}

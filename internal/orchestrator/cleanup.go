@@ -10,20 +10,20 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
-	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"k8s.io/client-go/dynamic"
 )
 
 type cleanupCluster struct {
 	client    dynamic.Interface
-	discovery inventory.DiscoveryService
+	discovery k8s.DiscoveryService
+	workloads k8s.WorkloadDiscovery
 }
 
 type planCleanup struct {
 	policy          config.Cleanup
 	clusters        map[string]*cleanupCluster
-	executions      map[string]*inventory.ExecutionInventory
+	executions      map[string]*k8s.ExecutionInventory
 	recordResources func(core.CleanupResources)
 	stopped         string
 }
@@ -42,7 +42,7 @@ func liveCluster(tr core.TestRequirement) (string, bool) {
 	return tool.LiveCluster(tr)
 }
 
-func (p *planCleanup) begin(ctx context.Context, kubeconfig, id string, names []string, executionLabel string) (*inventory.ExecutionInventory, error) {
+func (p *planCleanup) begin(ctx context.Context, kubeconfig, id string, names []string, executionLabel string) (*k8s.ExecutionInventory, error) {
 	if _, exists := p.executions[id]; exists {
 		return nil, fmt.Errorf("execution ID %q already registered", id)
 	}
@@ -50,13 +50,13 @@ func (p *planCleanup) begin(ctx context.Context, kubeconfig, id string, names []
 	if !ok || cluster.discovery == nil {
 		return nil, fmt.Errorf("discovery was not provisioned for this cluster")
 	}
-	tracker := k8s.NewTracker(cluster.client, inventory.RESTMapper(), cluster.discovery.Projector(), inventory.ExecutionLabel, executionLabel)
-	execution, err := inventory.BeginExecution(ctx, tracker, id, names, cluster.discovery, executionLabel)
+	tracker := k8s.NewTracker(cluster.client, k8s.RESTMapper(), cluster.discovery.Projector(), k8s.ExecutionLabel, executionLabel)
+	execution, err := k8s.BeginExecution(ctx, tracker, id, names, cluster.discovery, executionLabel, cluster.workloads)
 	if err != nil {
 		return nil, err
 	}
 	if p.executions == nil {
-		p.executions = make(map[string]*inventory.ExecutionInventory)
+		p.executions = make(map[string]*k8s.ExecutionInventory)
 	}
 	p.executions[id] = execution
 	return execution, nil
@@ -65,7 +65,7 @@ func (p *planCleanup) begin(ctx context.Context, kubeconfig, id string, names []
 type cleanupAttempt struct {
 	rc        *core.RunCtx
 	tr        core.TestRequirement
-	execution *inventory.ExecutionInventory
+	execution *k8s.ExecutionInventory
 	timeout   time.Duration
 }
 
@@ -126,7 +126,7 @@ func (j job) prepareAttempt(ctx context.Context, rc *core.RunCtx) (*cleanupAttem
 }
 
 // The finish artifact and the report describe the same point in time.
-func (a *cleanupAttempt) finish(ctx context.Context) (inventory.Inventory, core.CleanupResources) {
+func (a *cleanupAttempt) finish(ctx context.Context) (k8s.Inventory, core.CleanupResources) {
 	wait := ctx
 	if a.timeout > 0 {
 		var cancel context.CancelFunc

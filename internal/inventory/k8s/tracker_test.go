@@ -35,7 +35,7 @@ func fixtureTracker(t *testing.T, handler http.HandlerFunc) *K8sTracker {
 	return NewTracker(client, mapper, nil)
 }
 
-func TestNamedTrackingAndOneShotRead(t *testing.T) {
+func TestNamedTracking(t *testing.T) {
 	closeWatch := make(chan struct{})
 	deleted := make(chan struct{})
 	var gets atomic.Int32
@@ -73,28 +73,19 @@ func TestNamedTrackingAndOneShotRead(t *testing.T) {
 	defer cancel()
 	defer close(closeWatch)
 	key := K8sKey{GVK: claimKind, Namespace: "work", Name: "disk"}
-	item, found, err := tracker.Get(ctx, key)
-	if err != nil || !found || item.Key.UID != "uid-1" {
-		t.Fatalf("GET returned %+v, found=%v, err=%v", item, found, err)
-	}
 	events, err := tracker.Start(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case event := <-events:
-		t.Fatalf("one-shot read emitted %+v", event)
-	default:
-	}
-	if _, ok := tracker.Evidence(item.Key); ok {
-		t.Fatal("one-shot read retained relationship evidence")
-	}
 	if err := tracker.TrackObject(ctx, key); err != nil {
 		t.Fatal(err)
 	}
-	receive(t, ctx, events, core.EventUpsert)
+	item := receive(t, ctx, events, core.EventUpsert).Item
+	if item.Key.UID != "uid-1" {
+		t.Fatalf("unexpected tracked item: %+v", item)
+	}
 	receive(t, ctx, events, core.EventLookupDone)
-	if gets.Load() != 2 {
+	if gets.Load() != 1 {
 		t.Fatalf("named tracking requests=%d", gets.Load())
 	}
 	close(deleted)

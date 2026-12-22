@@ -1,4 +1,4 @@
-package inventory_test
+package k8s_test
 
 import (
 	"context"
@@ -20,7 +20,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/korrel8r"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
@@ -43,8 +42,8 @@ func (f provisionFunc) Provision(ctx context.Context, run *core.RunCtx, bag *cor
 
 type fixtureDiscovery struct{ *korrel8r.Client }
 
-func (s fixtureDiscovery) Brain(tracker *k8s.K8sTracker) core.Brain[k8s.K8sKey] {
-	return korrel8r.NewBrain(s.Client, tracker)
+func (s fixtureDiscovery) Brain(evidence k8s.EvidenceReader) core.Brain[k8s.K8sKey] {
+	return korrel8r.NewBrain(s.Client, evidence)
 }
 
 func (fixtureDiscovery) Projector() k8s.RelationshipProjector {
@@ -59,6 +58,7 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	watchGate := make(chan struct{})
 	var releaseWatches sync.Once
 	api := newKubeFixture(t, watchGate)
+	api.missingSnapshot = true
 	work := t.TempDir()
 	discovered := make(chan struct{}, 1)
 	attached := make(chan struct{}, 1)
@@ -131,7 +131,7 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		namespace := "run-" + id
 		baseline := kubeObject("Pod", namespace, "baseline", "baseline-uid", nil)
 		baseline.SetUID(types.UID("baseline-" + id))
-		baseline.SetLabels(map[string]string{inventory.ExecutionLabel: id})
+		baseline.SetLabels(map[string]string{k8s.ExecutionLabel: id})
 		api.publish(watch.Added, baseline)
 		return []string{namespace}, nil
 	}
@@ -144,7 +144,7 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		}
 		namespace := "run-" + run.ExecutionID
 		fixture.ns = kubeObject("Namespace", "", namespace, "ns-uid", nil)
-		fixture.ns.SetLabels(map[string]string{inventory.ExecutionLabel: run.ExecutionID})
+		fixture.ns.SetLabels(map[string]string{k8s.ExecutionLabel: run.ExecutionID})
 		fixture.claim = kubeObject("PersistentVolumeClaim", namespace, "data", "claim-uid", map[string]any{"volumeName": "disk"})
 		fixture.pv = kubeObject("PersistentVolume", "", "disk", "pv-uid", map[string]any{
 			"claimRef": map[string]any{"namespace": namespace, "name": "data", "uid": "claim-uid"},
@@ -167,7 +167,7 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	})
 	registry.Register(tool)
 	rc := &core.RunCtx{RunID: "typed-review", WorkDir: work, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	runner := orchestrator.Runner{ProvisionDiscovery: func(context.Context, *rest.Config) (inventory.DiscoveryService, error) {
+	runner := orchestrator.Runner{ProvisionDiscovery: func(context.Context, *rest.Config) (k8s.DiscoveryService, error) {
 		return fixtureDiscovery{client}, nil
 	}}
 	type result struct {
@@ -265,9 +265,10 @@ type fixtureEvent struct {
 }
 
 type kubeFixture struct {
-	mapper    meta.RESTMapper
-	config    string
-	watchGate <-chan struct{}
+	mapper          meta.RESTMapper
+	config          string
+	watchGate       <-chan struct{}
+	missingSnapshot bool
 
 	mu      sync.Mutex
 	items   map[types.UID]*unstructured.Unstructured
@@ -277,7 +278,7 @@ type kubeFixture struct {
 
 func newKubeFixture(t *testing.T, watchGate <-chan struct{}) *kubeFixture {
 	t.Helper()
-	f := &kubeFixture{mapper: inventory.RESTMapper(), items: map[types.UID]*unstructured.Unstructured{}, changed: make(chan struct{}), watchGate: watchGate}
+	f := &kubeFixture{mapper: k8s.RESTMapper(), items: map[types.UID]*unstructured.Unstructured{}, changed: make(chan struct{}), watchGate: watchGate}
 	server := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(server.Close)
 	f.config = filepath.Join(t.TempDir(), "kubeconfig")
@@ -325,6 +326,10 @@ func (f *kubeFixture) resource(kind, name string) *unstructured.Unstructured {
 
 func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) == 2 && parts[0] == "api" || len(parts) == 3 && parts[0] == "apis" {
+		f.serveDiscovery(w, parts)
+		return
+	}
 	var version schema.GroupVersion
 	if parts[0] == "api" {
 		version.Version, parts = parts[1], parts[2:]
@@ -342,6 +347,10 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(parts) == 2 {
 		name = parts[1]
+	}
+	if f.missingSnapshot && version.Group == "snapshot.kubevirt.io" && parts[0] == "virtualmachinesnapshots" {
+		http.Error(w, "resource is unavailable", http.StatusNotFound)
+		return
 	}
 	selector, err := fields.ParseSelector(r.URL.Query().Get("fieldSelector"))
 	if err != nil {
@@ -378,6 +387,36 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 		"kind": kind.Kind + "List", "apiVersion": version.String(),
 		"metadata": map[string]string{"resourceVersion": strconv.Itoa(len(f.events) + 1)}, "items": items,
 	})
+}
+
+func (f *kubeFixture) serveDiscovery(w http.ResponseWriter, parts []string) {
+	group, version := "", parts[len(parts)-1]
+	if parts[0] == "apis" {
+		group = parts[1]
+	}
+	kinds := map[string][]string{
+		"v1":                           {"Pod", "PersistentVolumeClaim", "ConfigMap", "Secret", "ServiceAccount"},
+		"kubevirt.io/v1":               {"VirtualMachine", "VirtualMachineInstance", "VirtualMachineInstanceMigration"},
+		"cdi.kubevirt.io/v1beta1":      {"DataVolume", "DataSource", "VolumeImportSource"},
+		"snapshot.kubevirt.io/v1beta1": {"VirtualMachineSnapshot", "VirtualMachineSnapshotContent"},
+		"snapshot.storage.k8s.io/v1":   {"VolumeSnapshot"}, "apps/v1": {"ControllerRevision"},
+		"policy/v1": {"PodDisruptionBudget"}, "rbac.authorization.k8s.io/v1": {"RoleBinding"},
+	}
+	gv := schema.GroupVersion{Group: group, Version: version}
+	resources := []map[string]any{}
+	for _, kind := range kinds[gv.String()] {
+		if f.missingSnapshot && gv.Group == "snapshot.kubevirt.io" && kind == "VirtualMachineSnapshot" {
+			continue
+		}
+		mapping, err := f.mapper.RESTMapping(gv.WithKind(kind).GroupKind(), version)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		resources = append(resources, map[string]any{"name": mapping.Resource.Resource, "kind": kind, "namespaced": true})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"apiVersion": "v1", "kind": "APIResourceList", "groupVersion": gv.String(), "resources": resources})
 }
 
 func (f *kubeFixture) serveWatch(w http.ResponseWriter, r *http.Request, matches func(*unstructured.Unstructured) bool) {

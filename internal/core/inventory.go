@@ -32,10 +32,11 @@ const (
 )
 
 type Event[K comparable] struct {
-	Type       EventType
-	Key        K
-	Item       Item[K]
-	Diagnostic string
+	Type        EventType
+	Key         K
+	Item        Item[K]
+	Diagnostic  string
+	HistoryLost bool
 }
 
 type Tracker[K comparable] interface {
@@ -43,8 +44,6 @@ type Tracker[K comparable] interface {
 	Start(ctx context.Context) (<-chan Event[K], error)
 	// TrackObject follows one object from its initial read onward.
 	TrackObject(ctx context.Context, key K) error
-	// Get reads a point-in-time snapshot without registering a watch.
-	Get(ctx context.Context, key K) (Item[K], bool, error)
 }
 
 type Brain[K comparable] interface {

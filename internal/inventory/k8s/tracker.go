@@ -40,11 +40,12 @@ type K8sKey struct {
 }
 
 type target struct {
-	key      K8sKey
-	client   dynamic.ResourceInterface
-	selector string
-	labels   string
-	baseline bool
+	key             K8sKey
+	client          dynamic.ResourceInterface
+	selector        string
+	labels          string
+	baseline        bool
+	baselineUnknown bool
 }
 
 type K8sTracker struct {
@@ -146,21 +147,6 @@ func (t *K8sTracker) register(ctx context.Context, scopes ...target) error {
 		}
 	}
 	return nil
-}
-
-func (t *K8sTracker) Get(ctx context.Context, key K8sKey) (core.Item[K8sKey], bool, error) {
-	if key.Name == "" {
-		return core.Item[K8sKey]{}, false, fmt.Errorf("reading an object requires a name")
-	}
-	client, err := t.resource(key)
-	if err != nil {
-		return core.Item[K8sKey]{}, false, err
-	}
-	item, found, err := read(ctx, target{key: key, client: client})
-	if err != nil || !found {
-		return core.Item[K8sKey]{}, false, err
-	}
-	return toItem(item), true, nil
 }
 
 func (t *K8sTracker) resource(key K8sKey) (dynamic.ResourceInterface, error) {

@@ -13,14 +13,15 @@ import (
 )
 
 type Evidence struct {
-	Key          K8sKey
-	Relationship *unstructured.Unstructured
-	Finalizers   []string
-	Labels       map[string]string
-	Annotations  map[string]string
-	Deleted      bool
-	Baseline     bool
-	LastSeen     time.Time
+	Key           K8sKey
+	Relationship  *unstructured.Unstructured
+	Finalizers    []string
+	Labels        map[string]string
+	Annotations   map[string]string
+	Deleted       bool
+	Baseline      bool
+	OriginUnknown bool
+	LastSeen      time.Time
 }
 
 func (e Evidence) DeepCopy() Evidence {
@@ -112,6 +113,7 @@ func (t *K8sTracker) rememberObservation(kind core.EventType, observed observati
 	}
 	evidence.Deleted = kind == core.EventDelete
 	evidence.Baseline = baseline || previous.Baseline
+	evidence.OriginUnknown = previous.OriginUnknown || (!hadPrevious && observed.originUnknown)
 	evidence.LastSeen = time.Now()
 	if evidence.Deleted {
 		item.State = core.StateDeleted

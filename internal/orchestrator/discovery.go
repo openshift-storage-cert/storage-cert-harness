@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 	"k8s.io/client-go/dynamic"
@@ -13,7 +13,7 @@ import (
 )
 
 type Runner struct {
-	ProvisionDiscovery func(context.Context, *rest.Config) (inventory.DiscoveryService, error)
+	ProvisionDiscovery func(context.Context, *rest.Config) (k8s.DiscoveryService, error)
 }
 
 type discoverySetup struct {
@@ -26,7 +26,7 @@ func (s *discoverySetup) SetupInfo() stages.SetupInfo {
 	return stages.SetupInfo{Scope: stages.ScopeRun, Key: "discovery"}
 }
 
-func (s *discoverySetup) Setup(ctx context.Context, _ *core.RunCtx, _ []core.TestRequirement) error {
+func (s *discoverySetup) Setup(ctx context.Context, rc *core.RunCtx, _ []core.TestRequirement) error {
 	if s.runner.ProvisionDiscovery == nil {
 		return fmt.Errorf("live runs require a discovery provider")
 	}
@@ -37,6 +37,10 @@ func (s *discoverySetup) Setup(ctx context.Context, _ *core.RunCtx, _ []core.Tes
 	trackerConfig := rest.CopyConfig(cfg)
 	trackerConfig.Burst = max(trackerConfig.Burst, 64)
 	s.cluster.client, err = dynamic.NewForConfig(trackerConfig)
+	if err != nil {
+		return err
+	}
+	s.cluster.workloads, err = k8s.DiscoverWorkloadKinds(ctx, trackerConfig, rc.Logger)
 	if err != nil {
 		return err
 	}

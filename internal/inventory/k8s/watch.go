@@ -21,6 +21,7 @@ type observation struct {
 	item            core.Item[K8sKey]
 	resourceVersion string
 	evidence        Evidence
+	originUnknown   bool
 }
 
 type observations map[K8sKey]observation
@@ -35,6 +36,12 @@ func (t *K8sTracker) Snapshot(ctx context.Context) ([]core.Event[K8sKey], map[K8
 		go func() {
 			at := time.Now()
 			objects, _, err := t.list(ctx, scope)
+			if scope.baselineUnknown {
+				for key, object := range objects {
+					object.originUnknown = true
+					objects[key] = object
+				}
+			}
 			results <- scopeSnapshot{key: scope.key, objects: objects, started: at, err: err}
 		}()
 	}
@@ -116,13 +123,18 @@ func (t *K8sTracker) follow(ctx context.Context, scope target) {
 			item, found, err := read(ctx, scope)
 			if err != nil {
 				historyLost = historyLost || scope.baseline
+				if scope.baseline {
+					scope.baselineUnknown = true
+					t.setBaselineUnknown(scope.key, true)
+				}
 				scope.baseline = false
-				t.gap(ctx, scope, err)
+				t.gap(ctx, scope, err, historyLost)
 				retry(ctx)
 				continue
 			}
 			if found {
 				observed := t.projectObservation(item)
+				observed.originUnknown = scope.baselineUnknown
 				t.observeProjected(ctx, core.EventUpsert, observed, scope.baseline)
 				current[observed.item.Key] = observed
 			} else if scope.key.UID != "" {
@@ -134,8 +146,12 @@ func (t *K8sTracker) follow(ctx context.Context, scope target) {
 			next, rv, err := t.list(ctx, scope)
 			if err != nil {
 				historyLost = historyLost || scope.baseline
+				if scope.baseline {
+					scope.baselineUnknown = true
+					t.setBaselineUnknown(scope.key, true)
+				}
 				scope.baseline = false
-				t.gap(ctx, scope, err)
+				t.gap(ctx, scope, err, historyLost)
 				retry(ctx)
 				continue
 			}
@@ -145,6 +161,7 @@ func (t *K8sTracker) follow(ctx context.Context, scope target) {
 				}
 			}
 			for key, item := range next {
+				item.originUnknown = scope.baselineUnknown
 				previous, exists := current[key]
 				if !exists || previous.resourceVersion != item.resourceVersion {
 					t.observeProjected(ctx, core.EventUpsert, item, scope.baseline)
@@ -152,17 +169,19 @@ func (t *K8sTracker) follow(ctx context.Context, scope target) {
 			}
 			current, version = next, rv
 			scope.baseline = false
+			scope.baselineUnknown = false
+			t.setBaselineUnknown(scope.key, false)
 		}
 		err := t.watch(ctx, scope, current, &version, historyLost)
 		if ctx.Err() != nil {
 			return
 		}
 		if err != nil {
-			t.gap(ctx, scope, err)
 			if apierrors.IsResourceExpired(err) || apierrors.IsGone(err) || errors.Is(err, errInvalidEvent) {
 				historyLost = true
 				version = ""
 			}
+			t.gap(ctx, scope, err, historyLost)
 		}
 		retry(ctx)
 	}
@@ -230,8 +249,17 @@ func (t *K8sTracker) applyWatchEvent(ctx context.Context, scope target, current 
 	return nil
 }
 
-func (t *K8sTracker) gap(ctx context.Context, scope target, err error) {
-	t.emit(ctx, core.Event[K8sKey]{Type: core.EventGap, Key: scope.key, Diagnostic: fmt.Sprintf("%v: %v", scope.key, err)})
+func (t *K8sTracker) setBaselineUnknown(key K8sKey, unknown bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if scope, ok := t.targets[key]; ok {
+		scope.baselineUnknown = unknown
+		t.targets[key] = scope
+	}
+}
+
+func (t *K8sTracker) gap(ctx context.Context, scope target, err error, historyLost bool) {
+	t.emit(ctx, core.Event[K8sKey]{Type: core.EventGap, Key: scope.key, Diagnostic: fmt.Sprintf("%v: %v", scope.key, err), HistoryLost: historyLost})
 }
 
 func (t *K8sTracker) emit(ctx context.Context, event core.Event[K8sKey]) {

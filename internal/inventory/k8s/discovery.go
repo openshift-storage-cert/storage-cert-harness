@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"context"
@@ -44,7 +44,7 @@ func (e *ExecutionInventory) discover() {
 				e.reconcileOwnership()
 				e.mu.Unlock()
 				for _, target := range targets {
-					err = errors.Join(err, e.trackObject(ctx, target))
+					err = errors.Join(err, e.tracking.TrackObject(ctx, target))
 				}
 				cancel()
 				e.mu.Lock()

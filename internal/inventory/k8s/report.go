@@ -1,4 +1,4 @@
-package inventory
+package k8s
 
 import (
 	"cmp"
@@ -6,11 +6,10 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 )
 
 type Record struct {
-	Item              core.Item[k8s.K8sKey]
+	Item              core.Item[K8sKey]
 	LastSeen          time.Time
 	SkipCleanupWait   bool
 	CleanupWaitReason string

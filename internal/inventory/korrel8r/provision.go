@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -49,7 +48,7 @@ type ownedResource struct {
 }
 
 // Provision starts one instance and checks its Kubernetes store before workload creation.
-func Provision(ctx context.Context, cfg *rest.Config) (inventory.DiscoveryService, error) {
+func Provision(ctx context.Context, cfg *rest.Config) (k8s.DiscoveryService, error) {
 	client, err := dynamic.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -163,8 +162,8 @@ func (s *Service) Close(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (s *Service) Brain(tracker *k8s.K8sTracker) core.Brain[k8s.K8sKey] {
-	return NewBrain(s.Client, tracker)
+func (s *Service) Brain(evidence k8s.EvidenceReader) core.Brain[k8s.K8sKey] {
+	return NewBrain(s.Client, evidence)
 }
 
 func (s *Service) Projector() k8s.RelationshipProjector { return RelationshipProjector{} }
