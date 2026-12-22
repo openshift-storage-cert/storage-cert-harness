@@ -2,11 +2,6 @@
 package kube
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -22,25 +17,4 @@ func Config(path string) (*rest.Config, error) {
 // Runners will accept this (via core.RunCtx) once implemented.
 type Client struct {
 	// TODO: wrap client-go (kubernetes.Interface, dynamic client, rest.Config).
-}
-
-// PreserveKubeconfig keeps relative KUBECONFIG entries pointed at the same cluster when a tool changes directory.
-func PreserveKubeconfig(cmd *exec.Cmd) error {
-	paths := filepath.SplitList(os.Getenv("KUBECONFIG"))
-	changed := false
-	for i, path := range paths {
-		if path == "" || filepath.IsAbs(path) {
-			continue
-		}
-		absolute, err := filepath.Abs(path)
-		if err != nil {
-			return err
-		}
-		paths[i] = absolute
-		changed = true
-	}
-	if changed {
-		cmd.Env = append(cmd.Environ(), "KUBECONFIG="+strings.Join(paths, string(os.PathListSeparator)))
-	}
-	return nil
 }
