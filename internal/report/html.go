@@ -61,6 +61,7 @@ var htmlReportTemplate = template.Must(template.New("report").Parse(`<!doctype h
 </div>
 {{if eq .Status "running"}}<p>Verdict counts may include results from previous attempts while retries are in progress.</p>{{end}}
 {{if .Incidents}}<div class="incidents"><strong>Run incidents</strong><ul>{{range .Incidents}}<li>{{if .BlocksCertification}}Blocks certification: {{else}}Incident: {{end}}{{.Message}}{{if .TR}} ({{.TR}}{{if .Stage}}, {{.Stage}}{{end}}){{end}}{{if .Resolved}} (resolved){{end}}</li>{{end}}</ul></div>{{end}}
+{{if .Cleanup}}<h3>Cleanup</h3>{{range .Cleanup}}<section><h4>{{.TR}}{{if .Variant}} [{{.Variant}}]{{end}} ({{.ExecutionID}})</h4><p>Status: {{.Status}}</p><ul>{{range .NotDeleted}}<li>Remaining: {{.Kind}} {{.Namespace}}/{{.Name}} ({{.UID}})</li>{{end}}{{range .ExcludedFromWait}}<li>Excluded: {{.Resource.Kind}} {{.Resource.Namespace}}/{{.Resource.Name}} ({{.Resource.UID}}) — {{.Reason}}</li>{{end}}{{range .Unknown}}<li>Coverage gap: {{.}}</li>{{end}}</ul></section>{{end}}{{end}}
 <table>
 <thead><tr><th scope="col">Test requirement</th><th scope="col">Outcome</th><th scope="col">Reason</th><th scope="col">User-supplied parameters</th></tr></thead>
 <tbody>
@@ -72,6 +73,7 @@ var htmlReportTemplate = template.Must(template.New("report").Parse(`<!doctype h
 `))
 
 type htmlReportData struct {
+	Cleanup                []core.CleanupResources
 	Status                 core.RunStatus
 	Environment            core.Environment
 	RunCount               int
@@ -143,6 +145,7 @@ func WriteHTML(w io.Writer, r core.Report) error {
 		Health:                 r.Health,
 		Certifiable:            r.Certifiable,
 		Incidents:              htmlReportIncidents(r.Incidents),
+		Cleanup:                r.Cleanup,
 		Rows:                   buildHTMLRows(r.Executions, r.Verdicts, r.Status),
 	}
 	return htmlReportTemplate.Execute(w, data)
