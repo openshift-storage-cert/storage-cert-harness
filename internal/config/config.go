@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -11,6 +12,7 @@ import (
 
 type Cleanup struct {
 	explicitTimeout bool
+	unknownFields   []string
 	Timeout         time.Duration `yaml:"timeout,omitempty"`
 	OnTimeout       string        `yaml:"on_timeout,omitempty"`
 }
@@ -27,13 +29,35 @@ func (c *Cleanup) UnmarshalYAML(n *yaml.Node) error {
 		return err
 	}
 	*c = Cleanup(parsed)
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		if n.Content[i].Value == "timeout" {
-			c.explicitTimeout = true
+	var inspect func(*yaml.Node)
+	inspect = func(node *yaml.Node) {
+		switch node.Kind {
+		case yaml.AliasNode:
+			inspect(node.Alias)
+		case yaml.SequenceNode:
+			for _, child := range node.Content {
+				inspect(child)
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(node.Content); i += 2 {
+				switch node.Content[i].Value {
+				case "timeout":
+					c.explicitTimeout = true
+				case "on_timeout":
+				case "<<":
+					inspect(node.Content[i+1])
+				default:
+					c.unknownFields = append(c.unknownFields, node.Content[i].Value)
+				}
+			}
 		}
 	}
+	inspect(n)
 	return nil
 }
+
+func (c Cleanup) UnknownFields() []string { return slices.Clone(c.unknownFields) }
+
 func (c Cleanup) WaitTimeout() time.Duration {
 	if c.Timeout == 0 && !c.explicitTimeout {
 		return 30 * time.Minute

@@ -7,9 +7,13 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+)
+
+const (
+	skipCleanupWaitLabel        = "storage-cert.openshift.io/skip-cleanup-wait"   // #nosec G101 -- Kubernetes label key, not a credential.
+	cleanupWaitReasonAnnotation = "storage-cert.openshift.io/cleanup-wait-reason" // #nosec G101 -- Kubernetes annotation key, not a credential.
 )
 
 type Evidence struct {
@@ -85,14 +89,14 @@ func (t *K8sTracker) observeProjected(ctx context.Context, kind core.EventType, 
 func (t *K8sTracker) projectObservation(object *unstructured.Unstructured) observation {
 	item := toItem(object)
 	labels := make(map[string]string)
-	for _, name := range append(slices.Clone(t.labels), kube.SkipCleanupWaitLabel) {
+	for _, name := range append(slices.Clone(t.labels), skipCleanupWaitLabel) {
 		if value := object.GetLabels()[name]; value != "" {
 			labels[name] = value
 		}
 	}
 	annotations := make(map[string]string)
-	if value := object.GetAnnotations()[kube.CleanupWaitReasonAnnotation]; value != "" {
-		annotations[kube.CleanupWaitReasonAnnotation] = value
+	if value := object.GetAnnotations()[cleanupWaitReasonAnnotation]; value != "" {
+		annotations[cleanupWaitReasonAnnotation] = value
 	}
 	evidence := Evidence{Key: item.Key, Finalizers: slices.Clone(object.GetFinalizers()), Labels: labels, Annotations: annotations}
 	if t.projector != nil {

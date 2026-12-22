@@ -4,6 +4,7 @@ import "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 type RelationshipProjector struct{}
 
+// Project retains only the fields needed for relationship discovery.
 func (RelationshipProjector) Project(object *unstructured.Unstructured) *unstructured.Unstructured {
 	switch object.GetKind() {
 	case "Pod", "PersistentVolumeClaim", "PersistentVolume", "VolumeAttachment", "VolumeSnapshot", "VolumeSnapshotContent", "StorageClass", "StorageProfile":

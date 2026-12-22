@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -19,5 +20,19 @@ func TestCleanupTimeout(t *testing.T) {
 		if got := policy.WaitTimeout(); got != tc.want {
 			t.Errorf("%s: got %s, want %s", tc.plan, got, tc.want)
 		}
+	}
+}
+
+func TestCleanupUnknownFieldsWithYAMLMerge(t *testing.T) {
+	var plan struct {
+		Defaults map[string]any `yaml:"defaults"`
+		Cleanup  Cleanup        `yaml:"cleanup"`
+	}
+	data := "defaults: &defaults\n  timeout: 0s\n  on_timout: stop\ncleanup:\n  <<: *defaults\n"
+	if err := yaml.Unmarshal([]byte(data), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan.Cleanup.WaitTimeout() != 0 || !slices.Equal(plan.Cleanup.UnknownFields(), []string{"on_timout"}) {
+		t.Fatalf("unexpected merged cleanup policy: %+v", plan.Cleanup)
 	}
 }

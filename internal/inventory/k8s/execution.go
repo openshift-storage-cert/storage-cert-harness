@@ -10,7 +10,6 @@ import (
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -312,8 +311,8 @@ func (e *ExecutionInventory) inventoryLocked() Inventory {
 		evidence, ok := e.evidence.Evidence(item.Key)
 		record := Record{Item: item, LastSeen: evidence.LastSeen}
 		if ok {
-			record.SkipCleanupWait = strings.EqualFold(evidence.Labels[kube.SkipCleanupWaitLabel], "true")
-			record.CleanupWaitReason = evidence.Annotations[kube.CleanupWaitReasonAnnotation]
+			record.SkipCleanupWait = strings.EqualFold(evidence.Labels[skipCleanupWaitLabel], "true")
+			record.CleanupWaitReason = evidence.Annotations[cleanupWaitReasonAnnotation]
 		}
 		result.History = append(result.History, record)
 	}
