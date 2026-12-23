@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -261,6 +262,10 @@ func runProperties(r core.Report) *juProps {
 	// properties by name, so a reader that does not know it is unaffected.
 	// Reserve a bump for a change that actually breaks one.
 	p.add("harness.junit_profile_version", "1")
+	for i, cleanup := range r.Cleanup {
+		data, _ := json.Marshal(cleanup)
+		p.add(fmt.Sprintf("harness.cleanup.%d", i+1), string(data))
+	}
 	p.add("harness.run_id", r.RunID)
 	p.add("harness.status", string(r.Status))
 	p.add("harness.health", string(r.Health))
