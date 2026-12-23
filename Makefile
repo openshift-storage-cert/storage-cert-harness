@@ -58,8 +58,10 @@ run-example: build
 
 CATALOG ?= catalog.json
 THRESHOLDS ?= $(or $(HARNESS_THRESHOLDS),thresholds.json)
-BACKENDS ?= backends.yaml
-RUN_DIR ?= out/$(basename $(notdir $<))
+BACKENDS ?= $(DEFAULT_BACKENDS)
+RUN_DIR ?= $(DEFAULT_RUN_DIR)
+DEFAULT_BACKENDS = backends.yaml
+DEFAULT_RUN_DIR = out/$(basename $(notdir $<))
 
 define run-plan
 $(BINARY) run --plan "$(or $(PLAN),$<)" \
@@ -71,6 +73,25 @@ endef
 .PHONY: run-harness-smoke-plan
 run-harness-smoke-plan: plans/harness-smoke-plan.yaml build
 	$(run-plan)
+
+.PHONY: run-harness-smoke-plan-container
+run-harness-smoke-plan-container: private DEFAULT_BACKENDS := ci/config/smoke/backends.local.yaml
+run-harness-smoke-plan-container: private DEFAULT_RUN_DIR := out/harness-smoke-container
+run-harness-smoke-plan-container: plans/harness-smoke-plan.yaml
+	@test -f "$(KUBECONFIG)" && test -r "$(KUBECONFIG)" || { echo "Set KUBECONFIG to a readable kubeconfig file" >&2; exit 1; }
+	mkdir -p "$(RUN_DIR)"
+	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+		-e KUBECONFIG=/kubeconfig \
+		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+		-v "$$(realpath -- "$(THRESHOLDS)"):/inputs/thresholds.json:ro,z" \
+		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+		-v "$$(realpath -- "$(or $(PLAN),$<)"):/inputs/plan.yaml:ro,z" \
+		-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
+		"$(or $(HARNESS_IMAGE),$(QUAY_IMAGE):main)" run \
+		--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
+		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir /results --output /results --no-attestations --verbose $(RUN_ARGS)
 
 .PHONY: run-level3-customer-load-80
 run-level3-customer-load-80: plans/level3-customer-load-80.yaml build

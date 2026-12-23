@@ -133,6 +133,17 @@ Reports and work files go to `out/<plan>/`. Set `RUN_DIR` to keep separate runs
 and use `RUN_ARGS='--timeout 30m -v'` to pass extra harness flags. For the
 published-image certification workflow, use the `make partner-*` targets above.
 
+### Run the smoke plan in a container
+
+```sh
+make run-harness-smoke-plan-container KUBECONFIG=/path/to/tlvbm-kubeconfig BACKEND=tlvbm
+```
+
+This runs the smoke plan with the tools packaged in the published image. It
+uses `ci/config/smoke/backends.local.yaml` by default, skips manual attestations,
+and writes verbose logs and reports to `out/harness-smoke-container/`. Set
+`HARNESS_IMAGE` to use a different image or `BACKENDS` to use your own config.
+
 ### Build the image locally
 
 ```sh
