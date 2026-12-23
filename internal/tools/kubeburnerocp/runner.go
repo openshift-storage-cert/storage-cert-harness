@@ -113,6 +113,9 @@ func buildRunCmd(ctx context.Context, rc *core.RunCtx, args []string, resultsDir
 	if err != nil {
 		return nil, fmt.Errorf("kube-burner-ocp: kube-burner-ocp not on PATH: %w", err)
 	}
+	if rc.ExecutionID != "" {
+		args = append(args, "--uuid", rc.ExecutionID)
+	}
 	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- path comes from LookPath and args are harness-generated.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = filepath.Join(resultsDir, subdir)

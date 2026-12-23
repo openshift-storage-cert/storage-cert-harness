@@ -96,6 +96,9 @@ func buildRunCmd(ctx context.Context, rc *core.RunCtx, env []string, resultsDir,
 	}
 	cfg := filepath.Join(absResults, subdir, "config.yaml")
 	args := []string{"init", "-c", cfg}
+	if rc.ExecutionID != "" {
+		args = append(args, "--uuid", rc.ExecutionID)
+	}
 	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- path comes from LookPath and args are harness-generated.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = filepath.Join(absResults, subdir)
