@@ -105,7 +105,6 @@ Choose the command for the plan you want to run.
 
 | Plan | Command |
 | --- | --- |
-| Harness smoke | `make run-harness-smoke-plan` |
 | Level 3 customer, load-80 | `make run-level3-customer-load-80` |
 | Level 3 customer, no-load-80 | `make run-level3-customer-no-load-80` |
 | Level 3 internal, minimal | `make run-level3-internal-minimal` |
@@ -118,8 +117,8 @@ Each target runs its plan with Podman using the tools packaged in
 `quay.io/virtarraycert/storage-cert-harness:main`. Runs skip manual attestations
 and write verbose logs and reports to `out/<plan>/` by default.
 
-The harness smoke target defaults to `ci/config/smoke/thresholds-smoke.json`.
-The other plan targets default to the repository's `thresholds.json`.
+These targets use the repository's `thresholds.json` by default. For the full
+harness smoke plan, follow the [live smoke workflow](docs/smoke-testing.md).
 
 Set `KUBECONFIG` to the file for your cluster and `BACKEND` to an entry in your
 backend config. Make uses `backends.yaml` when present and falls back to
@@ -128,7 +127,7 @@ cluster-specific values in the plan before running it.
 
 ```sh
 export KUBECONFIG=/path/to/tlvbm-kubeconfig BACKEND=tlvbm
-make run-harness-smoke-plan
+make run-virtbench-fio-live-smoke
 ```
 
 Every target accepts these overrides as environment variables or Make arguments.
@@ -300,14 +299,15 @@ upstream CI:
 Full guide: [`docs/smoke-testing.md`](docs/smoke-testing.md).
 
 ```sh
-make build
 make image-build-local
-cp /path/to/kubeconfig work/kubeconfig
-make smoke-ci KUBECONFIG=work/kubeconfig
+make prepare-smoke-env
+make run-harness-smoke KUBECONFIG=/path/to/kubeconfig
 ```
 
-Use the same plan as CI: `plans/harness-smoke-plan.yaml`. Staged backends come
-from `ci/config/smoke/` unless you keep a gitignored `work/backends.local.yaml`.
+`make run-harness-smoke` uses `plans/harness-smoke-plan.yaml` with the staged
+smoke thresholds and takes a cluster lease to prevent overlapping runs. Staged
+backends come from `ci/config/smoke/` unless you keep a gitignored
+`work/backends.local.yaml`.
 Set `BACKEND=` to match your backend name. When CI live smoke is
 enabled, see [`docs/contributing.md`](docs/contributing.md) for on-demand re-runs
 (`/run-live-smoke`, GitHub Actions UI, or `gh pr comment`).

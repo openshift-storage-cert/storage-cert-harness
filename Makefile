@@ -64,7 +64,7 @@ RUN_MODE ?= container
 RUN_DIR ?= out/$(basename $(notdir $<))
 RUN_ARGS ?= --no-attestations --verbose
 
-PLAN_TARGETS := run-harness-smoke-plan run-level3-customer-load-80 run-level3-customer-no-load-80 \
+PLAN_TARGETS := run-level3-customer-load-80 run-level3-customer-no-load-80 \
 	run-level3-internal-minimal run-tr-virt-010-vm-snapshot-scale run-tr-virt-010-vm-snapshot-smoke \
 	run-virtbench-fio-concurrent run-virtbench-fio-live-smoke
 .PHONY: $(PLAN_TARGETS)
@@ -73,21 +73,6 @@ ifeq ($(RUN_MODE),container)
 .PHONY: check-plan-kubeconfig
 check-plan-kubeconfig:
 	@test -f "$(KUBECONFIG)" && test -r "$(KUBECONFIG)" || { echo "Set KUBECONFIG to a readable kubeconfig file" >&2; exit 1; }
-
-run-harness-smoke-plan: plans/harness-smoke-plan.yaml check-plan-kubeconfig
-	mkdir -p "$(RUN_DIR)"
-	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
-		-e KUBECONFIG=/kubeconfig \
-		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
-		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
-		-v "$$(realpath -- "$(or $(THRESHOLDS),ci/config/smoke/thresholds-smoke.json)"):/inputs/thresholds.json:ro,z" \
-		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
-		-v "$$(realpath -- "$(or $(PLAN),plans/harness-smoke-plan.yaml)"):/inputs/plan.yaml:ro,z" \
-		-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
-		"$(HARNESS_IMAGE)" run \
-		--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
-		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
-		--workdir /results --output /results $(RUN_ARGS)
 
 run-level3-customer-load-80: plans/level3-customer-load-80.yaml check-plan-kubeconfig
 	mkdir -p "$(RUN_DIR)"
@@ -203,12 +188,6 @@ run-virtbench-fio-live-smoke: plans/virtbench-fio-live-smoke.yaml check-plan-kub
 
 else ifeq ($(RUN_MODE),host)
 
-run-harness-smoke-plan: plans/harness-smoke-plan.yaml build
-	$(BINARY) run --plan "$(or $(PLAN),plans/harness-smoke-plan.yaml)" \
-		--catalog "$(CATALOG)" --thresholds "$(or $(THRESHOLDS),ci/config/smoke/thresholds-smoke.json)" \
-		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
-		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" $(RUN_ARGS)
-
 run-level3-customer-load-80: plans/level3-customer-load-80.yaml build
 	$(BINARY) run --plan "$(or $(PLAN),plans/level3-customer-load-80.yaml)" \
 		--catalog "$(CATALOG)" --thresholds "$(or $(THRESHOLDS),thresholds.json)" \
@@ -299,7 +278,7 @@ image-build-local:
 prepare-smoke-env clean-smoke-env smoke-env smoke-ci:
 	$(MAKE) --no-print-directory -f $(RUN_HARNESS_MK) $@
 
-# Run the live harness smoke plan; override KUBECONFIG to use another kubeconfig.
+# Run the smoke plan with the local image and a cluster lease that prevents overlapping smoke runs.
 run-harness-smoke:
 	$(MAKE) --no-print-directory -f $(RUN_HARNESS_MK) run-harness-smoke \
 		KUBECONFIG="$(or $(KUBECONFIG),work/kubeconfig)"
