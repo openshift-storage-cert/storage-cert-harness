@@ -38,6 +38,7 @@ import (
 	"strings"
 	"time"
 
+	snapshotv1 "github.com/kubernetes-csi/external-snapshotter/client/v8/apis/volumesnapshot/v1"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
@@ -119,6 +120,17 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 			if err != nil {
 				findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: tr.ID + " snapshot clone: " + err.Error()})
 			} else {
+				if rc.Resources != nil {
+					for _, pvc := range clone.Sources {
+						snapshots := core.Resource{
+							Source: "kubernetes", APIVersion: snapshotv1.SchemeGroupVersion.String(),
+							Kind: "VolumeSnapshot", Namespace: pvc.Namespace,
+						}
+						if err := rc.Resources.WatchCollection(snapshots); err != nil {
+							return findings, fmt.Errorf("track snapshots in %s: %w", pvc.Namespace, err)
+						}
+					}
+				}
 				bag.Set("snapshot_clone", clone)
 				findings = append(findings, clone.Selection.Finding())
 			}
@@ -226,7 +238,7 @@ func (r runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []c
 	}
 	prepared := false
 	if clone, ok := core.GetAs[*snapshotClone](bag, "snapshot_clone"); ok {
-		path, err := clone.prepare(ctx, root)
+		path, err := clone.prepare(ctx, root, rc.ExecutionID)
 		if err != nil {
 			return stages.RunHandle{}, fmt.Errorf("prepare snapshot clone: %w", err)
 		}
@@ -816,6 +828,9 @@ func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest
 	args, err := prepareManifest(ctx, request)
 	if err != nil {
 		return err
+	}
+	if rc.ExecutionID != "" {
+		args = append([]string{"--uuid", rc.ExecutionID}, removeArgument(args, "--uuid")...)
 	}
 	cmd := exec.CommandContext(ctx, binary, args...) // #nosec G204 -- arguments are assembled by the harness scenario.
 	cmd.WaitDelay = 5 * time.Second
