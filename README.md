@@ -99,6 +99,28 @@ make build
 `thresholds.json` is supplied with the repository inputs and is passed at run
 time via `--thresholds <path>` or `HARNESS_THRESHOLDS`.
 
+### Run a plan with Make
+
+`make list-plans` shows the `run-<plan>` target for each `plans/<plan>.yaml`
+file. Each target builds `bin/harness` and runs it locally using
+`catalog.json`, `thresholds.json`, and `backends.yaml` by default.
+
+```sh
+make list-plans
+make run-virtbench-fio-live-smoke KUBECONFIG=/path/to/kubeconfig BACKEND=my-storage
+```
+
+For a live run, prepare `backends.yaml` from `backends.example.yaml` and put the
+tools required by the plan on your `PATH` (for example, `virtbench` or
+`kube-burner-ocp`). Set `BACKEND` to a name in that file to select a backend or
+override the plan's choice. Fill in cluster-specific values in the plan before
+running it. Use `PLAN=work/my-plan.yaml` to run a customized copy, and
+`CATALOG`, `THRESHOLDS`, or `BACKENDS` to point to alternate inputs.
+
+Reports and work files go to `out/<plan>/`. Set `RUN_DIR` to keep separate runs
+and use `RUN_ARGS='--timeout 30m -v'` to pass extra harness flags. For the
+published-image certification workflow, use the `make partner-*` targets above.
+
 ### Preflight checks
 
 Use the same catalog, plan, and backend options as the intended run:

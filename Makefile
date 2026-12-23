@@ -56,6 +56,22 @@ cover:
 run-example: build
 	$(BINARY) run --catalog examples/catalog.example.json --thresholds thresholds.example.json --partner-level 3
 
+PLAN_TARGETS := $(patsubst plans/%.yaml,run-%,$(wildcard plans/*.yaml))
+CATALOG ?= catalog.json
+THRESHOLDS ?= $(or $(HARNESS_THRESHOLDS),thresholds.json)
+BACKENDS ?= backends.yaml
+RUN_DIR ?= out/$*
+
+.PHONY: list-plans $(PLAN_TARGETS)
+list-plans:
+	@printf '%s\n' $(PLAN_TARGETS)
+
+$(PLAN_TARGETS): run-%: plans/%.yaml build
+	$(BINARY) run --plan "$(or $(PLAN),$<)" \
+		--catalog "$(CATALOG)" --thresholds "$(THRESHOLDS)" \
+		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" $(RUN_ARGS)
+
 ci:
 	./ci/scripts/ci.sh
 
