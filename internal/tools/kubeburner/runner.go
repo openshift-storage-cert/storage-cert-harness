@@ -71,12 +71,16 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 	if err != nil {
 		return stages.RunHandle{}, err
 	}
-	cmd.Stdout = log.Stream("stdout")
-	cmd.Stderr = log.Stream("stderr")
+	stdout := log.Stream("stdout")
+	stderr := log.Stream("stderr")
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 
 	log.Info("running", "replicas", p.Replicas, "snapshot_count", p.SnapshotCount)
 	runErr := ""
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	stdout.Flush()
+	stderr.Flush()
+	if err != nil {
 		runErr = err.Error()
 		log.Warn("run failed", "err", err)
 	}

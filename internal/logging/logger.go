@@ -2,8 +2,8 @@
 package logging
 
 import (
+	"bytes"
 	"context"
-	"io"
 	"log/slog"
 )
 
@@ -50,15 +50,35 @@ func FromContext(ctx context.Context) Logger {
 	return New(slog.Default())
 }
 
-func (l Logger) Stream(stream string) io.Writer {
-	return streamWriter{logger: l.WithValues("stream", stream)}
+// Stream logs subprocess lines and requires a final Flush after the process exits.
+func (l Logger) Stream(stream string) *streamWriter {
+	return &streamWriter{logger: l.WithValues("stream", stream)}
 }
 
 type streamWriter struct {
-	logger Logger
+	logger  Logger
+	pending []byte
 }
 
-func (w streamWriter) Write(p []byte) (int, error) {
-	w.logger.Info("tool output", "output", string(p))
-	return len(p), nil
+func (w *streamWriter) Write(p []byte) (int, error) {
+	written := len(p)
+	for {
+		end := bytes.IndexByte(p, '\n')
+		if end < 0 {
+			w.pending = append(w.pending, p...)
+			return written, nil
+		}
+		w.pending = append(w.pending, p[:end]...)
+		w.logger.Info(string(bytes.TrimSuffix(w.pending, []byte{'\r'})))
+		w.pending = w.pending[:0]
+		p = p[end+1:]
+	}
+}
+
+// Flush logs any final text after the subprocess exits.
+func (w *streamWriter) Flush() {
+	if len(w.pending) > 0 {
+		w.logger.Info(string(w.pending))
+		w.pending = w.pending[:0]
+	}
 }

@@ -34,7 +34,8 @@ independently-ownable tasks — great for parallel work.
    orchestrator sets the logger name to `harness.run.<tool>.<stage>` and
    supplies the run and execution fields. Pass the context to helpers so
    their logs inherit the same name and fields. Use `log.Stream("stdout")`
-   and `log.Stream("stderr")` for subprocess output.
+   and `log.Stream("stderr")` for subprocess output. Call `Flush()` on each
+   stream after the subprocess exits to record any final partial line.
 
 4. **Use the Bag for cross-stage state** and document its keys at the top of the
    package (see the `example` package header):

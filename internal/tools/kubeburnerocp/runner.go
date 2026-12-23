@@ -90,8 +90,6 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 			runLog.Warn("could not build run command", "err", err)
 			continue
 		}
-		cmd.Stdout = runLog.Stream("stdout")
-		cmd.Stderr = runLog.Stream("stderr")
 		commands[i].cmd = cmd
 		commands[i].log = runLog
 		runs[i].Subdir = subdir
@@ -105,8 +103,14 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			stdout := command.log.Stream("stdout")
+			stderr := command.log.Stream("stderr")
+			command.cmd.Stdout, command.cmd.Stderr = stdout, stderr
 			command.log.Info("running")
-			if err := command.cmd.Run(); err != nil {
+			err := command.cmd.Run()
+			stdout.Flush()
+			stderr.Flush()
+			if err != nil {
 				runs[i].RunErr = err.Error()
 				command.log.Warn("run failed", "err", err)
 			}

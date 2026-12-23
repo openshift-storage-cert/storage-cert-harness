@@ -138,10 +138,10 @@ structured text logs to stderr and mirrors those records to `run.log`.
 Adapter records use `logger=harness.run.<tool>.<stage>` for the stages
 `preflight`, `provision`, `run`, `collect`, `parse`, and `teardown`.
 Records include the emitting source location and carry the run ID, TR, and
-variant where applicable. Tool stdout and stderr appear in the `output` field
-with a `stream` label. During a run, progress messages show completed and
-remaining plan executions; add `--verbose` (or `-v`) to include running and
-queued test lists. Submit `report.junit.xml` and `report.json` together;
+variant where applicable. Each line from a tool's stdout or stderr becomes a
+separate log message with a `stream` label. During a run, progress messages
+show completed and remaining plan executions. Add `--verbose` (or `-v`) to
+include running and queued test lists. Submit `report.junit.xml` and `report.json` together;
 the JUnit file carries the clean/degraded/incomplete summary and points to the
 JSON file for incident details. Include `run.log` and the work directory's
 tool-generated result artifacts as supporting evidence.

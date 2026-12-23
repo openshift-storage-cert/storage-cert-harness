@@ -816,9 +816,13 @@ func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest
 	cmd := exec.CommandContext(ctx, binary, args...) // #nosec G204 -- arguments are assembled by the harness scenario.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = request.Directory
-	cmd.Stdout = log.Stream("stdout")
-	cmd.Stderr = log.Stream("stderr")
-	return cmd.Run()
+	stdout := log.Stream("stdout")
+	stderr := log.Stream("stderr")
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	err = cmd.Run()
+	stdout.Flush()
+	stderr.Flush()
+	return err
 }
 
 // storageClass resolves the storage class: the active backend wins, else the
