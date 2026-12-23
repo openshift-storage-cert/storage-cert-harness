@@ -58,67 +58,73 @@ run-example: build
 
 CATALOG ?= catalog.json
 THRESHOLDS ?= $(or $(HARNESS_THRESHOLDS),thresholds.json)
-BACKENDS ?= $(DEFAULT_BACKENDS)
-RUN_DIR ?= $(DEFAULT_RUN_DIR)
-DEFAULT_BACKENDS = backends.yaml
-DEFAULT_RUN_DIR = out/$(basename $(notdir $<))
+BACKENDS ?= $(or $(wildcard backends.yaml),ci/config/smoke/backends.local.yaml)
+HARNESS_IMAGE ?= $(QUAY_IMAGE):main
+RUN_MODE ?= container
+RUN_DIR ?= out/$(basename $(notdir $<))
+RUN_ARGS ?= --no-attestations --verbose
 
+ifeq ($(RUN_MODE),container)
+define run-plan
+@test -f "$(KUBECONFIG)" && test -r "$(KUBECONFIG)" || { echo "Set KUBECONFIG to a readable kubeconfig file" >&2; exit 1; }
+mkdir -p "$(RUN_DIR)"
+podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+	-e KUBECONFIG=/kubeconfig \
+	-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+	-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+	-v "$$(realpath -- "$(THRESHOLDS)"):/inputs/thresholds.json:ro,z" \
+	-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+	-v "$$(realpath -- "$(or $(PLAN),$<)"):/inputs/plan.yaml:ro,z" \
+	-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
+	"$(HARNESS_IMAGE)" run \
+	--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
+	--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
+	--workdir /results --output /results $(RUN_ARGS)
+endef
+else ifeq ($(RUN_MODE),host)
+PLAN_RUN_PREREQUISITES := build
 define run-plan
 $(BINARY) run --plan "$(or $(PLAN),$<)" \
 	--catalog "$(CATALOG)" --thresholds "$(THRESHOLDS)" \
 	--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
 	--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" $(RUN_ARGS)
 endef
+else
+define run-plan
+$(error RUN_MODE must be container or host)
+endef
+endif
 
 .PHONY: run-harness-smoke-plan
-run-harness-smoke-plan: plans/harness-smoke-plan.yaml build
+run-harness-smoke-plan: plans/harness-smoke-plan.yaml $(PLAN_RUN_PREREQUISITES)
 	$(run-plan)
 
-.PHONY: run-harness-smoke-plan-container
-run-harness-smoke-plan-container: private DEFAULT_BACKENDS := ci/config/smoke/backends.local.yaml
-run-harness-smoke-plan-container: private DEFAULT_RUN_DIR := out/harness-smoke-container
-run-harness-smoke-plan-container: plans/harness-smoke-plan.yaml
-	@test -f "$(KUBECONFIG)" && test -r "$(KUBECONFIG)" || { echo "Set KUBECONFIG to a readable kubeconfig file" >&2; exit 1; }
-	mkdir -p "$(RUN_DIR)"
-	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
-		-e KUBECONFIG=/kubeconfig \
-		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
-		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
-		-v "$$(realpath -- "$(THRESHOLDS)"):/inputs/thresholds.json:ro,z" \
-		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
-		-v "$$(realpath -- "$(or $(PLAN),$<)"):/inputs/plan.yaml:ro,z" \
-		-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
-		"$(or $(HARNESS_IMAGE),$(QUAY_IMAGE):main)" run \
-		--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
-		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
-		--workdir /results --output /results --no-attestations --verbose $(RUN_ARGS)
-
 .PHONY: run-level3-customer-load-80
-run-level3-customer-load-80: plans/level3-customer-load-80.yaml build
+run-level3-customer-load-80: plans/level3-customer-load-80.yaml $(PLAN_RUN_PREREQUISITES)
 	$(run-plan)
 
 .PHONY: run-level3-customer-no-load-80
-run-level3-customer-no-load-80: plans/level3-customer-no-load-80.yaml build
+run-level3-customer-no-load-80: plans/level3-customer-no-load-80.yaml $(PLAN_RUN_PREREQUISITES)
 	$(run-plan)
 
 .PHONY: run-level3-internal-minimal
-run-level3-internal-minimal: plans/level3-internal-minimal.yaml build
+run-level3-internal-minimal: plans/level3-internal-minimal.yaml $(PLAN_RUN_PREREQUISITES)
 	$(run-plan)
 
 .PHONY: run-tr-virt-010-vm-snapshot-scale
-run-tr-virt-010-vm-snapshot-scale: plans/tr-virt-010-vm-snapshot-scale.yaml build
+run-tr-virt-010-vm-snapshot-scale: plans/tr-virt-010-vm-snapshot-scale.yaml $(PLAN_RUN_PREREQUISITES)
 	$(run-plan)
 
 .PHONY: run-tr-virt-010-vm-snapshot-smoke
-run-tr-virt-010-vm-snapshot-smoke: plans/tr-virt-010-vm-snapshot-smoke.yaml build
+run-tr-virt-010-vm-snapshot-smoke: plans/tr-virt-010-vm-snapshot-smoke.yaml $(PLAN_RUN_PREREQUISITES)
 	$(run-plan)
 
 .PHONY: run-virtbench-fio-concurrent
-run-virtbench-fio-concurrent: plans/virtbench-fio-concurrent.yaml build
+run-virtbench-fio-concurrent: plans/virtbench-fio-concurrent.yaml $(PLAN_RUN_PREREQUISITES)
 	$(run-plan)
 
 .PHONY: run-virtbench-fio-live-smoke
-run-virtbench-fio-live-smoke: plans/virtbench-fio-live-smoke.yaml build
+run-virtbench-fio-live-smoke: plans/virtbench-fio-live-smoke.yaml $(PLAN_RUN_PREREQUISITES)
 	$(run-plan)
 
 ci:

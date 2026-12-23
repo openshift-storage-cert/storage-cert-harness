@@ -114,35 +114,32 @@ Choose the command for the plan you want to run.
 | Virtbench FIO concurrent | `make run-virtbench-fio-concurrent` |
 | Virtbench FIO live smoke | `make run-virtbench-fio-live-smoke` |
 
-Each command builds `bin/harness` and runs the selected plan locally using
-`catalog.json`, `thresholds.json`, and `backends.yaml` by default.
+Each target runs its plan with Podman using the tools packaged in
+`quay.io/virtarraycert/storage-cert-harness:main`. Runs skip manual attestations
+and write verbose logs and reports to `out/<plan>/` by default.
 
-For a live run, prepare `backends.yaml` from `backends.example.yaml` and put the
-tools required by the plan on your `PATH` (for example, `virtbench` or
-`kube-burner-ocp`). Set `KUBECONFIG` and use `BACKEND` to select a backend from
-that file. Fill in cluster-specific values in the plan before running it.
-
-```sh
-make run-virtbench-fio-live-smoke KUBECONFIG=/path/to/kubeconfig BACKEND=my-storage
-```
-
-Use `PLAN=work/my-plan.yaml` to run a customized copy, and `CATALOG`,
-`THRESHOLDS`, or `BACKENDS` to point to alternate inputs.
-
-Reports and work files go to `out/<plan>/`. Set `RUN_DIR` to keep separate runs
-and use `RUN_ARGS='--timeout 30m -v'` to pass extra harness flags. For the
-published-image certification workflow, use the `make partner-*` targets above.
-
-### Run the smoke plan in a container
+Set `KUBECONFIG` to the file for your cluster and `BACKEND` to an entry in your
+backend config. Make uses `backends.yaml` when present and falls back to
+`ci/config/smoke/backends.local.yaml` for the bundled lab backends. Fill in any
+cluster-specific values in the plan before running it.
 
 ```sh
-make run-harness-smoke-plan-container KUBECONFIG=/path/to/tlvbm-kubeconfig BACKEND=tlvbm
+export KUBECONFIG=/path/to/tlvbm-kubeconfig BACKEND=tlvbm
+make run-harness-smoke-plan
 ```
 
-This runs the smoke plan with the tools packaged in the published image. It
-uses `ci/config/smoke/backends.local.yaml` by default, skips manual attestations,
-and writes verbose logs and reports to `out/harness-smoke-container/`. Set
-`HARNESS_IMAGE` to use a different image or `BACKENDS` to use your own config.
+Every target accepts these overrides as environment variables or Make arguments.
+
+| Variable | Purpose |
+| --- | --- |
+| `HARNESS_IMAGE` | Use a custom container image |
+| `PLAN` | Run a customized plan file |
+| `CATALOG`, `THRESHOLDS`, `BACKENDS` | Use alternate input files |
+| `RUN_DIR` | Set the report and work directory |
+| `RUN_ARGS` | Replace the default flags `--no-attestations --verbose` |
+| `RUN_MODE=host` | Build `bin/harness` and use the tools on your `PATH` |
+
+For the partner certification workflow, use the `make partner-*` targets above.
 
 ### Build the image locally
 
