@@ -69,7 +69,7 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 			return written, nil
 		}
 		w.pending = append(w.pending, p[:end]...)
-		w.logger.Info(string(bytes.TrimSuffix(w.pending, []byte{'\r'})))
+		w.logger.Info("", "tool_output", string(bytes.TrimSuffix(w.pending, []byte{'\r'})))
 		w.pending = w.pending[:0]
 		p = p[end+1:]
 	}
@@ -78,7 +78,7 @@ func (w *streamWriter) Write(p []byte) (int, error) {
 // Flush logs any final text after the subprocess exits.
 func (w *streamWriter) Flush() {
 	if len(w.pending) > 0 {
-		w.logger.Info(string(w.pending))
+		w.logger.Info("", "tool_output", string(w.pending))
 		w.pending = w.pending[:0]
 	}
 }

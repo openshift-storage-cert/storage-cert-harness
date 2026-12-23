@@ -92,6 +92,9 @@ func newLoggerTo(verbose bool, command string, outputs ...io.Writer) logging.Log
 		Level:     lvl,
 		AddSource: true,
 		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+			if attr.Key == slog.MessageKey && attr.Value.Equal(slog.StringValue("")) {
+				return slog.Attr{}
+			}
 			if attr.Key == slog.SourceKey {
 				if source, ok := attr.Value.Any().(*slog.Source); ok {
 					return slog.String(slog.SourceKey, filepath.Base(source.File)+":"+strconv.Itoa(source.Line))

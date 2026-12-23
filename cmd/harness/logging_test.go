@@ -13,6 +13,9 @@ func TestNewLoggerToMirrorsHarnessMessages(t *testing.T) {
 	var terminal, runLog bytes.Buffer
 	logger := newLoggerTo(false, "run", &runLog, &terminal)
 	logger.Info("message", "component", "test")
+	if _, err := logger.Stream("stdout").Write([]byte("level=info msg=\"job started\"\n")); err != nil {
+		t.Fatal(err)
+	}
 
 	if !bytes.Equal(terminal.Bytes(), runLog.Bytes()) {
 		t.Fatalf("terminal and run.log differ: terminal=%q run.log=%q", terminal.String(), runLog.String())
@@ -21,6 +24,10 @@ func TestNewLoggerToMirrorsHarnessMessages(t *testing.T) {
 		if !strings.Contains(runLog.String(), field) {
 			t.Errorf("log line missing %q: %s", field, runLog.String())
 		}
+	}
+	_, toolRecord, _ := strings.Cut(runLog.String(), "\n")
+	if strings.Contains(toolRecord, ` msg=""`) || !strings.Contains(toolRecord, `tool_output="level=info msg=\"job started\""`) {
+		t.Fatalf("unexpected tool record: %s", toolRecord)
 	}
 }
 

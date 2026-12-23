@@ -39,7 +39,7 @@ func TestContextLoggerInheritsNameAndFields(t *testing.T) {
 	if len(lines) != 5 {
 		t.Fatalf("expected one record per event: %s", output.String())
 	}
-	for i, message := range []string{`msg="first line"`, `msg="level=warn msg=\"second line\""`, `msg="final line"`} {
+	for i, message := range []string{`tool_output="first line"`, `tool_output="level=warn msg=\"second line\""`, `tool_output="final line"`} {
 		for _, field := range []string{message, "logger=harness.run.example.run ", "run_id=run-1 ", "tr=EX-001 ", "variant=small ", "stream=stderr "} {
 			if !strings.Contains(lines[i]+" ", field) {
 				t.Errorf("stream record missing %q: %s", field, lines[i])
