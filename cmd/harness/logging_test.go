@@ -11,8 +11,7 @@ import (
 
 func TestNewLoggerToMirrorsHarnessMessages(t *testing.T) {
 	var terminal, runLog bytes.Buffer
-	output := &runLogWriter{file: logBuffer{&runLog}, terminal: &terminal}
-	logger := newLoggerTo(false, output, "run")
+	logger := newLoggerTo(false, "run", &runLog, &terminal)
 	logger.Info("message", "component", "test")
 
 	if !bytes.Equal(terminal.Bytes(), runLog.Bytes()) {
@@ -42,24 +41,15 @@ func TestRunLogSavesErrorWhenTerminalWriteFails(t *testing.T) {
 	}
 }
 
-func TestRunLogReportsFileErrorAndStillWritesToTerminal(t *testing.T) {
+func TestLoggerWritesToTerminalWhenFileWriteFails(t *testing.T) {
 	var terminal bytes.Buffer
 	writeErr := errors.New("log file write failed")
-	output := &runLogWriter{file: failedLogWriter{writeErr}, terminal: &terminal}
-	newLoggerTo(false, output, "run").Error("catalog missing")
+	newLoggerTo(false, "run", failedLogWriter{writeErr}, &terminal).Error("catalog missing")
 	if !strings.Contains(terminal.String(), "catalog missing") {
 		t.Fatalf("terminal did not receive the record: %s", terminal.String())
 	}
-	if err := output.Close(); !errors.Is(err, writeErr) {
-		t.Fatalf("Close returned %v, want %v", err, writeErr)
-	}
 }
-
-type logBuffer struct{ *bytes.Buffer }
-
-func (logBuffer) Close() error { return nil }
 
 type failedLogWriter struct{ err error }
 
 func (w failedLogWriter) Write([]byte) (int, error) { return 0, w.err }
-func (failedLogWriter) Close() error                { return nil }
