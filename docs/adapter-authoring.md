@@ -30,7 +30,7 @@ independently-ownable tasks — great for parallel work.
    `internal/stages`). Reuse shared adapters where they exist. Every method gets
    `context.Context` (honor cancellation) and a `*core.Bag`.
 
-   Use `log := logging.FromContext(ctx, rc.Logger)` for stage logs. The
+   Use `log := logging.FromContext(ctx)` for stage logs. The
    orchestrator sets the logger name to `harness.run.<tool>.<stage>` and
    supplies the run and execution fields. Pass the context to helpers so
    their logs inherit the same name and fields. Use `log.Stream("stdout")`

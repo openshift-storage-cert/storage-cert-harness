@@ -20,7 +20,7 @@ import (
 // Namespaces follow the pattern {nsPrefix}-{i}, which virtbench picks up via
 // --namespace-prefix and Teardown sweeps via listNamespacesByPrefix.
 func provisionFailureRecoveryVMs(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) error {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	if len(trs) == 0 {
 		return nil
 	}

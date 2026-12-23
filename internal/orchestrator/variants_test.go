@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,7 +98,7 @@ func TestVariantsRunAndGradeIndependently(t *testing.T) {
 	if tr.Params["default"] != "kept" || resolved[1].Params["default"] != "kept" {
 		t.Fatal("parameter maps shared")
 	}
-	rc := &core.RunCtx{WorkDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{WorkDir: t.TempDir()}
 	rep, err := Run(context.Background(), cfg, []core.TestRequirement{tr}, core.Provenance{}, "test", rc)
 	if err != nil {
 		t.Fatal(err)

@@ -82,7 +82,7 @@ func drainPreflight(ctx context.Context, _ *core.RunCtx, trs []core.TestRequirem
 // runs datasource-clone WITHOUT --cleanup, so the VMs survive the drain that
 // follows (Teardown removes them). Runs before Run, never in replay.
 func drainProvision(ctx context.Context, rc *core.RunCtx, _ *core.Bag, tr core.TestRequirement, resultsRoot string) error {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	target := strParamOr(tr, "target_node", "")
 	if target == "" {
 		return fmt.Errorf("virtbench: drain: target_node param is required (the worker to drain)")
@@ -107,8 +107,8 @@ func drainProvision(ctx context.Context, rc *core.RunCtx, _ *core.Bag, tr core.T
 // The generic engine teardown runs this on a fresh bounded context and then
 // sweeps the namespaces the clone created (no --cleanup was passed), so cleanup
 // still happens when the run was cancelled. Best-effort: it never fails the run.
-func drainTeardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) error {
-	log := logging.FromContext(ctx, rc.Logger)
+func drainTeardown(ctx context.Context, _ *core.RunCtx, bag *core.Bag) error {
+	log := logging.FromContext(ctx)
 	kc, _ := core.GetAs[string](bag, "kubeconfig")
 	_, all, err := listWorkers(ctx, kc)
 	if err != nil {

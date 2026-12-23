@@ -157,7 +157,7 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 type provisioner struct{ sc Scenario }
 
 func (p provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) error {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	if len(trs) > 0 {
 		bag.Set("tr_id", trs[0].ID)
 		bag.Set("ns_prefix", strParamOr(trs[0], "namespace_prefix", p.sc.NSPrefix))
@@ -209,7 +209,7 @@ func (p provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.B
 type runner struct{ sc Scenario }
 
 func (r runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	replay, _ := core.GetAs[bool](bag, "replay")
 	root, _ := core.GetAs[string](bag, "results_root")
 	if replay {
@@ -251,7 +251,7 @@ func (r runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []c
 }
 
 func runVirtbench(ctx context.Context, rc *core.RunCtx, root string, args []string, tr core.TestRequirement) error {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	log.Info("exec", "cmd", binary, "args", args, "dir", root)
 	if err := execVirtbench(ctx, rc, manifestRequest{Directory: root, Args: args, TR: tr}); err != nil {
 		return fmt.Errorf("virtbench: run failed: %w", err)
@@ -263,8 +263,8 @@ func runVirtbench(ctx context.Context, rc *core.RunCtx, root string, args []stri
 
 type collector struct{ sc Scenario }
 
-func (c collector) Collect(ctx context.Context, rc *core.RunCtx, bag *core.Bag, h stages.RunHandle) (core.LogBundle, error) {
-	log := logging.FromContext(ctx, rc.Logger)
+func (c collector) Collect(ctx context.Context, _ *core.RunCtx, bag *core.Bag, h stages.RunHandle) (core.LogBundle, error) {
+	log := logging.FromContext(ctx)
 	root, _ := core.GetAs[string](bag, "results_root")
 	if root == "" {
 		return core.LogBundle{}, fmt.Errorf("virtbench: no results_root in bag")
@@ -433,14 +433,14 @@ type teardown struct{ sc Scenario }
 // --cleanup, so its VMs always land here). It runs on a fresh bounded context so
 // cleanup still happens when the run ctx was cancelled, and never fails the run.
 func (t teardown) Teardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) error {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	if replay, _ := core.GetAs[bool](bag, "replay"); replay {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownBudget)
 	defer cancel()
 	if clone, ok := core.GetAs[*snapshotClone](bag, "snapshot_clone"); ok {
-		defer clone.cleanup(ctx, rc)
+		defer clone.cleanup(ctx)
 	}
 
 	// A scenario adds its own cleanup on top of the generic namespace sweep (drain
@@ -678,7 +678,7 @@ func fioProfile(tr core.TestRequirement) (string, error) {
 
 // runFIO delegates FIO execution and collection to Virtbench while retaining harness cleanup and grading.
 func runFIO(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	if len(trs) == 0 {
 		return stages.RunHandle{}, fmt.Errorf("virtbench: no FIO test requirement")
 	}
@@ -805,7 +805,7 @@ func clusterArgs(tr core.TestRequirement) []string {
 
 // execVirtbench runs the virtbench CLI in dir, forwarding output to the logger.
 func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest) error {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	if rc.Backend != nil {
 		request.StorageType = rc.Backend.StorageType
 	}

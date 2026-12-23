@@ -8,19 +8,25 @@ import (
 	"testing"
 )
 
+func TestFromContextFallsBackToDefault(t *testing.T) {
+	if got := FromContext(t.Context()).Logger; got != slog.Default() {
+		t.Fatal("logger does not use the process default")
+	}
+}
+
 func TestContextLoggerInheritsNameAndFields(t *testing.T) {
 	var output bytes.Buffer
 	root := New(slog.New(slog.NewTextHandler(&output, nil))).WithName("harness").WithName("run").WithValues("run_id", "run-1")
 	ctx := NewContext(t.Context(), root)
 
-	tool := FromContext(ctx, nil).WithName("example").WithValues("tr", "EX-001", "variant", "small")
+	tool := FromContext(ctx).WithName("example").WithValues("tr", "EX-001", "variant", "small")
 	run := NewContext(ctx, tool.WithName("run"))
 	payload := []byte("first line\nsecond line\n")
-	if n, err := FromContext(run, nil).Stream("stderr").Write(payload); n != len(payload) || err != nil {
+	if n, err := FromContext(run).Stream("stderr").Write(payload); n != len(payload) || err != nil {
 		t.Fatalf("Write returned %d, %v", n, err)
 	}
-	FromContext(context.WithoutCancel(NewContext(ctx, tool.WithName("teardown"))), nil).Info("cleaning up")
-	FromContext(ctx, nil).Info("run finished")
+	FromContext(context.WithoutCancel(NewContext(ctx, tool.WithName("teardown")))).Info("cleaning up")
+	FromContext(ctx).Info("run finished")
 
 	lines := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n")
 	if len(lines) != 3 {

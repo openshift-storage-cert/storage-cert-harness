@@ -64,7 +64,7 @@ func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs 
 type provisioner struct{}
 
 func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	dir := rc.WorkDir
 	if dir == "" {
 		dir = os.TempDir()

@@ -214,8 +214,8 @@ func (c *snapshotClone) prepare(ctx context.Context, root string) (string, error
 	return writeTemplateFile(root, "snapshot-vm.yaml", data)
 }
 
-func (c *snapshotClone) cleanup(ctx context.Context, rc *core.RunCtx) {
-	log := logging.FromContext(ctx, rc.Logger)
+func (c *snapshotClone) cleanup(ctx context.Context) {
+	log := logging.FromContext(ctx)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	for _, source := range c.Created {

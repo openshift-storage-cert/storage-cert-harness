@@ -46,8 +46,8 @@ func init() {
 
 type preflight struct{}
 
-func (preflight) Check(ctx context.Context, rc *core.RunCtx, _ *core.Bag, _ []core.TestRequirement) ([]core.Finding, error) {
-	log := logging.FromContext(ctx, rc.Logger)
+func (preflight) Check(ctx context.Context, _ *core.RunCtx, _ *core.Bag, _ []core.TestRequirement) ([]core.Finding, error) {
+	log := logging.FromContext(ctx)
 	log.Debug("preflight ok")
 	return []core.Finding{{Level: core.FindingLevelInfo, Message: "example integration ready"}}, nil
 }
@@ -55,7 +55,7 @@ func (preflight) Check(ctx context.Context, rc *core.RunCtx, _ *core.Bag, _ []co
 type provisioner struct{}
 
 func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	ns := "example-" + rc.RunID
 	bag.Set("namespace", ns)
 	log.Debug("provisioned", "namespace", ns)
@@ -65,7 +65,7 @@ func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag
 type runner struct{}
 
 func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	for _, tr := range trs {
 		if tr.ID != "EX-006" {
 			continue
@@ -115,8 +115,8 @@ func (parser) Parse(_ context.Context, _ *core.RunCtx, _ *core.Bag, logs core.Lo
 
 type teardown struct{}
 
-func (teardown) Teardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) error {
-	log := logging.FromContext(ctx, rc.Logger)
+func (teardown) Teardown(ctx context.Context, _ *core.RunCtx, bag *core.Bag) error {
+	log := logging.FromContext(ctx)
 	if ns, ok := core.GetAs[string](bag, "namespace"); ok {
 		log.Debug("torn down", "namespace", ns)
 	}

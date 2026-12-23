@@ -57,7 +57,7 @@ func (*sshPodSetup) SetupInfo() stages.SetupInfo {
 // Idempotent: reuses a pod that is already usable (so re-runs and a pre-existing
 // pod are fine). Called at group startup and before each live scenario.
 func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.TestRequirement) (err error) {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	// Replay grades pre-collected results with no cluster — no helper pod needed.
 	if allReplayTRs(trs) {
 		log.Info("replay mode, skipping ssh helper pod setup")
@@ -157,7 +157,7 @@ func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.Tes
 // context because setup may already be cancelled when this deferred rollback
 // runs.
 func rollbackFailedSSHSetup(ctx context.Context, kubeconfig string, rc *core.RunCtx, createdPodUID string) {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	log.Info("rolling back ssh helper pod after failed setup", "pod", sshPodNS+"/"+sshPodName)
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownBudget)
 	defer cancel()
@@ -303,7 +303,7 @@ func logExistingSSHPodAtStartup(ctx context.Context, rc *core.RunCtx, pod *sshPo
 	if rc == nil || pod == nil {
 		return
 	}
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	managedBy := pod.Metadata.Labels["managed-by"]
 	attrs := sshPodLogAttrs(pod, managedBy)
 	if managedBy != "" && managedBy != "storage-cert-harness" {
@@ -367,8 +367,8 @@ func stampSSHPodHarness(ctx context.Context, kubeconfig string, rc *core.RunCtx,
 // once after ALL virtbench jobs in the run complete. The pod is deleted whether
 // this run created it or reused a leftover from a prior run. Best-effort; never
 // fails the run.
-func (s *sshPodSetup) Teardown(ctx context.Context, rc *core.RunCtx, trs []core.TestRequirement) error {
-	log := logging.FromContext(ctx, rc.Logger)
+func (s *sshPodSetup) Teardown(ctx context.Context, _ *core.RunCtx, trs []core.TestRequirement) error {
+	log := logging.FromContext(ctx)
 	if allReplayTRs(trs) {
 		return nil
 	}

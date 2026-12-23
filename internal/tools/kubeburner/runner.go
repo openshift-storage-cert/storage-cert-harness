@@ -24,7 +24,7 @@ type runner struct{}
 const cleanupTimeout = 30 * time.Second
 
 func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	if len(trs) != 1 {
 		return stages.RunHandle{}, fmt.Errorf("kube-burner: expected exactly 1 TR, got %d", len(trs))
 	}
@@ -67,7 +67,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 	if _, err := stageConfig(subdir, scenarioFor(tr.ID).TemplateDir); err != nil {
 		return stages.RunHandle{}, err
 	}
-	cmd, err := buildRunCmd(ctx, rc, buildEnv(p, sc), resultsDir, tr.ID)
+	cmd, err := buildRunCmd(ctx, buildEnv(p, sc), resultsDir, tr.ID)
 	if err != nil {
 		return stages.RunHandle{}, err
 	}
@@ -87,8 +87,8 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 }
 
 // buildRunCmd runs kube-burner init -c using the host binary.
-func buildRunCmd(ctx context.Context, rc *core.RunCtx, env []string, resultsDir, subdir string) (*exec.Cmd, error) {
-	log := logging.FromContext(ctx, rc.Logger)
+func buildRunCmd(ctx context.Context, env []string, resultsDir, subdir string) (*exec.Cmd, error) {
+	log := logging.FromContext(ctx)
 	path, err := exec.LookPath("kube-burner")
 	if err != nil {
 		return nil, fmt.Errorf("kube-burner: kube-burner not on PATH: %w", err)
@@ -109,8 +109,8 @@ func buildRunCmd(ctx context.Context, rc *core.RunCtx, env []string, resultsDir,
 
 type collector struct{}
 
-func (collector) Collect(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ stages.RunHandle) (core.LogBundle, error) {
-	log := logging.FromContext(ctx, rc.Logger)
+func (collector) Collect(ctx context.Context, _ *core.RunCtx, bag *core.Bag, _ stages.RunHandle) (core.LogBundle, error) {
+	log := logging.FromContext(ctx)
 	subdir, _ := core.GetAs[string](bag, "kb_subdir")
 	m, files, err := findCollectedMetrics(subdir)
 	if err != nil {
@@ -183,8 +183,8 @@ func (parser) Parse(_ context.Context, _ *core.RunCtx, bag *core.Bag, logs core.
 type teardown struct{}
 
 // Teardown best-effort deletes the run namespace (VMs, DataVolumes, snapshots).
-func (teardown) Teardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) error {
-	log := logging.FromContext(ctx, rc.Logger)
+func (teardown) Teardown(ctx context.Context, _ *core.RunCtx, bag *core.Bag) error {
+	log := logging.FromContext(ctx)
 	defer func() {
 		selection, _ := core.GetAs[clustercheck.SnapshotSelection](bag, "snapshot_selection")
 		created, _ := core.GetAs[string](bag, "snapshot_storage_class")

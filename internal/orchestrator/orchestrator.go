@@ -49,7 +49,7 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 
 // RunResolved executes a selection that has already been expanded and parameterized.
 func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	progress := newProgressTracker(log.Logger, selected)
 	// Initialize the shared preflight cache before scheduling concurrent jobs.
 	rc.CheckResults()
@@ -743,7 +743,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		return errTRs(j.trs, fmt.Sprintf("tool %q not registered", j.tool)), nil
 	}
 	bag := core.NewBag()
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	stageContext := func(stage string) context.Context {
 		rc.SetStage(stage, j.trs)
 		stageLog := ToolLogger(log, ti, j.trs).WithName(stage).WithValues("stage", stage)
@@ -756,7 +756,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(teardownCtx), 5*time.Minute)
 			defer cleanupCancel()
 			if err := ti.Teardown.Teardown(cleanupCtx, rc, bag); err != nil {
-				logging.FromContext(cleanupCtx, rc.Logger).Warn("test teardown failed", "err", err)
+				logging.FromContext(cleanupCtx).Warn("test teardown failed", "err", err)
 			}
 		}()
 	}
@@ -772,7 +772,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 
 	if ti.Preflight != nil {
 		preflightCtx := stageContext("preflight")
-		preflightLog := logging.FromContext(preflightCtx, rc.Logger)
+		preflightLog := logging.FromContext(preflightCtx)
 		findings, err := ti.Preflight.Check(preflightCtx, rc, bag, j.trs)
 		if err != nil {
 			return errTRs(j.trs, "preflight: "+err.Error()), nil

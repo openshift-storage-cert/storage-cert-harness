@@ -2,8 +2,6 @@ package kubeburner
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -306,7 +304,7 @@ func TestParseResults_AggregatesSnapshotReadyQuantilesAcrossBatches(t *testing.T
 
 func TestPreflight_RequiresStorageClass(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{}
 	findings, err := (preflight{}).Check(context.Background(), rc, core.NewBag(), []core.TestRequirement{{ID: "TR-VIRT-010", Params: map[string]any{"replicas": 1, "snapshot_count": 1}}})
 	if err != nil {
 		t.Fatalf("Check: %v", err)
@@ -403,7 +401,7 @@ func TestBuildRunCmd_UsesHostBinaryRegardlessOfEnvironment(t *testing.T) {
 		t.Fatalf("write kube-burner: %v", err)
 	}
 	t.Setenv("PATH", dir)
-	cmd, err := buildRunCmd(context.Background(), &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}, nil, dir, "TR-VIRT-010")
+	cmd, err := buildRunCmd(context.Background(), nil, dir, "TR-VIRT-010")
 	if err != nil {
 		t.Fatalf("buildRunCmd: %v", err)
 	}
@@ -428,7 +426,7 @@ func TestTeardown_DeletesNamespaceAfterCancellation(t *testing.T) {
 	bag.Set("params", Params{NS: "storage-cert-smoke"})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := (teardown{}).Teardown(ctx, &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}, bag); err != nil {
+	if err := (teardown{}).Teardown(ctx, &core.RunCtx{}, bag); err != nil {
 		t.Fatalf("Teardown: %v", err)
 	}
 	got, err := os.ReadFile(output)

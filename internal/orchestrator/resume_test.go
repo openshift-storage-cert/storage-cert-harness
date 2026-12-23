@@ -2,8 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
@@ -85,7 +83,7 @@ func TestRunExecutesOnlyTheGivenTRs(t *testing.T) {
 	// What ResumeExecutionsWithOptions would hand back: only the outstanding one.
 	outstanding := all[1:2]
 
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{}
 	rep, err := Run(context.Background(), config.Config{}, outstanding, core.Provenance{}, "2.0", rc)
 	if err != nil {
 		t.Fatal(err)

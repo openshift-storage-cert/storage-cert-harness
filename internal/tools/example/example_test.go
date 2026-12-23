@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,7 +71,7 @@ func TestSyntheticResultsGolden(t *testing.T) {
 }
 
 func TestSyntheticRunnerRejectsInvalidValues(t *testing.T) {
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{}
 	for _, value := range []any{nil, "12", true} {
 		tr := core.TestRequirement{ID: "EX-006", Params: map[string]any{"sample_value": value}}
 		if _, err := (runner{}).Run(context.Background(), rc, core.NewBag(), []core.TestRequirement{tr}); err == nil || !strings.Contains(err.Error(), "EX-006 sample_value") {
@@ -84,7 +82,7 @@ func TestSyntheticRunnerRejectsInvalidValues(t *testing.T) {
 
 func TestSyntheticRunnerEmitsConfiguredMeasurement(t *testing.T) {
 	ctx := context.Background()
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{}
 	tr := core.TestRequirement{ID: "EX-006", Params: map[string]any{"sample_value": 12}}
 	bag := core.NewBag()
 	handle, err := (runner{}).Run(ctx, rc, bag, []core.TestRequirement{tr})

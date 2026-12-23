@@ -15,6 +15,7 @@ import (
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/manifest"
 )
 
@@ -219,14 +220,14 @@ func TestIncompleteStorageProfileLogsErrorAndRetainsCleanup(t *testing.T) {
 	dir := storageCLI(t)
 	t.Setenv("TEST_EFFECTIVE_PROFILE", `{"status":{"snapshotClass":"nondefault"}}`)
 	var logs bytes.Buffer
+	logCtx := logging.NewContext(t.Context(), logging.New(slog.New(slog.NewTextHandler(&logs, nil))))
 	rc := &core.RunCtx{
-		Logger:  slog.New(slog.NewTextHandler(&logs, nil)),
 		Backend: &core.ResolvedBackend{StorageClass: "backend", SnapshotClass: "nondefault"},
 		WorkDir: t.TempDir(),
 	}
 	bag := core.NewBag()
 	bag.Set("snapshot_selection", clustercheck.SnapshotSelection{StorageClass: "backend", SnapshotClass: "nondefault"})
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(logCtx, 500*time.Millisecond)
 	defer cancel()
 	err := (provisioner{}).Provision(ctx, rc, bag, nil)
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "prepare snapshot storage:") {

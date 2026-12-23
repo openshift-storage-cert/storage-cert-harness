@@ -3,7 +3,6 @@ package orchestrator
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -108,7 +108,7 @@ func TestScopedSetupOrderingAndFailure(t *testing.T) {
 		{ID: "b", AutomationTool: "t2"},
 		{ID: "c", AutomationTool: "t3"},
 	}
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{}
 	report, err := Run(context.Background(), config.Config{}, trs, core.Provenance{}, "2.0", rc)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -206,9 +206,10 @@ func TestPreflightStorageFindingsAreLogged(t *testing.T) {
 			rec := &recorder{}
 			registry.Register(stages.ToolIntegration{Name: name, Preflight: storageFindingProbe{level: level}, Runner: recRunner{name: name, rec: rec}})
 			var output strings.Builder
-			rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(&output, nil)), SetStage: func(string, []core.TestRequirement) {}}
+			ctx := logging.NewContext(t.Context(), logging.New(slog.New(slog.NewTextHandler(&output, nil))))
+			rc := &core.RunCtx{SetStage: func(string, []core.TestRequirement) {}}
 			tr := core.TestRequirement{ID: "storage-test", AutomationTool: name}
-			runJob(t.Context(), job{tool: name, trs: []core.TestRequirement{tr}}, rc, nil)
+			runJob(ctx, job{tool: name, trs: []core.TestRequirement{tr}}, rc, nil)
 			if !strings.Contains(output.String(), "level="+strings.ToUpper(string(level))) || !strings.Contains(output.String(), "source and target StorageClasses differ") {
 				t.Fatalf("missing finding: %s", output.String())
 			}
@@ -253,7 +254,7 @@ func TestTimeoutFailsTestAndAllowsNextJob(t *testing.T) {
 	if len(jobs) != 1 || len(jobs[0].trs) != 2 {
 		t.Fatalf("expected tests to share a scheduling lock, got %+v", jobs)
 	}
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), SetStage: func(string, []core.TestRequirement) {}}
+	rc := &core.RunCtx{SetStage: func(string, []core.TestRequirement) {}}
 	verdicts, _ := runToolExecutionsWithTimeout(t.Context(), jobs[0], rc, nil, nil, 20*time.Millisecond)
 	if len(verdicts) != 2 || verdicts[0].Outcome != core.OutcomeError || !strings.Contains(verdicts[0].Reason, "limit") || !strings.Contains(verdicts[1].Reason, "second test ran") {
 		t.Fatalf("got verdicts %+v", verdicts)

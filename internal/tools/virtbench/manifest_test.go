@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -192,7 +190,7 @@ exit 1
 		{name: "file", storageType: "file", volumeMode: "Filesystem", policy: "shared", io: "threads", dedicated: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Backend: &core.ResolvedBackend{StorageType: tc.storageType}}
+			rc := &core.RunCtx{Backend: &core.ResolvedBackend{StorageType: tc.storageType}}
 			request := manifestRequest{Directory: root, Args: []string{fioCommand, "--storage-class", "fast"}}
 			if err := execVirtbench(t.Context(), rc, request); err != nil {
 				t.Fatal(err)

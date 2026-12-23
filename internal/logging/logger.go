@@ -34,20 +34,15 @@ func (l Logger) WithValues(values ...any) Logger {
 
 type contextKey struct{}
 
-var discard = New(slog.New(slog.DiscardHandler))
-
 func NewContext(ctx context.Context, logger Logger) context.Context {
 	return context.WithValue(ctx, contextKey{}, logger)
 }
 
-func FromContext(ctx context.Context, fallback *slog.Logger) Logger {
+func FromContext(ctx context.Context) Logger {
 	if logger, ok := ctx.Value(contextKey{}).(Logger); ok {
 		return logger
 	}
-	if fallback != nil {
-		return New(fallback)
-	}
-	return discard
+	return New(slog.Default())
 }
 
 func (l Logger) Stream(stream string) io.Writer {

@@ -6,7 +6,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"path/filepath"
 	"sync"
 )
@@ -469,7 +468,6 @@ type RunCtx struct {
 	PartKind string // initial | resume | recovery | retry
 	Metadata RunMetadata
 	WorkDir  string
-	Logger   *slog.Logger // Fallback for callers that invoke stages without a context logger.
 	// Backend is the active storage array configuration for this run, with its
 	// secrets already resolved. It is optional (may be nil / empty). See
 	// decisions/0005.

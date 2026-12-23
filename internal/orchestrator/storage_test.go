@@ -3,8 +3,6 @@ package orchestrator
 import (
 	"context"
 	"fmt"
-	"io"
-	"log/slog"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
@@ -25,7 +23,6 @@ func TestStorageSelectionSurvivesFailureAndCheckpoint(t *testing.T) {
 	var checkpoint core.Report
 	var recorded []core.StorageSelection
 	rc := &core.RunCtx{
-		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Checkpoint:             func(r core.Report) { checkpoint = r },
 		RecordStorageSelection: func(s core.StorageSelection) { recorded = append(recorded, s) },
 	}

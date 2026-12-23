@@ -51,7 +51,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 		cmd *exec.Cmd
 		log logging.Logger
 	}, len(trs))
-	log := logging.FromContext(ctx, rc.Logger)
+	log := logging.FromContext(ctx)
 	seen := map[string]bool{}
 	for i, tr := range trs {
 		p := resolveParams([]core.TestRequirement{tr})
@@ -84,7 +84,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 			runLog = runLog.WithValues("tr", tr.ID)
 		}
 		runCtx := logging.NewContext(ctx, runLog)
-		cmd, err := buildRunCmd(runCtx, rc, args, resultsDir, filepath.Base(subdir))
+		cmd, err := buildRunCmd(runCtx, args, resultsDir, filepath.Base(subdir))
 		if err != nil {
 			runs[i].RunErr = err.Error()
 			runLog.Warn("could not build run command", "err", err)
@@ -119,7 +119,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 }
 
 // buildRunCmd runs kube-burner-ocp from the host PATH, writing into resultsDir/<subdir>.
-func buildRunCmd(ctx context.Context, rc *core.RunCtx, args []string, resultsDir, subdir string) (*exec.Cmd, error) {
+func buildRunCmd(ctx context.Context, args []string, resultsDir, subdir string) (*exec.Cmd, error) {
 	path, err := exec.LookPath("kube-burner-ocp")
 	if err != nil {
 		return nil, fmt.Errorf("kube-burner-ocp: kube-burner-ocp not on PATH: %w", err)
@@ -127,14 +127,14 @@ func buildRunCmd(ctx context.Context, rc *core.RunCtx, args []string, resultsDir
 	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- path comes from LookPath and args are harness-generated.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = filepath.Join(resultsDir, subdir)
-	logging.FromContext(ctx, rc.Logger).Info("running host binary", "path", path)
+	logging.FromContext(ctx).Info("running host binary", "path", path)
 	return cmd, nil
 }
 
 type collector struct{}
 
-func (collector) Collect(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ stages.RunHandle) (core.LogBundle, error) {
-	log := logging.FromContext(ctx, rc.Logger)
+func (collector) Collect(ctx context.Context, _ *core.RunCtx, bag *core.Bag, _ stages.RunHandle) (core.LogBundle, error) {
+	log := logging.FromContext(ctx)
 	runs, _ := core.GetAs[[]kboRun](bag, "kbo_runs")
 
 	data := map[string][]byte{}

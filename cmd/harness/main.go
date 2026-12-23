@@ -61,7 +61,7 @@ func main() {
 	if err != nil {
 		var logged loggedRunError
 		if !errors.As(err, &logged) {
-			newLoggerTo(false, cmd.ErrOrStderr(), nil, cmd.Name()).Error("error", "err", err)
+			newLoggerTo(false, cmd.ErrOrStderr(), cmd.Name()).Error("error", "err", err)
 		}
 		os.Exit(1)
 	}
@@ -82,14 +82,10 @@ func newRootCmd() *cobra.Command {
 	return root
 }
 
-func newLoggerTo(verbose bool, terminal io.Writer, logOutput io.Writer, command string) logging.Logger {
+func newLoggerTo(verbose bool, output io.Writer, command string) logging.Logger {
 	lvl := slog.LevelInfo
 	if verbose {
 		lvl = slog.LevelDebug
-	}
-	output := terminal
-	if logOutput != nil {
-		output = io.MultiWriter(terminal, logOutput)
 	}
 	handler := slog.NewTextHandler(output, &slog.HandlerOptions{
 		Level:     lvl,
@@ -201,7 +197,7 @@ func newPreflightCmd() *cobra.Command {
 		Use:   "preflight",
 		Short: "Run preflight checks for the tools selected by the catalog/filter",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			logger := newLoggerTo(verbose, cmd.ErrOrStderr(), nil, cmd.Name())
+			logger := newLoggerTo(verbose, cmd.ErrOrStderr(), cmd.Name())
 			cfg := config.Config{Filter: filter}
 			resolved, err := configureExecution(cmd, &cfg, planPath, backendsPath, &backendName, false, logger.Logger)
 			if err != nil {
@@ -309,7 +305,9 @@ func newRunCmd() *cobra.Command {
 		Use:   "run",
 		Short: "Run selected certification tests and emit a report",
 		RunE: func(cmd *cobra.Command, _ []string) (runErr error) {
-			var logFile io.Writer
+			terminal := cmd.ErrOrStderr()
+			output := terminal
+			var runLog *runLogWriter
 			if outputDir != "" {
 				root, err := safefs.OpenRootDir(outputDir, 0o755)
 				if err != nil {
@@ -320,15 +318,24 @@ func newRunCmd() *cobra.Command {
 					_ = root.Close()
 					return err
 				}
-				logFile = f
 				defer func() { _ = root.Close() }()
-				defer func() { _ = f.Close() }()
+				runLog = &runLogWriter{file: f, terminal: terminal}
+				output = runLog
 			}
 			runID := time.Now().UTC().Format("20060102-150405")
-			logger := newLoggerTo(verbose, cmd.ErrOrStderr(), logFile, cmd.Name()).WithValues("run_id", runID)
+			logger := newLoggerTo(verbose, output, cmd.Name()).WithValues("run_id", runID)
 			defer func() {
 				if runErr != nil {
 					logger.Error("error", "err", runErr)
+				}
+				if runLog != nil {
+					if err := runLog.Close(); err != nil {
+						logErr := fmt.Errorf("save run log %q: %w", filepath.Join(outputDir, "run.log"), err)
+						newLoggerTo(verbose, terminal, cmd.Name()).Error("could not save complete run log", "run_id", runID, "err", logErr)
+						runErr = errors.Join(runErr, logErr)
+					}
+				}
+				if runErr != nil {
 					runErr = loggedRunError{runErr}
 				}
 			}()
@@ -632,7 +639,7 @@ func newAttestCmd() *cobra.Command {
 			if outputDir == "" {
 				outputDir = filepath.Dir(reportPath)
 			}
-			logger := newLoggerTo(false, cmd.ErrOrStderr(), nil, cmd.Name()).WithValues("run_id", rep.RunID)
+			logger := newLoggerTo(false, cmd.ErrOrStderr(), cmd.Name()).WithValues("run_id", rep.RunID)
 			if err := writeReportFiles(outputDir, rep, attestations, logger.Logger); err != nil {
 				return err
 			}
