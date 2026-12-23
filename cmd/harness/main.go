@@ -45,6 +45,7 @@ import (
 )
 
 const (
+	runIDLayout         = "20060102-150405"
 	reportFileMode      = 0o600
 	reportJSONName      = "report.json"
 	reportMarkdownName  = "report.md"
@@ -322,7 +323,7 @@ func newRunCmd() *cobra.Command {
 				runLog = &runLogWriter{file: f, terminal: terminal}
 				output = runLog
 			}
-			runID := time.Now().UTC().Format("20060102-150405")
+			runID := time.Now().UTC().Format(runIDLayout)
 			commandLog := newLoggerTo(verbose, output, cmd.Name())
 			logger := commandLog.WithValues("run_id", runID)
 			defer func() {
