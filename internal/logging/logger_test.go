@@ -3,6 +3,8 @@ package logging
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
@@ -51,5 +53,40 @@ func TestContextLoggerInheritsNameAndFields(t *testing.T) {
 	}
 	if !strings.Contains(lines[3], " logger=harness.run.example.teardown") || !strings.HasSuffix(lines[4], " run_id=run-1") || !strings.Contains(lines[4], " logger=harness.run ") {
 		t.Fatalf("logger scopes crossed: %s", output.String())
+	}
+}
+
+func TestStreamCapsLongLinesAndCountsOmittedBytes(t *testing.T) {
+	var output bytes.Buffer
+	stream := New(slog.New(slog.NewJSONHandler(&output, nil))).Stream("stdout")
+	prefix := strings.Repeat("x", maxToolOutputLineBytes)
+	for _, chunk := range []string{prefix[:100], prefix[100:] + "overflow", "\r", "\nshort\n" + prefix + "tail"} {
+		if n, err := io.WriteString(stream, chunk); n != len(chunk) || err != nil {
+			t.Fatalf("Write returned %d, %v for %d bytes", n, err, len(chunk))
+		}
+	}
+	stream.Flush()
+
+	type record struct {
+		Output  string `json:"tool_output"`
+		Omitted int    `json:"tool_output_omitted_bytes"`
+	}
+	decoder := json.NewDecoder(&output)
+	for _, want := range []record{
+		{Output: prefix, Omitted: len("overflow")},
+		{Output: "short"},
+		{Output: prefix, Omitted: len("tail")},
+	} {
+		var got record
+		if err := decoder.Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("got %d output bytes and %d omitted, want %d and %d", len(got.Output), got.Omitted, len(want.Output), want.Omitted)
+		}
+	}
+	var extra record
+	if err := decoder.Decode(&extra); err != io.EOF {
+		t.Fatalf("expected end of log, got %v", err)
 	}
 }
