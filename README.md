@@ -101,22 +101,33 @@ time via `--thresholds <path>` or `HARNESS_THRESHOLDS`.
 
 ### Run a single plan with Make
 
-To run only `plans/virtbench-fio-live-smoke.yaml`, use its target directly.
+Choose the command for the plan you want to run.
+
+| Plan | Command |
+| --- | --- |
+| Harness smoke | `make run-harness-smoke-plan` |
+| Level 3 customer, load-80 | `make run-level3-customer-load-80` |
+| Level 3 customer, no-load-80 | `make run-level3-customer-no-load-80` |
+| Level 3 internal, minimal | `make run-level3-internal-minimal` |
+| VM snapshot scale | `make run-tr-virt-010-vm-snapshot-scale` |
+| VM snapshot smoke | `make run-tr-virt-010-vm-snapshot-smoke` |
+| Virtbench FIO concurrent | `make run-virtbench-fio-concurrent` |
+| Virtbench FIO live smoke | `make run-virtbench-fio-live-smoke` |
+
+Each command builds `bin/harness` and runs the selected plan locally using
+`catalog.json`, `thresholds.json`, and `backends.yaml` by default.
+
+For a live run, prepare `backends.yaml` from `backends.example.yaml` and put the
+tools required by the plan on your `PATH` (for example, `virtbench` or
+`kube-burner-ocp`). Set `KUBECONFIG` and use `BACKEND` to select a backend from
+that file. Fill in cluster-specific values in the plan before running it.
 
 ```sh
 make run-virtbench-fio-live-smoke KUBECONFIG=/path/to/kubeconfig BACKEND=my-storage
 ```
 
-Each `plans/<plan>.yaml` has a `make run-<plan>` target. `make list-plans`
-prints the target names. A run target builds `bin/harness` and runs the selected
-plan locally using `catalog.json`, `thresholds.json`, and `backends.yaml` by default.
-
-For a live run, prepare `backends.yaml` from `backends.example.yaml` and put the
-tools required by the plan on your `PATH` (for example, `virtbench` or
-`kube-burner-ocp`). Set `BACKEND` to a name in that file to select a backend or
-override the plan's choice. Fill in cluster-specific values in the plan before
-running it. Use `PLAN=work/my-plan.yaml` to run a customized copy, and
-`CATALOG`, `THRESHOLDS`, or `BACKENDS` to point to alternate inputs.
+Use `PLAN=work/my-plan.yaml` to run a customized copy, and `CATALOG`,
+`THRESHOLDS`, or `BACKENDS` to point to alternate inputs.
 
 Reports and work files go to `out/<plan>/`. Set `RUN_DIR` to keep separate runs
 and use `RUN_ARGS='--timeout 30m -v'` to pass extra harness flags. For the

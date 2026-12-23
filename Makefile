@@ -56,21 +56,49 @@ cover:
 run-example: build
 	$(BINARY) run --catalog examples/catalog.example.json --thresholds thresholds.example.json --partner-level 3
 
-PLAN_TARGETS := $(patsubst plans/%.yaml,run-%,$(wildcard plans/*.yaml))
 CATALOG ?= catalog.json
 THRESHOLDS ?= $(or $(HARNESS_THRESHOLDS),thresholds.json)
 BACKENDS ?= backends.yaml
-RUN_DIR ?= out/$*
+RUN_DIR ?= out/$(basename $(notdir $<))
 
-.PHONY: list-plans $(PLAN_TARGETS)
-list-plans:
-	@printf '%s\n' $(PLAN_TARGETS)
+define run-plan
+$(BINARY) run --plan "$(or $(PLAN),$<)" \
+	--catalog "$(CATALOG)" --thresholds "$(THRESHOLDS)" \
+	--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
+	--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" $(RUN_ARGS)
+endef
 
-$(PLAN_TARGETS): run-%: plans/%.yaml build
-	$(BINARY) run --plan "$(or $(PLAN),$<)" \
-		--catalog "$(CATALOG)" --thresholds "$(THRESHOLDS)" \
-		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
-		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" $(RUN_ARGS)
+.PHONY: run-harness-smoke-plan
+run-harness-smoke-plan: plans/harness-smoke-plan.yaml build
+	$(run-plan)
+
+.PHONY: run-level3-customer-load-80
+run-level3-customer-load-80: plans/level3-customer-load-80.yaml build
+	$(run-plan)
+
+.PHONY: run-level3-customer-no-load-80
+run-level3-customer-no-load-80: plans/level3-customer-no-load-80.yaml build
+	$(run-plan)
+
+.PHONY: run-level3-internal-minimal
+run-level3-internal-minimal: plans/level3-internal-minimal.yaml build
+	$(run-plan)
+
+.PHONY: run-tr-virt-010-vm-snapshot-scale
+run-tr-virt-010-vm-snapshot-scale: plans/tr-virt-010-vm-snapshot-scale.yaml build
+	$(run-plan)
+
+.PHONY: run-tr-virt-010-vm-snapshot-smoke
+run-tr-virt-010-vm-snapshot-smoke: plans/tr-virt-010-vm-snapshot-smoke.yaml build
+	$(run-plan)
+
+.PHONY: run-virtbench-fio-concurrent
+run-virtbench-fio-concurrent: plans/virtbench-fio-concurrent.yaml build
+	$(run-plan)
+
+.PHONY: run-virtbench-fio-live-smoke
+run-virtbench-fio-live-smoke: plans/virtbench-fio-live-smoke.yaml build
+	$(run-plan)
 
 ci:
 	./ci/scripts/ci.sh
