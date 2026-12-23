@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/xml"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,7 @@ import (
 func TestWriteReportFilesIncludesHTMLAndFlatJUnit(t *testing.T) {
 	dir := t.TempDir()
 	rep := core.Report{Verdicts: []core.Verdict{{TR: "EX-001", Item: "sla:latency", Outcome: core.OutcomeFail}}}
-	if err := writeReportFiles(dir, rep, nil); err != nil {
+	if err := writeReportFiles(dir, rep, nil, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"report.junit.xml", "report.junit.flat.xml"} {
@@ -53,7 +54,7 @@ func TestCheckpointUpdatesHTML(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep := core.Report{RunID: "checkpoint", Status: core.RunStatusRunning}
-	if err := writeReportFiles(dir, rep, nil); err != nil {
+	if err := writeReportFiles(dir, rep, nil, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -61,7 +62,7 @@ func TestCheckpointUpdatesHTML(t *testing.T) {
 		t.Fatalf("running checkpoint HTML: %s, err=%v", data, err)
 	}
 	rep.Status = core.RunStatusComplete
-	if err := writeReportFiles(dir, rep, nil); err != nil {
+	if err := writeReportFiles(dir, rep, nil, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 	data, err = os.ReadFile(path)
@@ -75,7 +76,7 @@ func TestHTMLWriteFailureDoesNotBlockOtherReports(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "report.html"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeReportFiles(dir, core.Report{RunID: "checkpoint", Status: core.RunStatusRunning}, nil); err != nil {
+	if err := writeReportFiles(dir, core.Report{RunID: "checkpoint", Status: core.RunStatusRunning}, nil, slog.Default()); err != nil {
 		t.Fatalf("HTML failure stopped the checkpoint: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "report.json")); err != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -105,8 +106,10 @@ variants:
 	if err := os.WriteFile(plan, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := newRunCmd()
-	cmd.SetArgs([]string{"--catalog", filepath.Join(dir, "catalog.json"), "--thresholds", filepath.Join(dir, "thresholds.json"), "--plan", plan, "--skip-env", "--no-attestations", "--output", tmp})
+	cmd := newRootCmd()
+	var stderr bytes.Buffer
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"run", "--catalog", filepath.Join(dir, "catalog.json"), "--thresholds", filepath.Join(dir, "thresholds.json"), "--plan", plan, "--skip-env", "--no-attestations", "--output", tmp, "--verbose"})
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("expected the large variant to fail its SLA")
 	}
@@ -124,5 +127,43 @@ variants:
 	}
 	if len(rep.Verdicts) != 2 || got["small"].Actual != "4 count" || got["small"].Outcome != core.OutcomePass || got["large"].Actual != "12 count" || got["large"].Outcome != core.OutcomeFail {
 		t.Fatalf("unexpected variant verdicts: %+v", rep.Verdicts)
+	}
+
+	runLog, err := os.ReadFile(filepath.Join(tmp, "run.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(runLog, stderr.Bytes()) {
+		t.Fatal("run.log differs from stderr")
+	}
+	variants := make(map[string]bool)
+	loggedError := false
+	for _, line := range bytes.Split(bytes.TrimSpace(runLog), []byte("\n")) {
+		var record struct {
+			Message string `json:"msg"`
+			Command string `json:"command"`
+			RunID   string `json:"run_id"`
+			Tool    string `json:"tool"`
+			TR      string `json:"tr"`
+			Variant string `json:"variant"`
+			Stage   string `json:"stage"`
+			Level   string `json:"level"`
+		}
+		if err := json.Unmarshal(line, &record); err != nil {
+			t.Fatalf("invalid log record %q: %v", line, err)
+		}
+		if record.RunID != rep.RunID || record.Command != "run" {
+			t.Fatalf("run fields missing from %s", line)
+		}
+		if record.Message == "example: launched" {
+			if record.Tool != "example" || record.TR != "EX-006" || record.Stage != "run" {
+				t.Fatalf("execution fields missing from %s", line)
+			}
+			variants[record.Variant] = true
+		}
+		loggedError = loggedError || record.Level == "ERROR"
+	}
+	if len(variants) != 2 || !variants["small"] || !variants["large"] || !loggedError {
+		t.Fatalf("expected both variants and the run error in run.log, got %v and error=%v", variants, loggedError)
 	}
 }

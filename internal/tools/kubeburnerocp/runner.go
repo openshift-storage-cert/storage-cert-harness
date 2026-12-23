@@ -47,6 +47,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 	// Per-TR errors are isolated (recorded, not fatal); a repeated workload is skipped (shared namespace).
 	runs := make([]kboRun, len(trs))
 	cmds := make([]*exec.Cmd, len(trs))
+	runContexts := make([]*core.RunCtx, len(trs))
 	seen := map[string]bool{}
 	for i, tr := range trs {
 		p := resolveParams([]core.TestRequirement{tr})
@@ -74,15 +75,20 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 			runs[i].RunErr = err.Error()
 			continue
 		}
-		cmd, err := buildRunCmd(ctx, rc, args, resultsDir, filepath.Base(subdir))
+		runRC := rc
+		if len(trs) > 1 {
+			runRC = rc.WithLogAttrs("tr", tr.ID)
+		}
+		cmd, err := buildRunCmd(ctx, runRC, args, resultsDir, filepath.Base(subdir))
 		if err != nil {
 			runs[i].RunErr = err.Error()
-			rc.Logger.Warn("kube-burner-ocp: could not build run command", "tr", tr.ID, "err", err)
+			runRC.Logger.Warn("kube-burner-ocp: could not build run command", "err", err)
 			continue
 		}
-		cmd.Stdout = rc.ToolOutput(os.Stdout)
-		cmd.Stderr = rc.ToolOutput(os.Stderr)
+		cmd.Stdout = runRC.ToolOutput("stdout")
+		cmd.Stderr = runRC.ToolOutput("stderr")
 		cmds[i] = cmd
+		runContexts[i] = runRC
 		runs[i].Subdir = subdir
 	}
 
@@ -94,10 +100,11 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			rc.Logger.Info("kube-burner-ocp: running", "tr", runs[i].TRID, "workload", runs[i].Workload)
+			logger := runContexts[i].Logger
+			logger.Info("kube-burner-ocp: running", "workload", runs[i].Workload)
 			if err := cmds[i].Run(); err != nil {
 				runs[i].RunErr = err.Error()
-				rc.Logger.Warn("kube-burner-ocp: run failed", "tr", runs[i].TRID, "err", err)
+				logger.Warn("kube-burner-ocp: run failed", "err", err)
 			}
 		}(i)
 	}
@@ -134,13 +141,17 @@ func (collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, _ st
 		if r.Skipped != "" {
 			continue
 		}
+		logger := rc.Logger
+		if len(runs) > 1 {
+			logger = logger.With("tr", r.TRID)
+		}
 		if r.Subdir == "" && r.RunErr != "" {
-			rc.Logger.Warn("kube-burner-ocp: run produced no result directory", "tr", r.TRID, "err", r.RunErr)
+			logger.Warn("kube-burner-ocp: run produced no result directory", "err", r.RunErr)
 			continue
 		}
 		m, files, err := findCollectedMetrics(r.Subdir)
 		if err != nil {
-			rc.Logger.Warn("kube-burner-ocp: no results collected", "tr", r.TRID, "err", err)
+			logger.Warn("kube-burner-ocp: no results collected", "err", err)
 			continue // Parse emits a fail verdict for this TR
 		}
 		refs = append(refs, files...)

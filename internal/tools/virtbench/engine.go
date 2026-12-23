@@ -28,7 +28,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"maps"
 	"os"
 	"os/exec"
@@ -442,7 +441,7 @@ func (t teardown) Teardown(_ context.Context, rc *core.RunCtx, bag *core.Bag) er
 	// uncordons the workers it cordoned).
 	if t.sc.Teardown != nil {
 		if err := t.sc.Teardown(ctx, rc, bag); err != nil {
-			rc.Logger.Warn("virtbench: scenario teardown failed", "tool", t.sc.AutomationTool, "err", err)
+			rc.Logger.Warn("virtbench: scenario teardown failed", "err", err)
 		}
 	}
 
@@ -797,17 +796,6 @@ func clusterArgs(tr core.TestRequirement) []string {
 
 // --- misc helpers ------------------------------------------------------------
 
-// logWriter forwards a subprocess stream to the run logger, one write at a time.
-type logWriter struct {
-	log    *slog.Logger
-	stream string
-}
-
-func (w logWriter) Write(p []byte) (int, error) {
-	w.log.Info("virtbench", "stream", w.stream, "line", strings.TrimRight(string(p), "\n"))
-	return len(p), nil
-}
-
 // execVirtbench runs the virtbench CLI in dir, forwarding output to the logger.
 func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest) error {
 	if rc.Backend != nil {
@@ -820,8 +808,8 @@ func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest
 	cmd := exec.CommandContext(ctx, binary, args...) // #nosec G204 -- arguments are assembled by the harness scenario.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = request.Directory
-	cmd.Stdout = logWriter{log: rc.Logger, stream: "stdout"}
-	cmd.Stderr = logWriter{log: rc.Logger, stream: "stderr"}
+	cmd.Stdout = rc.ToolOutput("stdout")
+	cmd.Stderr = rc.ToolOutput("stderr")
 	return cmd.Run()
 }
 

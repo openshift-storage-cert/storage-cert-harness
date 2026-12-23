@@ -69,14 +69,14 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 	if err != nil {
 		return stages.RunHandle{}, err
 	}
-	cmd.Stdout = rc.ToolOutput(os.Stdout)
-	cmd.Stderr = rc.ToolOutput(os.Stderr)
+	cmd.Stdout = rc.ToolOutput("stdout")
+	cmd.Stderr = rc.ToolOutput("stderr")
 
-	rc.Logger.Info("kube-burner: running", "tr", tr.ID, "replicas", p.Replicas, "snapshot_count", p.SnapshotCount)
+	rc.Logger.Info("kube-burner: running", "replicas", p.Replicas, "snapshot_count", p.SnapshotCount)
 	runErr := ""
 	if err := cmd.Run(); err != nil {
 		runErr = err.Error()
-		rc.Logger.Warn("kube-burner: run failed", "tr", tr.ID, "err", err)
+		rc.Logger.Warn("kube-burner: run failed", "err", err)
 	}
 	bag.Set("kb_subdir", subdir)
 	bag.Set("kb_trid", tr.ID)
@@ -108,13 +108,12 @@ type collector struct{}
 
 func (collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, _ stages.RunHandle) (core.LogBundle, error) {
 	subdir, _ := core.GetAs[string](bag, "kb_subdir")
-	trID, _ := core.GetAs[string](bag, "kb_trid")
 	m, files, err := findCollectedMetrics(subdir)
 	if err != nil {
-		rc.Logger.Warn("kube-burner: no results collected", "tr", trID, "err", err)
+		rc.Logger.Warn("kube-burner: no results collected", "err", err)
 		return core.LogBundle{}, nil // Parse emits a fail verdict
 	}
-	rc.Logger.Info("kube-burner: collected results", "tr", trID, "files", len(m))
+	rc.Logger.Info("kube-burner: collected results", "files", len(m))
 	return core.LogBundle{Refs: files, Data: m}, nil
 }
 

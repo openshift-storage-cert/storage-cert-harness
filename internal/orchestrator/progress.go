@@ -30,6 +30,9 @@ const (
 )
 
 func newProgressTracker(logger *slog.Logger, trs []core.TestRequirement) *progressTracker {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	p := &progressTracker{
 		logger:   logger,
 		order:    make([]core.ExecutionKey, 0, len(trs)),
@@ -41,7 +44,7 @@ func newProgressTracker(logger *slog.Logger, trs []core.TestRequirement) *progre
 		p.order = append(p.order, key)
 		p.state[key] = progressQueued
 	}
-	p.loggerInfo("plan progress",
+	p.logger.Info("plan progress",
 		"status", "started",
 		"completed", 0,
 		"total", len(p.order),
@@ -65,7 +68,7 @@ func (p *progressTracker) start(tr core.TestRequirement) {
 	p.state[key] = progressRunning
 	completed, total := p.countsLocked()
 	running, queued := p.listsLocked(progressRunning, progressQueued)
-	p.loggerDebug("plan progress detail",
+	p.executionLogger(tr).Debug("plan progress detail",
 		"status", "running",
 		"test", label,
 		"completed", completed,
@@ -96,7 +99,7 @@ func (p *progressTracker) complete(tr core.TestRequirement, outcome core.Outcome
 	completed, total := p.countsLocked()
 	running, queued := p.listsLocked(progressRunning, progressQueued)
 	passed, failed, errors, skipped := p.outcomeListsLocked()
-	p.loggerInfo("test progress",
+	p.executionLogger(tr).Info("test progress",
 		"status", "completed",
 		"test", label,
 		"outcome", outcome,
@@ -104,13 +107,13 @@ func (p *progressTracker) complete(tr core.TestRequirement, outcome core.Outcome
 		"total", total,
 		"remaining", total-completed,
 	)
-	p.loggerDebug("plan progress detail",
+	p.logger.Debug("plan progress detail",
 		"status", "updated",
 		"running", running,
 		"queued", queued,
 	)
 	if completed == total {
-		p.loggerInfo("plan progress",
+		p.logger.Info("plan progress",
 			"status", "complete",
 			"completed", completed,
 			"total", total,
@@ -146,7 +149,7 @@ func (p *progressTracker) abort(tr core.TestRequirement, outcome core.Outcome) {
 	p.outcomes[key] = outcome
 	completed, total := p.countsLocked()
 	running, queued := p.listsLocked(progressRunning, progressQueued)
-	p.loggerInfo("test progress",
+	p.executionLogger(tr).Info("test progress",
 		"status", "aborted",
 		"test", label,
 		"outcome", outcome,
@@ -154,7 +157,7 @@ func (p *progressTracker) abort(tr core.TestRequirement, outcome core.Outcome) {
 		"total", total,
 		"remaining", total-completed,
 	)
-	p.loggerDebug("plan progress detail",
+	p.logger.Debug("plan progress detail",
 		"status", "updated",
 		"running", running,
 		"queued", queued,
@@ -221,16 +224,15 @@ func progressLabels(keys []core.ExecutionKey) []string {
 	return labels
 }
 
-func (p *progressTracker) loggerInfo(msg string, args ...any) {
-	if p != nil && p.logger != nil {
-		p.logger.Info(msg, args...)
+func (p *progressTracker) executionLogger(tr core.TestRequirement) *slog.Logger {
+	logger := p.logger.With("tr", tr.ID)
+	if tr.AutomationTool != "" {
+		logger = logger.With("tool", tr.AutomationTool)
 	}
-}
-
-func (p *progressTracker) loggerDebug(msg string, args ...any) {
-	if p != nil && p.logger != nil {
-		p.logger.Debug(msg, args...)
+	if tr.Variant != "" {
+		logger = logger.With("variant", tr.Variant)
 	}
+	return logger
 }
 
 // summarizeTR collapses the item-level verdicts for one execution into the

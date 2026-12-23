@@ -2,18 +2,34 @@ package core
 
 import (
 	"bytes"
+	"encoding/json"
+	"log/slog"
 	"testing"
 )
 
-func TestToolOutputMirrorsSubprocessStreams(t *testing.T) {
-	var terminal, runLog bytes.Buffer
-	rc := &RunCtx{LogOutput: &runLog}
-	if _, err := rc.ToolOutput(&terminal).Write([]byte("tool output\n")); err != nil {
+func TestToolOutputInheritsExecutionFields(t *testing.T) {
+	var log bytes.Buffer
+	rc := &RunCtx{Logger: slog.New(slog.NewJSONHandler(&log, nil)).With("run_id", "run-1")}
+	stage := rc.WithToolLog("example", []TestRequirement{{ID: "EX-001", Variant: "small"}}).
+		WithLogAttrs("stage", "run")
+	if stage.CheckResults() != rc.CheckResults() {
+		t.Fatal("child scope has its own preflight cache")
+	}
+	output := []byte("first line\nsecond line\n")
+	if n, err := stage.ToolOutput("stderr").Write(output); n != len(output) || err != nil {
+		t.Fatalf("Write returned %d, %v", n, err)
+	}
+	var fields map[string]string
+	if err := json.Unmarshal(log.Bytes(), &fields); err != nil {
 		t.Fatal(err)
 	}
-
-	if terminal.String() != runLog.String() {
-		t.Fatalf("terminal and run log differ: terminal=%q run-log=%q", terminal.String(), runLog.String())
+	for key, want := range map[string]string{
+		"run_id": "run-1", "tool": "example", "tr": "EX-001", "variant": "small",
+		"stage": "run", "stream": "stderr", "output": string(output),
+	} {
+		if fields[key] != want {
+			t.Errorf("%s = %q, want %q", key, fields[key], want)
+		}
 	}
 }
 

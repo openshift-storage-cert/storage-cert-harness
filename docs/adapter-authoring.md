@@ -30,6 +30,10 @@ independently-ownable tasks — great for parallel work.
    `internal/stages`). Reuse shared adapters where they exist. Every method gets
    `context.Context` (honor cancellation) and a `*core.Bag`.
 
+   Use `rc.Logger` for stage logs. It carries the run, tool, execution, and
+   stage fields. Use `rc.ToolOutput("stdout")` and `rc.ToolOutput("stderr")`
+   for subprocess streams to keep those fields on the resulting log records.
+
 4. **Use the Bag for cross-stage state** and document its keys at the top of the
    package (see the `example` package header):
    - Provision writes what Run/Collect/Teardown need (namespace, release name…).

@@ -2,7 +2,8 @@ package main
 
 import (
 	"bytes"
-	"strings"
+	"encoding/json"
+	"log/slog"
 	"testing"
 )
 
@@ -11,10 +12,18 @@ func TestNewLoggerToMirrorsHarnessMessages(t *testing.T) {
 	logger := newLoggerTo(false, &terminal, &runLog)
 	logger.Info("message", "component", "test")
 
-	if !strings.Contains(terminal.String(), "message") {
-		t.Fatalf("terminal output does not contain log message: %q", terminal.String())
+	if !bytes.Equal(terminal.Bytes(), runLog.Bytes()) {
+		t.Fatalf("terminal and run.log differ: terminal=%q run.log=%q", terminal.String(), runLog.String())
 	}
-	if !strings.Contains(runLog.String(), "message") {
-		t.Fatalf("run log does not contain log message: %q", runLog.String())
+	var record struct {
+		Message   string       `json:"msg"`
+		Component string       `json:"component"`
+		Source    *slog.Source `json:"source"`
+	}
+	if err := json.Unmarshal(runLog.Bytes(), &record); err != nil {
+		t.Fatal(err)
+	}
+	if record.Message != "message" || record.Component != "test" || record.Source == nil || record.Source.Line == 0 {
+		t.Fatalf("unexpected log record: %+v", record)
 	}
 }
