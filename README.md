@@ -141,6 +141,11 @@ Every target accepts these overrides as environment variables or Make arguments.
 | `RUN_ARGS` | Replace the default flags `--no-attestations --verbose` |
 | `RUN_MODE=host` | Build `bin/harness` and use the tools on your `PATH` |
 
+The Podman targets mount the kubeconfig and backend YAML as individual files.
+If either config references a separate CA certificate, client certificate, key,
+or backend credential file on the host, use `RUN_MODE=host` so the harness can
+read those files.
+
 When running the shipped `run-level3-customer-no-load-80` plan in Podman,
 Make mounts the repo-local `far-config.json` read-only at `/far-config.json`.
 Set `FAR_CONFIG` to use a different manifest. If you override `PLAN` with a
