@@ -118,6 +118,9 @@ Each target runs its plan with Podman using the tools packaged in
 `quay.io/virtarraycert/storage-cert-harness:main`. Runs skip manual attestations
 and write verbose logs and reports to `out/<plan>/` by default.
 
+The harness smoke target defaults to `ci/config/smoke/thresholds-smoke.json`.
+The other plan targets default to the repository's `thresholds.json`.
+
 Set `KUBECONFIG` to the file for your cluster and `BACKEND` to an entry in your
 backend config. Make uses `backends.yaml` when present and falls back to
 `ci/config/smoke/backends.local.yaml` for the bundled lab backends. Fill in any
