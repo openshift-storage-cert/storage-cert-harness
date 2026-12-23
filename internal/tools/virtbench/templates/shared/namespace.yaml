@@ -2,3 +2,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: {{ .NAMESPACE | quote }}
+{{- with index . "EXECUTION_ID" }}
+  labels:
+    storage-cert.openshift.io/execution-id: {{ . | quote }}
+{{- end }}
