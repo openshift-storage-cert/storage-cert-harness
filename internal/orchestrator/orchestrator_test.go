@@ -199,6 +199,38 @@ func (p storageFindingProbe) Check(context.Context, *core.RunCtx, *core.Bag, []c
 	return []core.Finding{{Level: p.level, Message: "source and target StorageClasses differ"}}, nil
 }
 
+func TestRunResolvedScopesStageAndProgressLogs(t *testing.T) {
+	const tool = "log-scope-probe"
+	registry.Register(stages.ToolIntegration{Name: tool, Preflight: storageFindingProbe{level: core.FindingLevelError}})
+	var output strings.Builder
+	log := logging.New(slog.New(slog.NewTextHandler(&output, nil))).WithName("caller").WithValues("request", "probe")
+	ctx := logging.NewContext(t.Context(), log)
+	tr := core.TestRequirement{ID: "TR-LOG", AutomationTool: tool, Variant: "small"}
+	rc := &core.RunCtx{RunID: "run-1", WorkDir: t.TempDir()}
+	if _, err := RunResolved(ctx, config.Config{}, []core.TestRequirement{tr}, core.Provenance{}, "2.0", rc); err != nil {
+		t.Fatal(err)
+	}
+
+	stage, progress := false, false
+	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
+		if !strings.Contains(line, " logger=harness.run") || !strings.Contains(line, " request=probe") ||
+			strings.Count(line, " logger=") != 1 || strings.Count(line, " run_id=run-1") != 1 {
+			t.Fatalf("invalid run scope in %s", line)
+		}
+		if !strings.Contains(line, " tr=TR-LOG") {
+			continue
+		}
+		if !strings.Contains(line, " variant=small") || !strings.Contains(line, " tool="+tool) {
+			t.Fatalf("execution fields missing from %s", line)
+		}
+		stage = stage || strings.Contains(line, "logger=harness.run."+tool+".preflight")
+		progress = progress || strings.Contains(line, `msg="test progress"`)
+	}
+	if !stage || !progress {
+		t.Fatalf("missing stage or progress logs: %s", output.String())
+	}
+}
+
 func TestPreflightStorageFindingsAreLogged(t *testing.T) {
 	for _, level := range []core.FindingLevel{core.FindingLevelWarn, core.FindingLevelError} {
 		t.Run(string(level), func(t *testing.T) {

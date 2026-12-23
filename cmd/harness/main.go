@@ -323,7 +323,8 @@ func newRunCmd() *cobra.Command {
 				output = runLog
 			}
 			runID := time.Now().UTC().Format("20060102-150405")
-			logger := newLoggerTo(verbose, output, cmd.Name()).WithValues("run_id", runID)
+			commandLog := newLoggerTo(verbose, output, cmd.Name())
+			logger := commandLog.WithValues("run_id", runID)
 			defer func() {
 				if runErr != nil {
 					logger.Error("error", "err", runErr)
@@ -388,7 +389,7 @@ func newRunCmd() *cobra.Command {
 				}
 			}
 
-			ctx, stop := signal.NotifyContext(logging.NewContext(context.Background(), logger), os.Interrupt, syscall.SIGTERM)
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 
 			workdir := cfg.WorkDir
@@ -504,7 +505,7 @@ func newRunCmd() *cobra.Command {
 			// executions still outstanding, and handing the orchestrator the
 			// full catalog instead would re-derive the selection and re-run
 			// everything the prior report had already completed.
-			rep, err := orchestrator.RunResolved(runCtx, cfg, executions, cat.Provenance, cat.SchemaVersion, rc)
+			rep, err := orchestrator.RunResolved(logging.NewContext(runCtx, commandLog), cfg, executions, cat.Provenance, cat.SchemaVersion, rc)
 			if err != nil {
 				return err
 			}

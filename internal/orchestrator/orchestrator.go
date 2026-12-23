@@ -49,7 +49,8 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 
 // RunResolved executes a selection that has already been expanded and parameterized.
 func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
-	log := logging.FromContext(ctx)
+	log := logging.FromContext(ctx).WithRootName("harness.run").WithValues("run_id", rc.RunID)
+	ctx = logging.NewContext(ctx, log)
 	progress := newProgressTracker(log.Logger, selected)
 	// Initialize the shared preflight cache before scheduling concurrent jobs.
 	rc.CheckResults()
@@ -702,10 +703,7 @@ func ToolLogger(log logging.Logger, integration stages.ToolIntegration, trs []co
 		attrs = append(attrs, "integration", integration.Name)
 	}
 	if len(trs) == 1 {
-		attrs = append(attrs, "tr", trs[0].ID)
-		if trs[0].Variant != "" {
-			attrs = append(attrs, "variant", trs[0].Variant)
-		}
+		attrs = append(attrs, executionLogFields(trs[0])...)
 	} else if len(trs) > 1 {
 		labels := make([]string, 0, len(trs))
 		for _, tr := range trs {
@@ -714,6 +712,14 @@ func ToolLogger(log logging.Logger, integration stages.ToolIntegration, trs []co
 		attrs = append(attrs, "test_requirements", labels)
 	}
 	return log.WithName(tool).WithValues(attrs...)
+}
+
+func executionLogFields(tr core.TestRequirement) []any {
+	fields := []any{"tr", tr.ID}
+	if tr.Variant != "" {
+		fields = append(fields, "variant", tr.Variant)
+	}
+	return fields
 }
 
 func toolLogName(integration stages.ToolIntegration) string {

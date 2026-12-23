@@ -225,14 +225,11 @@ func progressLabels(keys []core.ExecutionKey) []string {
 }
 
 func (p *progressTracker) executionLogger(tr core.TestRequirement) *slog.Logger {
-	logger := p.logger.With("tr", tr.ID)
+	logger := p.logger.With(executionLogFields(tr)...)
 	if integration, ok := ResolveTool(tr); ok {
 		logger = logger.With("tool", toolLogName(integration))
 	} else if tr.AutomationTool != "" {
 		logger = logger.With("tool", tr.AutomationTool)
-	}
-	if tr.Variant != "" {
-		logger = logger.With("variant", tr.Variant)
 	}
 	return logger
 }

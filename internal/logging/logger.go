@@ -21,6 +21,11 @@ func (l Logger) WithName(name string) Logger {
 	if l.name != "" {
 		name = l.name + "." + name
 	}
+	return l.WithRootName(name)
+}
+
+// WithRootName replaces the logger name while preserving its fields and output.
+func (l Logger) WithRootName(name string) Logger {
 	l.name = name
 	l.Logger = l.base.With("logger", name)
 	return l
