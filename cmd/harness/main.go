@@ -26,7 +26,10 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/korrel8r"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kb"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/plan"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
@@ -262,6 +265,14 @@ func newPreflightCmd() *cobra.Command {
 	return cmd
 }
 
+func openK8sInventory(ctx context.Context, path string, logger *slog.Logger) (*k8s.Cluster, error) {
+	cfg, err := kube.Config(path)
+	if err != nil {
+		return nil, err
+	}
+	return k8s.OpenCluster(ctx, cfg, logger, korrel8r.Provision)
+}
+
 func newRunCmd() *cobra.Command {
 	var (
 		cfg              config.Config
@@ -471,11 +482,8 @@ func newRunCmd() *cobra.Command {
 				runCtx, cancelRun = context.WithTimeout(ctx, runTimeout)
 				defer cancelRun()
 			}
-			// executions, not the full catalog: --continue-from narrows this list to the
-			// executions still outstanding, and handing the orchestrator the
-			// full catalog instead would re-derive the selection and re-run
-			// everything the prior report had already completed.
-			rep, err := orchestrator.RunResolved(runCtx, cfg, executions, cat.Provenance, cat.SchemaVersion, rc)
+			runner := orchestrator.Runner{OpenInventory: openK8sInventory}
+			rep, err := runner.RunResolved(runCtx, cfg, executions, cat.Provenance, cat.SchemaVersion, rc)
 			if err != nil {
 				return err
 			}
@@ -727,6 +735,10 @@ func configureExecution(cmd *cobra.Command, cfg *config.Config, planPath, backen
 		cfg.Overrides = p.Overrides
 		cfg.Variants = p.Variants
 		cfg.Scheduling = p.SchedulingOverrides()
+		cfg.Cleanup = p.Cleanup
+		for _, key := range p.Cleanup.UnknownFields() {
+			logger.Warn("unknown cleanup setting ignored", "key", key)
+		}
 		cfg.ReportMetrics = p.ReportMetrics
 		logger.Info("loaded plan", "name", p.Name, "path", planPath)
 	}
