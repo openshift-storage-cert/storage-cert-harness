@@ -14,6 +14,7 @@ import (
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -23,6 +24,7 @@ type runner struct{}
 const cleanupTimeout = 30 * time.Second
 
 func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
+	log := logging.FromContext(ctx, rc.Logger)
 	if len(trs) != 1 {
 		return stages.RunHandle{}, fmt.Errorf("kube-burner: expected exactly 1 TR, got %d", len(trs))
 	}
@@ -69,14 +71,14 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 	if err != nil {
 		return stages.RunHandle{}, err
 	}
-	cmd.Stdout = rc.ToolOutput("stdout")
-	cmd.Stderr = rc.ToolOutput("stderr")
+	cmd.Stdout = log.Stream("stdout")
+	cmd.Stderr = log.Stream("stderr")
 
-	rc.Logger.Info("kube-burner: running", "replicas", p.Replicas, "snapshot_count", p.SnapshotCount)
+	log.Info("running", "replicas", p.Replicas, "snapshot_count", p.SnapshotCount)
 	runErr := ""
 	if err := cmd.Run(); err != nil {
 		runErr = err.Error()
-		rc.Logger.Warn("kube-burner: run failed", "err", err)
+		log.Warn("run failed", "err", err)
 	}
 	bag.Set("kb_subdir", subdir)
 	bag.Set("kb_trid", tr.ID)
@@ -86,6 +88,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 
 // buildRunCmd runs kube-burner init -c using the host binary.
 func buildRunCmd(ctx context.Context, rc *core.RunCtx, env []string, resultsDir, subdir string) (*exec.Cmd, error) {
+	log := logging.FromContext(ctx, rc.Logger)
 	path, err := exec.LookPath("kube-burner")
 	if err != nil {
 		return nil, fmt.Errorf("kube-burner: kube-burner not on PATH: %w", err)
@@ -100,20 +103,21 @@ func buildRunCmd(ctx context.Context, rc *core.RunCtx, env []string, resultsDir,
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = filepath.Join(absResults, subdir)
 	cmd.Env = append(os.Environ(), env...)
-	rc.Logger.Info("kube-burner: running host binary", "path", path)
+	log.Info("running host binary", "path", path)
 	return cmd, nil
 }
 
 type collector struct{}
 
-func (collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, _ stages.RunHandle) (core.LogBundle, error) {
+func (collector) Collect(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ stages.RunHandle) (core.LogBundle, error) {
+	log := logging.FromContext(ctx, rc.Logger)
 	subdir, _ := core.GetAs[string](bag, "kb_subdir")
 	m, files, err := findCollectedMetrics(subdir)
 	if err != nil {
-		rc.Logger.Warn("kube-burner: no results collected", "err", err)
+		log.Warn("no results collected", "err", err)
 		return core.LogBundle{}, nil // Parse emits a fail verdict
 	}
-	rc.Logger.Info("kube-burner: collected results", "files", len(m))
+	log.Info("collected results", "files", len(m))
 	return core.LogBundle{Refs: files, Data: m}, nil
 }
 
@@ -180,13 +184,14 @@ type teardown struct{}
 
 // Teardown best-effort deletes the run namespace (VMs, DataVolumes, snapshots).
 func (teardown) Teardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) error {
+	log := logging.FromContext(ctx, rc.Logger)
 	defer func() {
 		selection, _ := core.GetAs[clustercheck.SnapshotSelection](bag, "snapshot_selection")
 		created, _ := core.GetAs[string](bag, "snapshot_storage_class")
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 		defer cancel()
 		if err := selection.CleanupVMStorage(cleanupCtx, created); err != nil {
-			rc.Logger.Warn("kube-burner: remove snapshot storage class", "err", err)
+			log.Warn("remove snapshot storage class", "err", err)
 		}
 	}()
 	p, ok := core.GetAs[Params](bag, "params")
@@ -197,11 +202,11 @@ func (teardown) Teardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) er
 	if cli == "" {
 		return nil
 	}
-	rc.Logger.Info("kube-burner: removing run namespace", "ns", p.NS)
+	log.Info("removing run namespace", "ns", p.NS)
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	if output, err := exec.CommandContext(cleanupCtx, cli, "delete", "ns", p.NS, "--wait=false", "--ignore-not-found").CombinedOutput(); err != nil { // #nosec G204 -- CLI is resolved by clustercheck and arguments are structured.
-		rc.Logger.Warn("kube-burner: remove run namespace", "ns", p.NS, "err", err, "output", strings.TrimSpace(string(output)))
+		log.Warn("remove run namespace", "ns", p.NS, "err", err, "output", strings.TrimSpace(string(output)))
 	}
 	return nil
 }

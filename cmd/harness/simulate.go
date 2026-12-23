@@ -32,8 +32,8 @@ func newSimulateReportCmd() *cobra.Command {
 			}
 			for name, rep := range scenarios {
 				dir := filepath.Join(outputDir, name)
-				logger := newLoggerTo(false, cmd.ErrOrStderr(), nil).With("command", cmd.Name(), "run_id", rep.RunID)
-				if err := writeReportFiles(dir, rep, nil, logger); err != nil {
+				logger := newLoggerTo(false, cmd.ErrOrStderr(), nil, cmd.Name()).WithValues("run_id", rep.RunID)
+				if err := writeReportFiles(dir, rep, nil, logger.Logger); err != nil {
 					return fmt.Errorf("write %s: %w", name, err)
 				}
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", name, dir)

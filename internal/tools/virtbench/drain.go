@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 )
 
 const (
@@ -81,6 +82,7 @@ func drainPreflight(ctx context.Context, _ *core.RunCtx, trs []core.TestRequirem
 // runs datasource-clone WITHOUT --cleanup, so the VMs survive the drain that
 // follows (Teardown removes them). Runs before Run, never in replay.
 func drainProvision(ctx context.Context, rc *core.RunCtx, _ *core.Bag, tr core.TestRequirement, resultsRoot string) error {
+	log := logging.FromContext(ctx, rc.Logger)
 	target := strParamOr(tr, "target_node", "")
 	if target == "" {
 		return fmt.Errorf("virtbench: drain: target_node param is required (the worker to drain)")
@@ -91,7 +93,7 @@ func drainProvision(ctx context.Context, rc *core.RunCtx, _ *core.Bag, tr core.T
 	if err != nil {
 		return err
 	}
-	rc.Logger.Info("virtbench: drain: cloning VMs onto target", "node", target, "args", args)
+	log.Info("cloning VMs onto target", "node", target, "args", args)
 	if err := execVirtbench(ctx, rc, manifestRequest{Directory: resultsRoot, Args: args, TR: tr}); err != nil {
 		return fmt.Errorf("virtbench: drain: clone VMs: %w", err)
 	}
@@ -106,15 +108,16 @@ func drainProvision(ctx context.Context, rc *core.RunCtx, _ *core.Bag, tr core.T
 // sweeps the namespaces the clone created (no --cleanup was passed), so cleanup
 // still happens when the run was cancelled. Best-effort: it never fails the run.
 func drainTeardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) error {
+	log := logging.FromContext(ctx, rc.Logger)
 	kc, _ := core.GetAs[string](bag, "kubeconfig")
 	_, all, err := listWorkers(ctx, kc)
 	if err != nil {
-		rc.Logger.Warn("virtbench: drain teardown could not list workers to uncordon", "err", err)
+		log.Warn("drain teardown could not list workers to uncordon", "err", err)
 		return nil
 	}
 	for _, w := range all {
 		if err := uncordonNode(ctx, kc, w); err != nil {
-			rc.Logger.Warn("virtbench: drain teardown uncordon failed", "node", w, "err", err)
+			log.Warn("drain teardown uncordon failed", "node", w, "err", err)
 		}
 	}
 	return nil

@@ -6,7 +6,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"path/filepath"
 	"sync"
@@ -470,7 +469,7 @@ type RunCtx struct {
 	PartKind string // initial | resume | recovery | retry
 	Metadata RunMetadata
 	WorkDir  string
-	Logger   *slog.Logger
+	Logger   *slog.Logger // Fallback for callers that invoke stages without a context logger.
 	// Backend is the active storage array configuration for this run, with its
 	// secrets already resolved. It is optional (may be nil / empty). See
 	// decisions/0005.
@@ -494,34 +493,6 @@ type RunCtx struct {
 	// checkResults caches preflight check findings by checkID to avoid duplicate
 	// checks across tools. Used by CheckOnce().
 	checkResults *sync.Map
-}
-
-// WithLogAttrs gives a child scope its own logger while sharing run dependencies.
-func (r *RunCtx) WithLogAttrs(attrs ...any) *RunCtx {
-	r.CheckResults()
-	child := *r
-	if r.Logger != nil {
-		child.Logger = r.Logger.With(attrs...)
-	}
-	return &child
-}
-
-// WithToolLog identifies the integration and the executions in its scope.
-func (r *RunCtx) WithToolLog(tool string, trs []TestRequirement) *RunCtx {
-	attrs := []any{"tool", tool}
-	if len(trs) == 1 {
-		attrs = append(attrs, "tr", trs[0].ID)
-		if trs[0].Variant != "" {
-			attrs = append(attrs, "variant", trs[0].Variant)
-		}
-	} else if len(trs) > 1 {
-		labels := make([]string, 0, len(trs))
-		for _, tr := range trs {
-			labels = append(labels, ExecutionLabel(tr.ID, tr.Variant))
-		}
-		attrs = append(attrs, "test_requirements", labels)
-	}
-	return r.WithLogAttrs(attrs...)
 }
 
 // ExecutionDir is the results root for one execution of one TR under one tool.
@@ -587,21 +558,6 @@ func (r *RunCtx) CheckResults() *sync.Map {
 		r.checkResults = &sync.Map{}
 	}
 	return r.checkResults
-}
-
-// ToolOutput records subprocess output with the current tool and stage fields.
-func (r *RunCtx) ToolOutput(stream string) io.Writer {
-	return toolOutput{logger: r.Logger, stream: stream}
-}
-
-type toolOutput struct {
-	logger *slog.Logger
-	stream string
-}
-
-func (w toolOutput) Write(p []byte) (int, error) {
-	w.logger.Info("tool output", "stream", w.stream, "output", string(p))
-	return len(p), nil
 }
 
 // ExecutionLabel distinguishes named executions while preserving catalog TR IDs.

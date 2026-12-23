@@ -138,8 +138,8 @@ func newRecoverCmd() *cobra.Command {
 			if outputDir == "" {
 				outputDir = filepath.Dir(reportPath)
 			}
-			logger := newLoggerTo(false, cmd.ErrOrStderr(), nil).With("command", cmd.Name(), "run_id", rep.RunID)
-			if err := writeReportFiles(outputDir, rep, nil, logger); err != nil {
+			logger := newLoggerTo(false, cmd.ErrOrStderr(), nil, cmd.Name()).WithValues("run_id", rep.RunID)
+			if err := writeReportFiles(outputDir, rep, nil, logger.Logger); err != nil {
 				return err
 			}
 			return report.WriteMarkdown(cmd.OutOrStdout(), rep)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
 
@@ -46,8 +47,11 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 
 	// Per-TR errors are isolated (recorded, not fatal); a repeated workload is skipped (shared namespace).
 	runs := make([]kboRun, len(trs))
-	cmds := make([]*exec.Cmd, len(trs))
-	runContexts := make([]*core.RunCtx, len(trs))
+	commands := make([]struct {
+		cmd *exec.Cmd
+		log logging.Logger
+	}, len(trs))
+	log := logging.FromContext(ctx, rc.Logger)
 	seen := map[string]bool{}
 	for i, tr := range trs {
 		p := resolveParams([]core.TestRequirement{tr})
@@ -75,38 +79,38 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 			runs[i].RunErr = err.Error()
 			continue
 		}
-		runRC := rc
+		runLog := log.WithValues("workload", p.Workload)
 		if len(trs) > 1 {
-			runRC = rc.WithLogAttrs("tr", tr.ID)
+			runLog = runLog.WithValues("tr", tr.ID)
 		}
-		cmd, err := buildRunCmd(ctx, runRC, args, resultsDir, filepath.Base(subdir))
+		runCtx := logging.NewContext(ctx, runLog)
+		cmd, err := buildRunCmd(runCtx, rc, args, resultsDir, filepath.Base(subdir))
 		if err != nil {
 			runs[i].RunErr = err.Error()
-			runRC.Logger.Warn("kube-burner-ocp: could not build run command", "err", err)
+			runLog.Warn("could not build run command", "err", err)
 			continue
 		}
-		cmd.Stdout = runRC.ToolOutput("stdout")
-		cmd.Stderr = runRC.ToolOutput("stderr")
-		cmds[i] = cmd
-		runContexts[i] = runRC
+		cmd.Stdout = runLog.Stream("stdout")
+		cmd.Stderr = runLog.Stream("stderr")
+		commands[i].cmd = cmd
+		commands[i].log = runLog
 		runs[i].Subdir = subdir
 	}
 
 	var wg sync.WaitGroup
-	for i := range runs {
-		if cmds[i] == nil {
+	for i, command := range commands {
+		if command.cmd == nil {
 			continue
 		}
 		wg.Add(1)
-		go func(i int) {
+		go func() {
 			defer wg.Done()
-			logger := runContexts[i].Logger
-			logger.Info("kube-burner-ocp: running", "workload", runs[i].Workload)
-			if err := cmds[i].Run(); err != nil {
+			command.log.Info("running")
+			if err := command.cmd.Run(); err != nil {
 				runs[i].RunErr = err.Error()
-				logger.Warn("kube-burner-ocp: run failed", "err", err)
+				command.log.Warn("run failed", "err", err)
 			}
-		}(i)
+		}()
 	}
 	wg.Wait()
 
@@ -123,13 +127,14 @@ func buildRunCmd(ctx context.Context, rc *core.RunCtx, args []string, resultsDir
 	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- path comes from LookPath and args are harness-generated.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = filepath.Join(resultsDir, subdir)
-	rc.Logger.Info("kube-burner-ocp: running host binary", "path", path)
+	logging.FromContext(ctx, rc.Logger).Info("running host binary", "path", path)
 	return cmd, nil
 }
 
 type collector struct{}
 
-func (collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, _ stages.RunHandle) (core.LogBundle, error) {
+func (collector) Collect(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ stages.RunHandle) (core.LogBundle, error) {
+	log := logging.FromContext(ctx, rc.Logger)
 	runs, _ := core.GetAs[[]kboRun](bag, "kbo_runs")
 
 	data := map[string][]byte{}
@@ -141,17 +146,17 @@ func (collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, _ st
 		if r.Skipped != "" {
 			continue
 		}
-		logger := rc.Logger
+		runLog := log
 		if len(runs) > 1 {
-			logger = logger.With("tr", r.TRID)
+			runLog = runLog.WithValues("tr", r.TRID)
 		}
 		if r.Subdir == "" && r.RunErr != "" {
-			logger.Warn("kube-burner-ocp: run produced no result directory", "err", r.RunErr)
+			runLog.Warn("run produced no result directory", "err", r.RunErr)
 			continue
 		}
 		m, files, err := findCollectedMetrics(r.Subdir)
 		if err != nil {
-			logger.Warn("kube-burner-ocp: no results collected", "err", err)
+			runLog.Warn("no results collected", "err", err)
 			continue // Parse emits a fail verdict for this TR
 		}
 		refs = append(refs, files...)
@@ -160,7 +165,7 @@ func (collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, _ st
 			data[r.TRID+"/"+name] = content
 		}
 	}
-	rc.Logger.Info("kube-burner-ocp: collected results", "trs", len(runs))
+	log.Info("collected results", "trs", len(runs))
 	return core.LogBundle{Refs: refs, RefsByTR: refsByTR, Data: data}, nil
 }
 

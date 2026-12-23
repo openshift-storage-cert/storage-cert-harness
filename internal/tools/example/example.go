@@ -18,6 +18,7 @@ import (
 	"math"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -45,23 +46,26 @@ func init() {
 
 type preflight struct{}
 
-func (preflight) Check(_ context.Context, rc *core.RunCtx, _ *core.Bag, _ []core.TestRequirement) ([]core.Finding, error) {
-	rc.Logger.Debug("example: preflight ok")
+func (preflight) Check(ctx context.Context, rc *core.RunCtx, _ *core.Bag, _ []core.TestRequirement) ([]core.Finding, error) {
+	log := logging.FromContext(ctx, rc.Logger)
+	log.Debug("preflight ok")
 	return []core.Finding{{Level: core.FindingLevelInfo, Message: "example integration ready"}}, nil
 }
 
 type provisioner struct{}
 
-func (provisioner) Provision(_ context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
+func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
+	log := logging.FromContext(ctx, rc.Logger)
 	ns := "example-" + rc.RunID
 	bag.Set("namespace", ns)
-	rc.Logger.Debug("example: provisioned", "namespace", ns)
+	log.Debug("provisioned", "namespace", ns)
 	return nil
 }
 
 type runner struct{}
 
-func (runner) Run(_ context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
+func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
+	log := logging.FromContext(ctx, rc.Logger)
 	for _, tr := range trs {
 		if tr.ID != "EX-006" {
 			continue
@@ -84,7 +88,7 @@ func (runner) Run(_ context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.
 	ns, _ := core.GetAs[string](bag, "namespace")
 	job := "example-job-" + rc.RunID
 	bag.Set("job", job)
-	rc.Logger.Debug("example: launched", "namespace", ns, "job", job)
+	log.Debug("launched", "namespace", ns, "job", job)
 	// A real runner would create a Job from ToolIntegration.Image here.
 	return stages.RunHandle{ID: job}, nil
 }
@@ -111,9 +115,10 @@ func (parser) Parse(_ context.Context, _ *core.RunCtx, _ *core.Bag, logs core.Lo
 
 type teardown struct{}
 
-func (teardown) Teardown(_ context.Context, rc *core.RunCtx, bag *core.Bag) error {
+func (teardown) Teardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) error {
+	log := logging.FromContext(ctx, rc.Logger)
 	if ns, ok := core.GetAs[string](bag, "namespace"); ok {
-		rc.Logger.Debug("example: torn down", "namespace", ns)
+		log.Debug("torn down", "namespace", ns)
 	}
 	return nil
 }

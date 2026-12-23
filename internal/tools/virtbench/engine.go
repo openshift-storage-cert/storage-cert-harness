@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -156,6 +157,7 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 type provisioner struct{ sc Scenario }
 
 func (p provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) error {
+	log := logging.FromContext(ctx, rc.Logger)
 	if len(trs) > 0 {
 		bag.Set("tr_id", trs[0].ID)
 		bag.Set("ns_prefix", strParamOr(trs[0], "namespace_prefix", p.sc.NSPrefix))
@@ -164,7 +166,7 @@ func (p provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.B
 	if dir := replayDir(trs); dir != "" {
 		bag.Set("replay", true)
 		bag.Set("results_root", dir)
-		rc.Logger.Info("virtbench: replay mode", "results_dir", dir)
+		log.Info("replay mode", "results_dir", dir)
 		return nil
 	}
 	// A preceding test (notably node drain) may have evicted the shared helper.
@@ -186,7 +188,7 @@ func (p provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.B
 	}
 	bag.Set("replay", false)
 	bag.Set("results_root", root)
-	rc.Logger.Debug("virtbench: provisioned results dir", "results_root", root)
+	log.Debug("provisioned results dir", "results_root", root)
 	// A scenario that must stage the cluster before Run does it here (drain clones
 	// the VMs onto the target); the generic scenarios have no extra provisioning.
 	if p.sc.Provision != nil && len(trs) > 0 {
@@ -207,10 +209,11 @@ func (p provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.B
 type runner struct{ sc Scenario }
 
 func (r runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
+	log := logging.FromContext(ctx, rc.Logger)
 	replay, _ := core.GetAs[bool](bag, "replay")
 	root, _ := core.GetAs[string](bag, "results_root")
 	if replay {
-		rc.Logger.Info("virtbench: replay — skipping exec", "results_root", root)
+		log.Info("replay — skipping exec", "results_root", root)
 		return stages.RunHandle{ID: "virtbench-replay"}, nil
 	}
 	if len(trs) == 0 {
@@ -235,20 +238,21 @@ func (r runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []c
 			rc.RecordStorageSelection(core.StorageSelection{TR: trs[0].ID, Variant: trs[0].Variant, StorageClass: clone.Selection.StorageClass, SnapshotClass: clone.Selection.SnapshotClass})
 		}
 	}
-	rc.Logger.Info("virtbench: exec", "cmd", binary, "args", args, "dir", root)
+	log.Info("exec", "cmd", binary, "args", args, "dir", root)
 	if err := execVirtbench(ctx, rc, manifestRequest{Directory: root, Args: args, TR: trs[0], Prepared: prepared}); err != nil {
 		// drain-nodes exits 1 on a timeout — a gradeable FAIL, not a crash. Keep
 		// going to Collect/Parse so the log is still scored (decisions/0013).
 		if !r.sc.TolerateRunError {
 			return stages.RunHandle{}, fmt.Errorf("virtbench: run failed: %w", err)
 		}
-		rc.Logger.Warn("virtbench: CLI exited non-zero; grading from its output anyway", "err", err)
+		log.Warn("CLI exited non-zero; grading from its output anyway", "err", err)
 	}
 	return stages.RunHandle{ID: "virtbench-" + rc.RunID}, nil
 }
 
 func runVirtbench(ctx context.Context, rc *core.RunCtx, root string, args []string, tr core.TestRequirement) error {
-	rc.Logger.Info("virtbench: exec", "cmd", binary, "args", args, "dir", root)
+	log := logging.FromContext(ctx, rc.Logger)
+	log.Info("exec", "cmd", binary, "args", args, "dir", root)
 	if err := execVirtbench(ctx, rc, manifestRequest{Directory: root, Args: args, TR: tr}); err != nil {
 		return fmt.Errorf("virtbench: run failed: %w", err)
 	}
@@ -259,7 +263,8 @@ func runVirtbench(ctx context.Context, rc *core.RunCtx, root string, args []stri
 
 type collector struct{ sc Scenario }
 
-func (c collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, h stages.RunHandle) (core.LogBundle, error) {
+func (c collector) Collect(ctx context.Context, rc *core.RunCtx, bag *core.Bag, h stages.RunHandle) (core.LogBundle, error) {
+	log := logging.FromContext(ctx, rc.Logger)
 	root, _ := core.GetAs[string](bag, "results_root")
 	if root == "" {
 		return core.LogBundle{}, fmt.Errorf("virtbench: no results_root in bag")
@@ -270,7 +275,7 @@ func (c collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, h 
 		if err != nil {
 			return core.LogBundle{}, err
 		}
-		rc.Logger.Info("virtbench: collected results", "paths", refs)
+		log.Info("collected results", "paths", refs)
 		return core.LogBundle{
 			Refs: refs,
 			Data: map[string][]byte{c.sc.ResultFile: data},
@@ -284,7 +289,7 @@ func (c collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, h 
 	if err != nil {
 		return core.LogBundle{}, fmt.Errorf("virtbench: read results: %w", err)
 	}
-	rc.Logger.Info("virtbench: collected results", "path", path)
+	log.Info("collected results", "path", path)
 	refs := []string{path}
 	bundle := map[string][]byte{c.sc.ResultFile: data}
 	if c.sc.DetailFile != "" {
@@ -299,7 +304,7 @@ func (c collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, h 
 		case err != nil && c.sc.DetailParse != nil:
 			return core.LogBundle{}, fmt.Errorf("virtbench: detail results: %w", err)
 		case err != nil:
-			rc.Logger.Warn("virtbench: detail results not found", "file", c.sc.DetailFile, "err", err)
+			log.Warn("detail results not found", "file", c.sc.DetailFile, "err", err)
 		default:
 			dd, readErr := safefs.ReadUnder(root, dp)
 			if readErr != nil && c.sc.DetailParse != nil {
@@ -427,11 +432,12 @@ type teardown struct{ sc Scenario }
 // case where the process was killed mid-run (drain-nodes deliberately omits
 // --cleanup, so its VMs always land here). It runs on a fresh bounded context so
 // cleanup still happens when the run ctx was cancelled, and never fails the run.
-func (t teardown) Teardown(_ context.Context, rc *core.RunCtx, bag *core.Bag) error {
+func (t teardown) Teardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) error {
+	log := logging.FromContext(ctx, rc.Logger)
 	if replay, _ := core.GetAs[bool](bag, "replay"); replay {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), teardownBudget)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownBudget)
 	defer cancel()
 	if clone, ok := core.GetAs[*snapshotClone](bag, "snapshot_clone"); ok {
 		defer clone.cleanup(ctx, rc)
@@ -441,7 +447,7 @@ func (t teardown) Teardown(_ context.Context, rc *core.RunCtx, bag *core.Bag) er
 	// uncordons the workers it cordoned).
 	if t.sc.Teardown != nil {
 		if err := t.sc.Teardown(ctx, rc, bag); err != nil {
-			rc.Logger.Warn("virtbench: scenario teardown failed", "err", err)
+			log.Warn("scenario teardown failed", "err", err)
 		}
 	}
 
@@ -453,16 +459,16 @@ func (t teardown) Teardown(_ context.Context, rc *core.RunCtx, bag *core.Bag) er
 
 	leftovers, err := listNamespacesByPrefix(ctx, kubeconfig, prefix+"-")
 	if err != nil {
-		rc.Logger.Warn("virtbench: teardown could not list namespaces; verify none leftover", "prefix", prefix+"-", "err", err)
+		log.Warn("teardown could not list namespaces; verify none leftover", "prefix", prefix+"-", "err", err)
 		return nil
 	}
 	if len(leftovers) == 0 {
 		return nil
 	}
-	rc.Logger.Warn("virtbench: cleaning up leftover namespaces", "namespaces", leftovers)
+	log.Warn("cleaning up leftover namespaces", "namespaces", leftovers)
 	for _, ns := range leftovers {
 		if err := deleteNamespace(ctx, kubeconfig, ns); err != nil {
-			rc.Logger.Warn("virtbench: failed to delete leftover namespace", "namespace", ns, "err", err)
+			log.Warn("failed to delete leftover namespace", "namespace", ns, "err", err)
 		}
 	}
 	return nil
@@ -672,6 +678,7 @@ func fioProfile(tr core.TestRequirement) (string, error) {
 
 // runFIO delegates FIO execution and collection to Virtbench while retaining harness cleanup and grading.
 func runFIO(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
+	log := logging.FromContext(ctx, rc.Logger)
 	if len(trs) == 0 {
 		return stages.RunHandle{}, fmt.Errorf("virtbench: no FIO test requirement")
 	}
@@ -692,7 +699,7 @@ func runFIO(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.Test
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		defer cancel()
 		if err := runVirtbench(cleanupCtx, rc, root, cleanupArgs, tr); err != nil {
-			rc.Logger.Warn("virtbench fio: cleanup failed; teardown will retry", "err", err)
+			log.Warn("cleanup failed; teardown will retry", "err", err)
 		}
 	}()
 
@@ -798,6 +805,7 @@ func clusterArgs(tr core.TestRequirement) []string {
 
 // execVirtbench runs the virtbench CLI in dir, forwarding output to the logger.
 func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest) error {
+	log := logging.FromContext(ctx, rc.Logger)
 	if rc.Backend != nil {
 		request.StorageType = rc.Backend.StorageType
 	}
@@ -808,8 +816,8 @@ func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest
 	cmd := exec.CommandContext(ctx, binary, args...) // #nosec G204 -- arguments are assembled by the harness scenario.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = request.Directory
-	cmd.Stdout = rc.ToolOutput("stdout")
-	cmd.Stderr = rc.ToolOutput("stderr")
+	cmd.Stdout = log.Stream("stdout")
+	cmd.Stderr = log.Stream("stderr")
 	return cmd.Run()
 }
 

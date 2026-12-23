@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -136,34 +137,34 @@ variants:
 	if !bytes.Equal(runLog, stderr.Bytes()) {
 		t.Fatal("run.log differs from stderr")
 	}
-	variants := make(map[string]bool)
-	loggedError := false
-	for _, line := range bytes.Split(bytes.TrimSpace(runLog), []byte("\n")) {
-		var record struct {
-			Message string `json:"msg"`
-			Command string `json:"command"`
-			RunID   string `json:"run_id"`
-			Tool    string `json:"tool"`
-			TR      string `json:"tr"`
-			Variant string `json:"variant"`
-			Stage   string `json:"stage"`
-			Level   string `json:"level"`
-		}
-		if err := json.Unmarshal(line, &record); err != nil {
-			t.Fatalf("invalid log record %q: %v", line, err)
-		}
-		if record.RunID != rep.RunID || record.Command != "run" {
+	loggedStages := map[string]map[string]bool{"small": {}, "large": {}}
+	errorsLogged := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(runLog)), "\n") {
+		line += " "
+		if !strings.Contains(line, " run_id="+rep.RunID+" ") {
 			t.Fatalf("run fields missing from %s", line)
 		}
-		if record.Message == "example: launched" {
-			if record.Tool != "example" || record.TR != "EX-006" || record.Stage != "run" {
-				t.Fatalf("execution fields missing from %s", line)
-			}
-			variants[record.Variant] = true
+		if strings.Contains(line, " level=ERROR ") {
+			errorsLogged++
 		}
-		loggedError = loggedError || record.Level == "ERROR"
+		if !strings.Contains(line, " logger=harness.run.example.") {
+			continue
+		}
+		if !strings.Contains(line, " tr=EX-006 ") {
+			t.Fatalf("test requirement missing from %s", line)
+		}
+		for variant, stages := range loggedStages {
+			if strings.Contains(line, " variant="+variant+" ") {
+				for _, stage := range []string{"preflight", "provision", "run", "teardown"} {
+					if strings.Contains(line, " logger=harness.run.example."+stage+" ") &&
+						strings.Contains(line, " stage="+stage+" ") {
+						stages[stage] = true
+					}
+				}
+			}
+		}
 	}
-	if len(variants) != 2 || !variants["small"] || !variants["large"] || !loggedError {
-		t.Fatalf("expected both variants and the run error in run.log, got %v and error=%v", variants, loggedError)
+	if len(loggedStages["small"]) != 4 || len(loggedStages["large"]) != 4 || errorsLogged != 1 {
+		t.Fatalf("expected the same stages for both variants and one run error, got %v and %d errors", loggedStages, errorsLogged)
 	}
 }

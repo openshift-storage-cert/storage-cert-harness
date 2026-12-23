@@ -8,6 +8,7 @@ import (
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 )
 
@@ -62,7 +63,8 @@ func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs 
 
 type provisioner struct{}
 
-func (provisioner) Provision(_ context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
+func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
+	log := logging.FromContext(ctx, rc.Logger)
 	dir := rc.WorkDir
 	if dir == "" {
 		dir = os.TempDir()
@@ -72,6 +74,6 @@ func (provisioner) Provision(_ context.Context, rc *core.RunCtx, bag *core.Bag, 
 		return fmt.Errorf("kube-burner-ocp: results dir: %w", err)
 	}
 	bag.Set("results_dir", resultsDir)
-	rc.Logger.Info("kube-burner-ocp: provisioned results dir", "dir", resultsDir)
+	log.Info("provisioned results dir", "dir", resultsDir)
 	return nil
 }

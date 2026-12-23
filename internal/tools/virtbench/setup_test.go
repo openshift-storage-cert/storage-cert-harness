@@ -529,7 +529,7 @@ func TestLogExistingSSHPodAtStartupOrphanAndConcurrent(t *testing.T) {
 	}
 	pod.Status.Phase = "Running"
 	pod.Status.PodIP = "10.0.0.1"
-	logExistingSSHPodAtStartup(rc, pod)
+	logExistingSSHPodAtStartup(context.Background(), rc, pod)
 	got := log.String()
 	if !strings.Contains(got, "orphan ssh helper pod found") {
 		t.Fatalf("missing orphan log: %s", got)
@@ -556,7 +556,7 @@ func TestLogExistingSSHPodAtStartupSameRunNoOrphan(t *testing.T) {
 	pod.Metadata.Annotations = map[string]string{
 		"storage-cert-harness.redhat.com/run-id": "run-same",
 	}
-	logExistingSSHPodAtStartup(rc, pod)
+	logExistingSSHPodAtStartup(context.Background(), rc, pod)
 	got := log.String()
 	if strings.Contains(got, "orphan") {
 		t.Fatalf("same run should not be logged as orphan: %s", got)

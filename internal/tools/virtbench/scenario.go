@@ -248,6 +248,7 @@ func init() {
 	for _, sc := range scenarios {
 		registry.Register(stages.ToolIntegration{
 			Name:                sc.AutomationTool,
+			LogName:             binary,
 			Image:               "", // no upstream image; phase-1 local-exec (decisions/0007)
 			Provides:            []string{sc.ProvidesTR},
 			SensitiveParameters: []string{vmPasswordParamName},
