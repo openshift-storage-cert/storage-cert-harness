@@ -138,19 +138,20 @@ Every target accepts these overrides as environment variables or Make arguments.
 | `PLAN` | Run a customized plan file |
 | `CATALOG`, `THRESHOLDS`, `BACKENDS` | Use alternate input files |
 | `RUN_DIR` | Set the report and work directory |
-| `RUN_ARGS` | Replace the default flags `--no-attestations --verbose` |
 | `RUN_MODE=host` | Build `bin/harness` and use the tools on your `PATH` |
+
+For different harness flags, use `bin/harness run` directly.
 
 The Podman targets mount the kubeconfig and backend YAML as individual files.
 If either config references a separate CA certificate, client certificate, key,
 or backend credential file on the host, use `RUN_MODE=host` so the harness can
 read those files.
 
-When running the shipped `run-level3-customer-no-load-80` plan in Podman,
-Make mounts the repo-local `far-config.json` read-only at `/far-config.json`.
-Set `FAR_CONFIG` to use a different manifest. If you override `PLAN` with a
-customized no-load-80 plan that uses the FAR operator, set `FAR_CONFIG` explicitly.
-In host mode, set `far_config` in your plan to the manifest's host path.
+For `run-level3-customer-no-load-80` in Podman, `FAR_CONFIG` defaults to
+`./far-config.json`, including when you set `PLAN`. Make mounts the manifest
+read-only at `/far-config.json`. Set `FAR_CONFIG` to use a different manifest or
+set `FAR_CONFIG=` to omit the mount for a custom plan. In host mode, set
+`far_config` in your plan to the manifest's host path.
 
 For the partner certification workflow, use the `make partner-*` targets above.
 
