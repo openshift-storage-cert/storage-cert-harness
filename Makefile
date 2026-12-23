@@ -67,6 +67,7 @@ RUN_ARGS ?= --no-attestations --verbose
 ifeq ($(RUN_MODE),container)
 define run-plan
 @test -f "$(KUBECONFIG)" && test -r "$(KUBECONFIG)" || { echo "Set KUBECONFIG to a readable kubeconfig file" >&2; exit 1; }
+$(if $(PLAN_FAR_CONFIG),@test -f "$(PLAN_FAR_CONFIG)" && test -s "$(PLAN_FAR_CONFIG)" && test -r "$(PLAN_FAR_CONFIG)" || { echo "Set FAR_CONFIG to a readable nonempty FAR manifest" >&2; exit 1; })
 mkdir -p "$(RUN_DIR)"
 podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
 	-e KUBECONFIG=/kubeconfig \
@@ -75,6 +76,7 @@ podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id 
 	-v "$$(realpath -- "$(THRESHOLDS)"):/inputs/thresholds.json:ro,z" \
 	-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
 	-v "$$(realpath -- "$(or $(PLAN),$<)"):/inputs/plan.yaml:ro,z" \
+	$(if $(PLAN_FAR_CONFIG),$(PLAN_FAR_MOUNT)) \
 	-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
 	"$(HARNESS_IMAGE)" run \
 	--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
@@ -104,6 +106,8 @@ run-level3-customer-load-80: plans/level3-customer-load-80.yaml $(PLAN_RUN_PRERE
 	$(run-plan)
 
 .PHONY: run-level3-customer-no-load-80
+run-level3-customer-no-load-80: private PLAN_FAR_CONFIG = $(or $(FAR_CONFIG),$(if $(PLAN),,far-config.json))
+run-level3-customer-no-load-80: private PLAN_FAR_MOUNT = -v "$$(realpath -- "$(PLAN_FAR_CONFIG)"):/far-config.json:ro,Z"
 run-level3-customer-no-load-80: plans/level3-customer-no-load-80.yaml $(PLAN_RUN_PREREQUISITES)
 	$(run-plan)
 
