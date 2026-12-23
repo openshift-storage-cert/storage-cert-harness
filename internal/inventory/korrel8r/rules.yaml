@@ -1,0 +1,38 @@
+# Load these rules alongside the standard Kubernetes rules in Korrel8r.
+stores:
+  - domain: k8s
+rules:
+  - name: ExperimentSnapshotToContent
+    start:
+      domain: k8s
+      classes: [VolumeSnapshot.v1.snapshot.storage.k8s.io]
+    goal:
+      domain: k8s
+      classes: [VolumeSnapshotContent.v1.snapshot.storage.k8s.io]
+    result:
+      query: |-
+        {{- with .status.boundVolumeSnapshotContentName -}}
+        k8s:VolumeSnapshotContent.v1.snapshot.storage.k8s.io:{"name":{{printf "%q" .}}}
+        {{- end -}}
+  - name: ExperimentClassToProfile
+    start:
+      domain: k8s
+      classes: [StorageClass.v1.storage.k8s.io]
+    goal:
+      domain: k8s
+      classes: [StorageProfile.v1beta1.cdi.kubevirt.io]
+    result:
+      query: |-
+        k8s:StorageProfile.v1beta1.cdi.kubevirt.io:{"name":{{printf "%q" .metadata.name}}}
+  - name: PVToVolumeAttachment
+    start:
+      domain: k8s
+      classes: [PersistentVolume.v1]
+    goal:
+      domain: k8s
+      classes: [VolumeAttachment.v1.storage.k8s.io]
+    result:
+      query: |-
+        {{- with .attachmentName -}}
+        k8s:VolumeAttachment.v1.storage.k8s.io:{"name":{{printf "%q" .}}}
+        {{- end -}}
