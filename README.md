@@ -99,16 +99,17 @@ make build
 `thresholds.json` is supplied with the repository inputs and is passed at run
 time via `--thresholds <path>` or `HARNESS_THRESHOLDS`.
 
-### Run a plan with Make
+### Run a single plan with Make
 
-`make list-plans` shows the `run-<plan>` target for each `plans/<plan>.yaml`
-file. Each target builds `bin/harness` and runs it locally using
-`catalog.json`, `thresholds.json`, and `backends.yaml` by default.
+To run only `plans/virtbench-fio-live-smoke.yaml`, use its target directly.
 
 ```sh
-make list-plans
 make run-virtbench-fio-live-smoke KUBECONFIG=/path/to/kubeconfig BACKEND=my-storage
 ```
+
+Each `plans/<plan>.yaml` has a `make run-<plan>` target. `make list-plans`
+prints the target names. A run target builds `bin/harness` and runs the selected
+plan locally using `catalog.json`, `thresholds.json`, and `backends.yaml` by default.
 
 For a live run, prepare `backends.yaml` from `backends.example.yaml` and put the
 tools required by the plan on your `PATH` (for example, `virtbench` or
@@ -120,6 +121,15 @@ running it. Use `PLAN=work/my-plan.yaml` to run a customized copy, and
 Reports and work files go to `out/<plan>/`. Set `RUN_DIR` to keep separate runs
 and use `RUN_ARGS='--timeout 30m -v'` to pass extra harness flags. For the
 published-image certification workflow, use the `make partner-*` targets above.
+
+### Build the image locally
+
+```sh
+make image-build-local
+```
+
+This rebuilds `bin/harness`, builds the image with Podman, and writes the local
+image tag to `work/local-image-ref`.
 
 ### Preflight checks
 
