@@ -20,68 +20,80 @@ import (
 
 type runner struct{}
 
-const cleanupTimeout = 30 * time.Second
-
 func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
-	if len(trs) != 1 {
-		return stages.RunHandle{}, fmt.Errorf("kube-burner: expected exactly 1 TR, got %d", len(trs))
+	execution, err := executionFor(bag, trs)
+	if err != nil {
+		return stages.RunHandle{}, err
 	}
 	tr := trs[0]
-	if tr.ID == "" {
-		return stages.RunHandle{}, fmt.Errorf("kube-burner: TR has empty id")
-	}
 	resultsDir, _ := core.GetAs[string](bag, "results_dir")
 	if resultsDir == "" {
 		return stages.RunHandle{}, fmt.Errorf("kube-burner: results_dir missing (provision first)")
 	}
-	p := resolveParams(trs)
-	if configured, ok := core.GetAs[Params](bag, "params"); ok {
-		p.UsePopulator = configured.UsePopulator
+	scenario := scenarioFor(tr.ID)
+	params := execution.params
+	runDir := tr.ID
+	owner, ownsNamespace := core.GetAs[ownedNamespace](bag, namespaceOwnerKey)
+	if scenario.ProvisionNamespace != nil && !ownsNamespace {
+		return stages.RunHandle{}, fmt.Errorf("kube-burner: run namespace missing (provision first)")
 	}
-	if err := p.validateFor(tr.ID); err != nil {
-		return stages.RunHandle{}, err
+	if ownsNamespace {
+		params.NS = owner.Name
+		runDir = filepath.Join(runDir, owner.Name)
 	}
-	sc := ""
-	if rc.Backend != nil {
-		sc = rc.Backend.StorageClass
-	}
+	sc := recordSnapshotStorage(rc, bag, tr)
 	if sc == "" {
 		return stages.RunHandle{}, fmt.Errorf("kube-burner: storage_class required (pass --backends/--backend)")
 	}
+	if err := stageRunConfig(resultsDir, runDir, scenario.TemplateDir); err != nil {
+		return stages.RunHandle{}, err
+	}
+	cmd, err := buildRunCmd(ctx, rc, buildEnv(params, sc, ownsNamespace), resultsDir, runDir)
+	if err != nil {
+		return stages.RunHandle{}, err
+	}
+	return executeRun(rc, bag, cmd, tr.ID, params), nil
+}
+
+func stageRunConfig(resultsDir, runDir, templateDir string) error {
+	subdir := filepath.Join(resultsDir, runDir)
+	if err := os.RemoveAll(subdir); err != nil {
+		return err
+	}
+	if err := safefs.MkdirAll(subdir, 0o755); err != nil {
+		return err
+	}
+	_, err := stageConfig(subdir, templateDir)
+	return err
+}
+
+func recordSnapshotStorage(rc *core.RunCtx, bag *core.Bag, tr core.TestRequirement) string {
+	if rc.Backend == nil || rc.Backend.StorageClass == "" {
+		return ""
+	}
+	sc := rc.Backend.StorageClass
 	if effective, ok := core.GetAs[string](bag, "snapshot_storage_class"); ok && effective != "" {
 		sc = effective
 	}
 	if selection, ok := core.GetAs[clustercheck.SnapshotSelection](bag, "snapshot_selection"); ok && rc.RecordStorageSelection != nil {
 		rc.RecordStorageSelection(core.StorageSelection{TR: tr.ID, Variant: tr.Variant, StorageClass: selection.StorageClass, SnapshotClass: selection.SnapshotClass, EffectiveStorageClass: sc})
 	}
+	return sc
+}
 
-	subdir := filepath.Join(resultsDir, tr.ID)
-	if err := os.RemoveAll(subdir); err != nil {
-		return stages.RunHandle{}, err
-	}
-	if err := safefs.MkdirAll(subdir, 0o755); err != nil {
-		return stages.RunHandle{}, err
-	}
-	if _, err := stageConfig(subdir, scenarioFor(tr.ID).TemplateDir); err != nil {
-		return stages.RunHandle{}, err
-	}
-	cmd, err := buildRunCmd(ctx, rc, buildEnv(p, sc), resultsDir, tr.ID)
-	if err != nil {
-		return stages.RunHandle{}, err
-	}
+func executeRun(rc *core.RunCtx, bag *core.Bag, cmd *exec.Cmd, trID string, p Params) stages.RunHandle {
 	cmd.Stdout = rc.ToolOutput(os.Stdout)
 	cmd.Stderr = rc.ToolOutput(os.Stderr)
 
-	rc.Logger.Info("kube-burner: running", "tr", tr.ID, "replicas", p.Replicas, "snapshot_count", p.SnapshotCount)
+	rc.Logger.Info("kube-burner: running", "tr", trID, "replicas", p.Replicas, "snapshots_per_vm", p.SnapshotsPerVM, "snapshot_count", p.SnapshotCount, "namespace", p.NS)
 	runErr := ""
 	if err := cmd.Run(); err != nil {
 		runErr = err.Error()
-		rc.Logger.Warn("kube-burner: run failed", "tr", tr.ID, "err", err)
+		rc.Logger.Warn("kube-burner: run failed", "tr", trID, "err", err)
 	}
-	bag.Set("kb_subdir", subdir)
-	bag.Set("kb_trid", tr.ID)
+	bag.Set("kb_subdir", cmd.Dir)
 	bag.Set("kb_runerr", runErr)
-	return stages.RunHandle{ID: "kube-burner"}, nil
+	return stages.RunHandle{ID: "kube-burner"}
 }
 
 // buildRunCmd runs kube-burner init -c using the host binary.
@@ -108,13 +120,13 @@ type collector struct{}
 
 func (collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, _ stages.RunHandle) (core.LogBundle, error) {
 	subdir, _ := core.GetAs[string](bag, "kb_subdir")
-	trID, _ := core.GetAs[string](bag, "kb_trid")
+	execution, _ := core.GetAs[snapshotExecution](bag, executionKey)
 	m, files, err := findCollectedMetrics(subdir)
 	if err != nil {
-		rc.Logger.Warn("kube-burner: no results collected", "tr", trID, "err", err)
+		rc.Logger.Warn("kube-burner: no results collected", "tr", execution.trID, "err", err)
 		return core.LogBundle{}, nil // Parse emits a fail verdict
 	}
-	rc.Logger.Info("kube-burner: collected results", "tr", trID, "files", len(m))
+	rc.Logger.Info("kube-burner: collected results", "tr", execution.trID, "files", len(m))
 	return core.LogBundle{Refs: files, Data: m}, nil
 }
 
@@ -157,52 +169,21 @@ func findCollectedMetrics(root string) (map[string][]byte, []string, error) {
 type parser struct{}
 
 func (parser) Parse(_ context.Context, _ *core.RunCtx, bag *core.Bag, logs core.LogBundle) ([]core.TestResult, error) {
-	trID, _ := core.GetAs[string](bag, "kb_trid")
+	execution, ok := core.GetAs[snapshotExecution](bag, executionKey)
+	if !ok {
+		return nil, fmt.Errorf("kube-burner: params missing (preflight first)")
+	}
 	if _, ok := logs.Data["jobSummary.json"]; !ok {
 		reason := "kube-burner produced no jobSummary"
 		if e, _ := core.GetAs[string](bag, "kb_runerr"); e != "" {
 			reason = e
 		}
 		raw, _ := json.Marshal(map[string]string{"error": reason})
-		return []core.TestResult{{TRID: trID, Native: core.OutcomeFail, Raw: raw}}, nil
+		return []core.TestResult{{TRID: execution.trID, Native: core.OutcomeFail, Raw: raw}}, nil
 	}
-	p, ok := core.GetAs[Params](bag, "params")
-	if !ok {
-		return nil, fmt.Errorf("kube-burner: params missing (preflight first)")
-	}
-	res, err := parseResultsWithScenario(trID, logs.Data, p.SnapshotCount, scenarioFor(trID))
+	res, err := parseResults(execution.trID, logs.Data, execution.params.SnapshotCount)
 	if err != nil {
 		return nil, err
 	}
 	return []core.TestResult{res}, nil
-}
-
-type teardown struct{}
-
-// Teardown best-effort deletes the run namespace (VMs, DataVolumes, snapshots).
-func (teardown) Teardown(ctx context.Context, rc *core.RunCtx, bag *core.Bag) error {
-	defer func() {
-		selection, _ := core.GetAs[clustercheck.SnapshotSelection](bag, "snapshot_selection")
-		created, _ := core.GetAs[string](bag, "snapshot_storage_class")
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-		defer cancel()
-		if err := selection.CleanupVMStorage(cleanupCtx, created); err != nil {
-			rc.Logger.Warn("kube-burner: remove snapshot storage class", "err", err)
-		}
-	}()
-	p, ok := core.GetAs[Params](bag, "params")
-	if !ok || p.NS == "" {
-		return nil
-	}
-	cli := clustercheck.KubeCLI()
-	if cli == "" {
-		return nil
-	}
-	rc.Logger.Info("kube-burner: removing run namespace", "ns", p.NS)
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-	defer cancel()
-	if output, err := exec.CommandContext(cleanupCtx, cli, "delete", "ns", p.NS, "--wait=false", "--ignore-not-found").CombinedOutput(); err != nil { // #nosec G204 -- CLI is resolved by clustercheck and arguments are structured.
-		rc.Logger.Warn("kube-burner: remove run namespace", "ns", p.NS, "err", err, "output", strings.TrimSpace(string(output)))
-	}
-	return nil
 }

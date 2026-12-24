@@ -1,5 +1,8 @@
 ---
 global:
+{{ if eq .HARNESS_OWNS_NAMESPACE "true" }}
+  gc: false
+{{ end }}
   measurements:
     - name: volumeSnapshotLatency
 
@@ -16,6 +19,10 @@ jobs:
     burst: {{.BURST}}
     namespace: {{.NAMESPACE}}
     namespacedIterations: false
+{{ if eq .HARNESS_OWNS_NAMESPACE "true" }}
+    cleanup: false
+    gc: false
+{{ end }}
     waitWhenFinished: true
     maxWaitTimeout: {{.MAX_WAIT}}
     objects:
@@ -39,6 +46,10 @@ jobs:
     burst: {{ $.BURST }}
     namespace: {{ $.NAMESPACE }}
     namespacedIterations: false
+{{ if eq $.HARNESS_OWNS_NAMESPACE "true" }}
+    cleanup: false
+    gc: false
+{{ end }}
     waitWhenFinished: true
     maxWaitTimeout: {{ $.MAX_WAIT }}
     objects:

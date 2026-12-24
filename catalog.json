@@ -287,7 +287,7 @@
         "replicas": {
           "required": true
         },
-        "snapshot_count": {
+        "snapshots_per_vm": {
           "required": true
         },
         "vm_image": {

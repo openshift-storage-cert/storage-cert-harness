@@ -55,3 +55,17 @@ func commonChecks(ctx context.Context, rc *core.RunCtx, cli string, trs []core.T
 
 	return findings
 }
+
+func snapshotPrerequisites(ctx context.Context, rc *core.RunCtx, cli, trID string) []core.Finding {
+	const snapshotCRD = "virtualmachinesnapshots.snapshot.kubevirt.io"
+	crd := rc.CheckOnce(ctx, "crd:"+snapshotCRD, func(ctx context.Context) core.Finding {
+		return clustercheck.CheckCRD(ctx, cli, snapshotCRD)
+	})
+	findings := []core.Finding{crd, clustercheck.WaitForCreateSupported(ctx, "")}
+	for i := range findings {
+		if findings[i].Level == core.FindingLevelError {
+			findings[i].BlocksTRs = []string{trID}
+		}
+	}
+	return findings
+}

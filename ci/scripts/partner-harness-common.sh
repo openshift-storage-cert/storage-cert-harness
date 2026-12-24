@@ -247,15 +247,20 @@ validate_partner_level3_no_load_plan() {
 		exit 1
 	fi
 
-	local replicas snapshot_count
+	local replicas snapshots_per_vm legacy_snapshot_count
 	replicas="$("${yq_bin}" e -r '.overrides."TR-VIRT-010".replicas // 0' "${plan_path}")"
-	snapshot_count="$("${yq_bin}" e -r '.overrides."TR-VIRT-010".snapshot_count // 0' "${plan_path}")"
+	snapshots_per_vm="$("${yq_bin}" e -r '.overrides."TR-VIRT-010".snapshots_per_vm // 0' "${plan_path}")"
+	legacy_snapshot_count="$("${yq_bin}" e -r '.overrides."TR-VIRT-010" | has("snapshot_count")' "${plan_path}")"
+	if [[ "${legacy_snapshot_count}" == "true" ]]; then
+		echo "error: replace overrides.TR-VIRT-010.snapshot_count with snapshots_per_vm in ${plan_path}" >&2
+		exit 1
+	fi
 	if [[ ! "${replicas}" =~ ^[0-9]+$ || "${replicas}" -lt 1 ]]; then
 		echo "error: set overrides.TR-VIRT-010.replicas (>= 1) in ${plan_path}" >&2
 		exit 1
 	fi
-	if [[ ! "${snapshot_count}" =~ ^[0-9]+$ || "${snapshot_count}" -lt 1 ]]; then
-		echo "error: set overrides.TR-VIRT-010.snapshot_count (>= 1) in ${plan_path}" >&2
+	if [[ ! "${snapshots_per_vm}" =~ ^[0-9]+$ || "${snapshots_per_vm}" -lt 2 ]]; then
+		echo "error: set overrides.TR-VIRT-010.snapshots_per_vm (>= 2) in ${plan_path}" >&2
 		exit 1
 	fi
 	echo "validation passed: Level-3 no-load plan overrides are customized (no placeholders; TR-VIRT-010 params set)"

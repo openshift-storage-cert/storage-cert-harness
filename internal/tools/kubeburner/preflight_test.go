@@ -12,12 +12,16 @@ import (
 
 func TestPreflightContinuesAfterInvalidParameters(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	got, err := (preflight{}).Check(context.Background(), &core.RunCtx{}, core.NewBag(), []core.TestRequirement{
+	bag := core.NewBag()
+	got, err := (preflight{}).Check(context.Background(), &core.RunCtx{}, bag, []core.TestRequirement{
 		{ID: "TR-VIRT-010"},
 		{ID: "TR-VIRT-027", Params: map[string]any{"replicas": 1, "snapshot_count": 1}},
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, ok := core.GetAs[snapshotExecution](bag, executionKey); ok {
+		t.Fatal("multi-TR preflight must not store parameters for just the first TR")
 	}
 	// New structure: common checks (binary, storage, CRDs, populator) + per-TR checks
 	// Expected: error (binary), error (storage_class), skip (kubevirt CRD), skip (CDI CRD),
@@ -75,7 +79,7 @@ exit 0
 	t.Setenv("PATH", dir)
 	bag := core.NewBag()
 	got, err := (preflight{}).Check(context.Background(), &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "test-sc"}}, bag,
-		[]core.TestRequirement{{ID: "TR-VIRT-010", Params: map[string]any{"replicas": 1, "snapshot_count": 1}}})
+		[]core.TestRequirement{{ID: "TR-VIRT-010", Params: map[string]any{"replicas": 1, "snapshots_per_vm": 2}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +90,7 @@ exit 0
 	if len(got) < 10 {
 		t.Fatalf("findings = %+v, want at least 10 checks", got)
 	}
+	var smallSampleWarning bool
 	for _, f := range got {
 		if f.Level == core.FindingLevelError {
 			t.Errorf("finding = %+v, want all checks to pass", f)
@@ -93,9 +98,13 @@ exit 0
 		if f.Level == core.FindingLevelSkip {
 			t.Errorf("finding = %+v, should not skip when prerequisites are available", f)
 		}
+		smallSampleWarning = smallSampleWarning || (f.Level == core.FindingLevelWarn && strings.Contains(f.Message, "requests 2 snapshots"))
 	}
-	p, ok := core.GetAs[Params](bag, "params")
-	if !ok || p.UsePopulator {
-		t.Fatalf("params = %+v, want legacy CDI import fallback", p)
+	if !smallSampleWarning {
+		t.Errorf("findings = %+v, want small-sample warning", got)
+	}
+	execution, ok := core.GetAs[snapshotExecution](bag, executionKey)
+	if !ok || execution.params.UsePopulator {
+		t.Fatalf("params = %+v, want legacy CDI import fallback", execution.params)
 	}
 }
