@@ -166,18 +166,20 @@ image tag to `work/local-image-ref`.
 
 ### Preflight checks
 
-Use the same catalog, plan, and backend options as the intended run:
+`make preflight` checks the selected plan and backend before a full run. It
+defaults to `plans/harness-smoke-plan.yaml` and accepts the same `PLAN`,
+`CATALOG`, `BACKENDS`, `BACKEND`, `KUBECONFIG`, `HARNESS_IMAGE`, and `RUN_MODE`
+overrides as the plan targets. Use the same inputs as your intended run.
 
 ```sh
-./bin/harness preflight --catalog catalog.json --plan plans/level3-internal-minimal.yaml \
-                       --backends backends.example.yaml
+make preflight KUBECONFIG=/path/to/kubeconfig BACKENDS=backends.yaml BACKEND=my-storage \
+  PLAN=plans/virtbench-fio-live-smoke.yaml
 ```
 
-Preflight prints one `[PASS]`, `[FAIL]`, or `[SKIP]` line per check, followed by
-`Preflight summary: N PASS, N FAIL, N SKIP`. Skipped checks include a reason,
-such as replay mode or a missing CLI needed to query the cluster. Independent
-checks continue after failures. Any failed check makes the command exit non-zero;
-skips alone do not. Invalid input files also exit non-zero before checks run.
+Preflight prints one `[PASS]`, `[FAIL]`, `[WARN]`, or `[SKIP]` line per check,
+then summarizes the results. Skipped checks include a reason, such as replay
+mode or a missing CLI needed to query the cluster. Independent checks continue
+after failures. Failed checks or invalid inputs make the command exit non-zero.
 
 ### Run artifacts
 

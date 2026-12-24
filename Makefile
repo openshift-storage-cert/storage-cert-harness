@@ -66,12 +66,23 @@ RUN_DIR ?= out/$(basename $(notdir $<))
 PLAN_TARGETS := run-level3-customer-load-80 run-level3-customer-no-load-80 \
 	run-level3-internal-minimal run-tr-virt-010-vm-snapshot-scale run-tr-virt-010-vm-snapshot-smoke \
 	run-virtbench-fio-concurrent run-virtbench-fio-live-smoke
-.PHONY: $(PLAN_TARGETS)
+.PHONY: preflight $(PLAN_TARGETS)
 
 ifeq ($(RUN_MODE),container)
 .PHONY: check-plan-kubeconfig
 check-plan-kubeconfig:
 	@test -f "$(KUBECONFIG)" && test -r "$(KUBECONFIG)" || { echo "Set KUBECONFIG to a readable kubeconfig file" >&2; exit 1; }
+
+preflight: check-plan-kubeconfig
+	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+		-e KUBECONFIG=/kubeconfig \
+		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+		-v "$$(realpath -- "$(or $(PLAN),plans/harness-smoke-plan.yaml)"):/inputs/plan.yaml:ro,z" \
+		"$(HARNESS_IMAGE)" preflight \
+		--catalog /inputs/catalog.json --plan /inputs/plan.yaml \
+		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)")
 
 run-level3-customer-load-80: plans/level3-customer-load-80.yaml check-plan-kubeconfig
 	mkdir -p "$(RUN_DIR)"
@@ -187,6 +198,10 @@ run-virtbench-fio-live-smoke: plans/virtbench-fio-live-smoke.yaml check-plan-kub
 
 else ifeq ($(RUN_MODE),host)
 
+preflight: build
+	$(BINARY) preflight --catalog "$(CATALOG)" --plan "$(or $(PLAN),plans/harness-smoke-plan.yaml)" \
+		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)")
+
 run-level3-customer-load-80: plans/level3-customer-load-80.yaml build
 	$(BINARY) run --plan "$(or $(PLAN),plans/level3-customer-load-80.yaml)" \
 		--catalog "$(CATALOG)" --thresholds "$(or $(THRESHOLDS),thresholds.json)" \
@@ -230,7 +245,7 @@ run-virtbench-fio-live-smoke: plans/virtbench-fio-live-smoke.yaml build
 		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" --no-attestations --verbose
 
 else
-$(PLAN_TARGETS):
+preflight $(PLAN_TARGETS):
 	$(error RUN_MODE must be container or host)
 endif
 
