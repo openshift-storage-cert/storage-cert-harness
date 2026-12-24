@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"io"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -722,7 +720,6 @@ fi
 			bag.Set("results_root", resultsRoot)
 			rc := &core.RunCtx{
 				RunID:   "test-run",
-				Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
 				Backend: &core.ResolvedBackend{StorageClass: "test-sc"},
 			}
 			tr := core.TestRequirement{ID: "TR-STOR-002", Params: map[string]any{
@@ -1149,7 +1146,7 @@ func TestExecVirtbenchStopsOnDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	started := time.Now()

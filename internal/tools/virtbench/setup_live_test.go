@@ -4,7 +4,6 @@ package virtbench
 
 import (
 	"context"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,7 +32,7 @@ func TestSSHHelperAfterNodeDrain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rc := &core.RunCtx{RunID: filepath.Base(root), WorkDir: root, Logger: slog.Default()}
+	rc := &core.RunCtx{RunID: filepath.Base(root), WorkDir: root}
 	t.Logf("artifacts: %s", root)
 	trs := []core.TestRequirement{
 		{ID: "TR-VIRT-008", Params: map[string]any{"storage_class": storage, "start": 1, "end": 1, "namespace_prefix": "ssh-recovery-drain"}},

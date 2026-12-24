@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"sync"
 	"time"
@@ -17,12 +18,13 @@ import (
 type reportCheckpoint struct {
 	mu        sync.Mutex
 	outputDir string
+	logger    *slog.Logger
 	latest    core.Report
 	lastErr   error
 }
 
-func newReportCheckpoint(outputDir string, initial core.Report) *reportCheckpoint {
-	return &reportCheckpoint{outputDir: outputDir, latest: initial}
+func newReportCheckpoint(outputDir string, initial core.Report, logger *slog.Logger) *reportCheckpoint {
+	return &reportCheckpoint{outputDir: outputDir, latest: initial, logger: logger}
 }
 
 func (c *reportCheckpoint) Save(snapshot core.Report) {
@@ -44,7 +46,7 @@ func (c *reportCheckpoint) Save(snapshot core.Report) {
 	if c.outputDir == "" {
 		return
 	}
-	if err := writeReportFiles(c.outputDir, merged, nil); err != nil {
+	if err := writeReportFiles(c.outputDir, merged, nil, c.logger); err != nil {
 		c.lastErr = err
 	}
 }
@@ -76,7 +78,7 @@ func (c *reportCheckpoint) Finalize(status core.RunStatus, reason string) {
 	report.Finalize(&latest, status, reason, time.Now().UTC().Format(time.RFC3339))
 	c.latest = latest
 	if c.outputDir != "" {
-		if err := writeReportFiles(c.outputDir, latest, nil); err != nil {
+		if err := writeReportFiles(c.outputDir, latest, nil, c.logger); err != nil {
 			c.lastErr = err
 		}
 	}
@@ -136,7 +138,8 @@ func newRecoverCmd() *cobra.Command {
 			if outputDir == "" {
 				outputDir = filepath.Dir(reportPath)
 			}
-			if err := writeReportFiles(outputDir, rep, nil); err != nil {
+			logger := newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).WithValues("run_id", rep.RunID)
+			if err := writeReportFiles(outputDir, rep, nil, logger.Logger); err != nil {
 				return err
 			}
 			return report.WriteMarkdown(cmd.OutOrStdout(), rep)

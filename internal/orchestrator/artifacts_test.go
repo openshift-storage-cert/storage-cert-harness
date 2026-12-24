@@ -2,8 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,7 +32,6 @@ func TestExecutionRecordsWorkdirRelativeArtifacts(t *testing.T) {
 	rc := &core.RunCtx{
 		RunID:   "20261018-060401",
 		WorkDir: workdir,
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	rep, err := Run(context.Background(), config.Config{}, []core.TestRequirement{{ID: "TR-ART-001", AutomationTool: "artifact-recording-test"}}, core.Provenance{}, "2.0", rc)
 	if err != nil {
@@ -68,7 +65,7 @@ func (m multiTRCollector) Collect(_ context.Context, _ *core.RunCtx, _ *core.Bag
 func TestMultiTRJobAttributesArtifactsPerTR(t *testing.T) {
 	workdir := t.TempDir()
 	registry.Register(stages.ToolIntegration{Name: "multi-tr-artifact-test", LogCollector: multiTRCollector{workdir: workdir}})
-	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: workdir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: workdir}
 	rep, err := Run(context.Background(), config.Config{}, []core.TestRequirement{
 		{ID: "TR-ART-A", AutomationTool: "multi-tr-artifact-test"},
 		{ID: "TR-ART-B", AutomationTool: "multi-tr-artifact-test"},

@@ -133,13 +133,18 @@ The output directory contains `report.junit.xml`, `report.junit.flat.xml`, `repo
 and `run.log`. `report.html` is updated during the run and when it finishes. It shows one row
 per TR execution, with outcome details and explicitly supplied plan/variant
 parameters; catalog defaults are omitted. Failed checks and tool results are
-distinguished from SLA failures in the row details. `run.log` contains harness log messages and stdout/stderr from
-the kube-burner and kube-burner-ocp subprocesses. virtbench output is included
-through the harness logger. During a run, progress messages show completed and
-remaining plan executions; add `--verbose` (or `-v`) to include running and
-queued test lists. Submit `report.junit.xml` and `report.json` together;
-the JUnit file carries the clean/degraded/incomplete summary and points to the
-JSON file for incident details. Include `run.log` and the work directory's
+distinguished from SLA failures in the row details. The harness writes
+structured text logs to stderr and mirrors those records to `run.log`.
+Adapter records use `logger=harness.run.<tool>.<stage>` for the stages
+`preflight`, `provision`, `run`, `collect`, `parse`, and `teardown`.
+Records include the emitting source location and carry the run ID, TR, and
+variant where applicable. Each line from a tool's stdout or stderr gets its own
+record with a `tool_output` field and a `stream` label. Lines longer than
+1,014 bytes include `tool_output_omitted_bytes` to mark how much was truncated.
+During a run, progress messages show completed and remaining plan executions.
+Add `--verbose` (or `-v`) to include running and queued test lists. Submit `report.junit.xml` and
+`report.json` together. The JUnit file carries the clean/degraded/incomplete
+summary and points to the JSON file for incident details. Include `run.log` and the work directory's
 tool-generated result artifacts as supporting evidence.
 
 `report.junit.flat.xml` contains one suite of graded verdicts for consumers that

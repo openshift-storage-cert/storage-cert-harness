@@ -21,6 +21,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/report"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
@@ -48,7 +49,11 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 
 // RunResolved executes a selection that has already been expanded and parameterized.
 func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
-	progress := newProgressTracker(rc.Logger, selected)
+	log := logging.FromContext(ctx).WithRootName("harness.run").WithValues("run_id", rc.RunID)
+	ctx = logging.NewContext(ctx, log)
+	progress := newProgressTracker(log.Logger, selected)
+	// Initialize the shared preflight cache before scheduling concurrent jobs.
+	rc.CheckResults()
 
 	var scorable []core.TestRequirement
 	var verdicts []core.Verdict
@@ -175,7 +180,7 @@ func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestReq
 			// so this is debug rather than a warning, but a collector emitting
 			// real paths from the wrong place is visible here instead of just
 			// producing an execution with no artifacts.
-			rc.Logger.Debug("artifact references not recorded; not under the working directory",
+			log.Debug("artifact references not recorded; not under the working directory",
 				"refs", dropped, "workdir", rc.WorkDir)
 		}
 		if len(rel) > 0 {
@@ -244,7 +249,8 @@ func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestReq
 	var ranSetups []scopedSetup
 	for _, s := range setups {
 		rc.SetStage("setup:"+s.label, s.trs)
-		if err := s.provider.Setup(ctx, rc, s.trs); err != nil {
+		setupCtx := logging.NewContext(ctx, log.WithValues("setup", s.label, "stage", "setup"))
+		if err := s.provider.Setup(setupCtx, rc, s.trs); err != nil {
 			verdicts = append(verdicts, errTRs(s.trs, "setup ["+s.label+"]: "+err.Error())...)
 			for _, tr := range s.trs {
 				if ctx.Err() != nil {
@@ -261,8 +267,11 @@ func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestReq
 	checkpoint(core.RunStatusRunning)
 	defer func() {
 		for i := len(ranSetups) - 1; i >= 0; i-- {
-			if err := ranSetups[i].provider.Teardown(ctx, rc, ranSetups[i].trs); err != nil {
-				rc.Logger.Warn("shared setup teardown failed", "setup", ranSetups[i].label, "err", err)
+			s := ranSetups[i]
+			cleanupLog := log.WithValues("setup", s.label, "stage", "teardown")
+			cleanupCtx := logging.NewContext(ctx, cleanupLog)
+			if err := s.provider.Teardown(cleanupCtx, rc, s.trs); err != nil {
+				cleanupLog.Warn("shared setup teardown failed", "err", err)
 			}
 		}
 	}()
@@ -342,9 +351,7 @@ func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestReq
 		report.Finalize(&rep, status, "", time.Now().UTC().Format(time.RFC3339))
 	}
 	for _, warning := range rep.Warnings {
-		if rc.Logger != nil {
-			rc.Logger.Warn(warning)
-		}
+		log.Warn(warning)
 	}
 	return rep, nil
 }
@@ -688,6 +695,40 @@ func runJob(ctx context.Context, j job, rc *core.RunCtx, g *grader.Grader) (verd
 	return runJobWithTimeout(ctx, j, rc, g, nil, perTestTimeout)
 }
 
+// ToolLogger names the integration and attaches the executions it is handling.
+func ToolLogger(log logging.Logger, integration stages.ToolIntegration, trs []core.TestRequirement) logging.Logger {
+	tool := toolLogName(integration)
+	attrs := []any{"tool", tool}
+	if integration.Name != tool {
+		attrs = append(attrs, "integration", integration.Name)
+	}
+	if len(trs) == 1 {
+		attrs = append(attrs, executionLogFields(trs[0])...)
+	} else if len(trs) > 1 {
+		labels := make([]string, 0, len(trs))
+		for _, tr := range trs {
+			labels = append(labels, core.ExecutionLabel(tr.ID, tr.Variant))
+		}
+		attrs = append(attrs, "test_requirements", labels)
+	}
+	return log.WithName(tool).WithValues(attrs...)
+}
+
+func executionLogFields(tr core.TestRequirement) []any {
+	fields := []any{"tr", tr.ID}
+	if tr.Variant != "" {
+		fields = append(fields, "variant", tr.Variant)
+	}
+	return fields
+}
+
+func toolLogName(integration stages.ToolIntegration) string {
+	if integration.LogName != "" {
+		return integration.LogName
+	}
+	return integration.Name
+}
+
 func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader.Grader, progress *progressTracker, timeout time.Duration) (verdicts []core.Verdict, measurements []core.Measurement) {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
@@ -708,14 +749,20 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		return errTRs(j.trs, fmt.Sprintf("tool %q not registered", j.tool)), nil
 	}
 	bag := core.NewBag()
+	log := logging.FromContext(ctx)
+	stageContext := func(stage string) context.Context {
+		rc.SetStage(stage, j.trs)
+		stageLog := ToolLogger(log, ti, j.trs).WithName(stage).WithValues("stage", stage)
+		return logging.NewContext(ctx, stageLog)
+	}
 
 	if ti.Teardown != nil {
 		defer func() {
-			rc.SetStage("teardown", j.trs)
-			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+			teardownCtx := stageContext("teardown")
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(teardownCtx), 5*time.Minute)
 			defer cleanupCancel()
-			if err := ti.Teardown.Teardown(cleanupCtx, rc, bag); err != nil && rc.Logger != nil {
-				rc.Logger.Warn("test teardown failed", "tool", j.tool, "err", err)
+			if err := ti.Teardown.Teardown(cleanupCtx, rc, bag); err != nil {
+				logging.FromContext(cleanupCtx).Warn("test teardown failed", "err", err)
 			}
 		}()
 	}
@@ -730,8 +777,9 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}()
 
 	if ti.Preflight != nil {
-		rc.SetStage("preflight", j.trs)
-		findings, err := ti.Preflight.Check(ctx, rc, bag, j.trs)
+		preflightCtx := stageContext("preflight")
+		preflightLog := logging.FromContext(preflightCtx)
+		findings, err := ti.Preflight.Check(preflightCtx, rc, bag, j.trs)
 		if err != nil {
 			return errTRs(j.trs, "preflight: "+err.Error()), nil
 		}
@@ -742,16 +790,14 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		// Collect blocked TRs and warnings
 		blocked := map[string]string{} // TR ID -> reason
 		for _, f := range findings {
-			if rc.Logger != nil && f.Level == "warn" {
-				rc.Logger.Warn("preflight: " + f.Message)
+			if f.Level == "warn" {
+				preflightLog.Warn(f.Message)
 			}
 			if f.Level == "error" {
 				if len(f.BlocksTRs) == 0 {
 					// Unscoped failure = environment-level breakage, so the whole job errors;
 					// scoped BlocksTRs failures below are per-TR skips even if they total all TRs.
-					if rc.Logger != nil {
-						rc.Logger.Error("preflight: " + f.Message)
-					}
+					preflightLog.Error(f.Message)
 					return errTRs(j.trs, "preflight failed: "+f.Message), nil
 				}
 				for _, trID := range f.BlocksTRs {
@@ -761,9 +807,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 						blocked[trID] += "; " + f.Message
 					}
 				}
-				if rc.Logger != nil {
-					rc.Logger.Error("preflight: " + f.Message)
-				}
+				preflightLog.Error(f.Message)
 			}
 		}
 
@@ -788,8 +832,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		}
 	}
 	if ti.Provisioner != nil {
-		rc.SetStage("provision", j.trs)
-		if err := ti.Provisioner.Provision(ctx, rc, bag, j.trs); err != nil {
+		if err := ti.Provisioner.Provision(stageContext("provision"), rc, bag, j.trs); err != nil {
 			verdicts = append(verdicts, errTRs(j.trs, "provision: "+err.Error())...)
 			return verdicts, nil
 		}
@@ -800,8 +843,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}
 	var handle stages.RunHandle
 	if ti.Runner != nil {
-		rc.SetStage("run", j.trs)
-		h, err := ti.Runner.Run(ctx, rc, bag, j.trs)
+		h, err := ti.Runner.Run(stageContext("run"), rc, bag, j.trs)
 		if err != nil {
 			verdicts = append(verdicts, errTRs(j.trs, "run: "+err.Error())...)
 			return verdicts, nil
@@ -814,8 +856,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}
 	var logs core.LogBundle
 	if ti.LogCollector != nil {
-		rc.SetStage("collect", j.trs)
-		lb, err := ti.LogCollector.Collect(ctx, rc, bag, handle)
+		lb, err := ti.LogCollector.Collect(stageContext("collect"), rc, bag, handle)
 		if err != nil {
 			return errTRs(j.trs, "collect: "+err.Error()), nil
 		}
@@ -840,8 +881,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}
 	var results []core.TestResult
 	if ti.ResultParser != nil {
-		rc.SetStage("parse", j.trs)
-		rs, err := ti.ResultParser.Parse(ctx, rc, bag, logs)
+		rs, err := ti.ResultParser.Parse(stageContext("parse"), rc, bag, logs)
 		if err != nil {
 			return errTRs(j.trs, "parse: "+err.Error()), nil
 		}

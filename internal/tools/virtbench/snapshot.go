@@ -10,6 +10,7 @@ import (
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/manifest"
 )
 
@@ -213,12 +214,13 @@ func (c *snapshotClone) prepare(ctx context.Context, root string) (string, error
 	return writeTemplateFile(root, "snapshot-vm.yaml", data)
 }
 
-func (c *snapshotClone) cleanup(ctx context.Context, rc *core.RunCtx) {
+func (c *snapshotClone) cleanup(ctx context.Context) {
+	log := logging.FromContext(ctx)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	for _, source := range c.Created {
 		if _, err := clustercheck.SnapshotCommand(ctx, c.Selection.Kubeconfig, nil, "delete", "volumesnapshot", source.Name, "-n", source.Namespace, "--ignore-not-found", "--wait=false"); err != nil {
-			rc.Logger.Warn("virtbench: delete source snapshot", "name", source.Name, "err", err)
+			log.Warn("delete source snapshot", "name", source.Name, "err", err)
 		}
 	}
 }

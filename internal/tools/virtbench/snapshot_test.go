@@ -2,8 +2,6 @@ package virtbench
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -98,7 +96,7 @@ spec:
 
 func TestSnapshotCloneUsesExplicitClassAndPreservesBlankDisk(t *testing.T) {
 	dir := cloneSnapshotCLI(t)
-	rc := &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "backend", SnapshotClass: "nondefault"}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "backend", SnapshotClass: "nondefault"}}
 	tr := core.TestRequirement{ID: "TR-VIRT-018", Params: map[string]any{"use_snapshot": true, "kubeconfig": "/chosen/kubeconfig"}}
 	c, err := snapshotClonePreflight(context.Background(), rc, tr)
 	if err != nil {
@@ -155,7 +153,7 @@ func TestSnapshotCloneUsesExplicitClassAndPreservesBlankDisk(t *testing.T) {
 	if len(vm.Spec.Volumes) != 2 || vm.Spec.Volumes[0].Spec.SourceRef != nil || vm.Spec.Volumes[0].Spec.Source["snapshot"] == nil || vm.Spec.Volumes[1].Spec.Source["blank"] == nil {
 		t.Fatalf("incorrect staged VM: %s", data)
 	}
-	c.cleanup(context.Background(), rc)
+	c.cleanup(context.Background())
 	commands, err = os.ReadFile(filepath.Join(dir, "commands"))
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +185,7 @@ func TestSnapshotClonePreflightRejectsMissingClassAndWrongSourceClass(t *testing
 func TestSnapshotCloneCleanupAfterWaitFailure(t *testing.T) {
 	dir := cloneSnapshotCLI(t)
 	t.Setenv("TEST_WAIT_FAIL", "true")
-	rc := &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "backend", SnapshotClass: "nondefault"}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "backend", SnapshotClass: "nondefault"}}
 	c, err := snapshotClonePreflight(context.Background(), rc, core.TestRequirement{ID: "TR-VIRT-018"})
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +195,7 @@ func TestSnapshotCloneCleanupAfterWaitFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	c.cleanup(ctx, rc)
+	c.cleanup(ctx)
 	commands, err := os.ReadFile(filepath.Join(dir, "commands"))
 	if err != nil {
 		t.Fatal(err)

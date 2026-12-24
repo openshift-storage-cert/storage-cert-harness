@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/manifest"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -56,9 +57,10 @@ func (*sshPodSetup) SetupInfo() stages.SetupInfo {
 // Idempotent: reuses a pod that is already usable (so re-runs and a pre-existing
 // pod are fine). Called at group startup and before each live scenario.
 func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.TestRequirement) (err error) {
+	log := logging.FromContext(ctx)
 	// Replay grades pre-collected results with no cluster — no helper pod needed.
 	if allReplayTRs(trs) {
-		rc.Logger.Info("virtbench: replay mode, skipping ssh helper pod setup")
+		log.Info("replay mode, skipping ssh helper pod setup")
 		return nil
 	}
 	s.mu.Lock()
@@ -89,12 +91,12 @@ func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.Tes
 			return err
 		}
 		if pod != nil && !isSSHPodExistingLogged {
-			logExistingSSHPodAtStartup(rc, pod)
+			logExistingSSHPodAtStartup(ctx, rc, pod)
 			isSSHPodExistingLogged = true
 		}
 		switch {
 		case pod == nil:
-			rc.Logger.Info("virtbench: creating shared ssh helper pod", "pod", sshPodNS+"/"+sshPodName)
+			log.Info("creating shared ssh helper pod", "pod", sshPodNS+"/"+sshPodName)
 			// Create (not apply) so a pod another harness created between get and
 			// create is not patched with this run's annotations. Create can still
 			// commit before its command returns, so rollback reconciles by run-id/UID.
@@ -118,14 +120,14 @@ func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.Tes
 			// A terminating pod cannot be recreated until deletion finishes. Wait
 			// for it to disappear, then create a fresh pod on the next poll.
 		case pod.Status.Phase == "Failed" || pod.Status.Phase == "Succeeded":
-			rc.Logger.Info("virtbench: replacing stopped ssh helper pod", "phase", pod.Status.Phase)
+			log.Info("replacing stopped ssh helper pod", "phase", pod.Status.Phase)
 			out, ok, err := runKubectl(ctx, kubeconfig, "delete", "pod", sshPodName, "-n", sshPodNS, "--wait=false", "--ignore-not-found")
 			if err != nil || !ok {
 				return fmt.Errorf("delete stopped ssh helper pod: %v: %s", err, strings.TrimSpace(out))
 			}
 			continue
 		case sshPodOnNode(pod, avoidNodeNames):
-			rc.Logger.Info("virtbench: replacing ssh helper on FAR target node", "node", pod.Spec.NodeName)
+			log.Info("replacing ssh helper on FAR target node", "node", pod.Spec.NodeName)
 			out, ok, err := runKubectl(ctx, kubeconfig, "delete", "pod", sshPodName, "-n", sshPodNS, "--wait=false", "--ignore-not-found")
 			if err != nil || !ok {
 				return fmt.Errorf("delete ssh helper on FAR target node: %v: %s", err, strings.TrimSpace(out))
@@ -135,7 +137,7 @@ func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.Tes
 			if err := stampSSHPodHarness(ctx, kubeconfig, rc, pod); err != nil {
 				return err
 			}
-			rc.Logger.Info("virtbench: ssh helper pod ready", "pod", sshPodNS+"/"+sshPodName, "podIP", pod.Status.PodIP)
+			log.Info("ssh helper pod ready", "pod", sshPodNS+"/"+sshPodName, "podIP", pod.Status.PodIP)
 			return nil
 		}
 		select {
@@ -155,11 +157,12 @@ func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.Tes
 // context because setup may already be cancelled when this deferred rollback
 // runs.
 func rollbackFailedSSHSetup(ctx context.Context, kubeconfig string, rc *core.RunCtx, createdPodUID string) {
-	rc.Logger.Info("virtbench: rolling back ssh helper pod after failed setup", "pod", sshPodNS+"/"+sshPodName)
+	log := logging.FromContext(ctx)
+	log.Info("rolling back ssh helper pod after failed setup", "pod", sshPodNS+"/"+sshPodName)
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownBudget)
 	defer cancel()
 	if err := rollbackSSHPod(cleanupCtx, kubeconfig, rc.RunID, createdPodUID); err != nil {
-		rc.Logger.Warn("virtbench: failed to roll back ssh helper pod after failed setup", "err", err)
+		log.Warn("failed to roll back ssh helper pod after failed setup", "err", err)
 	}
 }
 
@@ -296,22 +299,23 @@ func sshPodHarnessRunID(pod *sshPodState) string {
 	return strings.TrimSpace(pod.Metadata.Annotations[sshPodAnnotPrefix+"run-id"])
 }
 
-func logExistingSSHPodAtStartup(rc *core.RunCtx, pod *sshPodState) {
+func logExistingSSHPodAtStartup(ctx context.Context, rc *core.RunCtx, pod *sshPodState) {
 	if rc == nil || pod == nil {
 		return
 	}
+	log := logging.FromContext(ctx)
 	managedBy := pod.Metadata.Labels["managed-by"]
 	attrs := sshPodLogAttrs(pod, managedBy)
 	if managedBy != "" && managedBy != "storage-cert-harness" {
-		rc.Logger.Warn("virtbench: ssh helper pod exists but is not labeled managed-by storage-cert-harness", attrs...)
+		log.Warn("ssh helper pod exists but is not labeled managed-by storage-cert-harness", attrs...)
 		return
 	}
 	existingRunID := sshPodHarnessRunID(pod)
 	if existingRunID == rc.RunID {
-		rc.Logger.Info("virtbench: ssh helper pod already exists for this harness run", attrs...)
+		log.Info("ssh helper pod already exists for this harness run", attrs...)
 		return
 	}
-	rc.Logger.Info("virtbench: orphan ssh helper pod found; it will be removed when this harness run completes", attrs...)
+	log.Info("orphan ssh helper pod found; it will be removed when this harness run completes", attrs...)
 	if existingRunID != "" && existingRunID != rc.RunID {
 		other := []any{
 			"pod", sshPodNS + "/" + sshPodName,
@@ -324,7 +328,7 @@ func logExistingSSHPodAtStartup(rc *core.RunCtx, pod *sshPodState) {
 		if at := strings.TrimSpace(pod.Metadata.Annotations[sshPodAnnotPrefix+"bootstrap-at"]); at != "" {
 			other = append(other, "otherBootstrapAt", at)
 		}
-		rc.Logger.Warn("virtbench: another storage-cert-harness run may still be using this ssh helper pod; this run will delete the pod when it completes", other...)
+		log.Warn("another storage-cert-harness run may still be using this ssh helper pod; this run will delete the pod when it completes", other...)
 	}
 }
 
@@ -363,7 +367,8 @@ func stampSSHPodHarness(ctx context.Context, kubeconfig string, rc *core.RunCtx,
 // once after ALL virtbench jobs in the run complete. The pod is deleted whether
 // this run created it or reused a leftover from a prior run. Best-effort; never
 // fails the run.
-func (s *sshPodSetup) Teardown(ctx context.Context, rc *core.RunCtx, trs []core.TestRequirement) error {
+func (s *sshPodSetup) Teardown(ctx context.Context, _ *core.RunCtx, trs []core.TestRequirement) error {
+	log := logging.FromContext(ctx)
 	if allReplayTRs(trs) {
 		return nil
 	}
@@ -372,11 +377,11 @@ func (s *sshPodSetup) Teardown(ctx context.Context, rc *core.RunCtx, trs []core.
 	kubeconfig := kubeconfigOf(trs)
 	pod, err := getSSHPod(ctx, kubeconfig)
 	if err != nil {
-		rc.Logger.Warn("virtbench: could not inspect ssh helper pod before teardown", "err", err)
+		log.Warn("could not inspect ssh helper pod before teardown", "err", err)
 	} else if pod == nil {
-		rc.Logger.Info("virtbench: ssh helper pod not found; nothing to delete", "pod", sshPodNS+"/"+sshPodName)
+		log.Info("ssh helper pod not found; nothing to delete", "pod", sshPodNS+"/"+sshPodName)
 	} else {
-		rc.Logger.Info("virtbench: deleting ssh helper pod", sshPodLogAttrs(pod, pod.Metadata.Labels["managed-by"])...)
+		log.Info("deleting ssh helper pod", sshPodLogAttrs(pod, pod.Metadata.Labels["managed-by"])...)
 	}
 	// Cleanup must still run if the benchmark was cancelled.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownBudget)

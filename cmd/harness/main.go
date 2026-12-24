@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kb"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/plan"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
@@ -42,6 +45,7 @@ import (
 )
 
 const (
+	runIDLayout         = "20060102-150405"
 	reportFileMode      = 0o600
 	reportJSONName      = "report.json"
 	reportMarkdownName  = "report.md"
@@ -54,11 +58,19 @@ const (
 var version = "0.0.0-dev"
 
 func main() {
-	if err := newRootCmd().Execute(); err != nil {
-		slog.Error("error", "err", err)
+	cmd, err := newRootCmd().ExecuteC()
+	if err != nil {
+		var logged loggedRunError
+		if !errors.As(err, &logged) {
+			newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).Error("error", "err", err)
+		}
 		os.Exit(1)
 	}
 }
+
+type loggedRunError struct{ error }
+
+func (e loggedRunError) Unwrap() error { return e.error }
 
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
@@ -71,20 +83,35 @@ func newRootCmd() *cobra.Command {
 	return root
 }
 
-func newLoggerWithOutput(verbose bool, logOutput io.Writer) *slog.Logger {
-	return newLoggerTo(verbose, os.Stderr, logOutput)
-}
-
-func newLoggerTo(verbose bool, terminal io.Writer, logOutput io.Writer) *slog.Logger {
+func newLoggerTo(verbose bool, command string, outputs ...io.Writer) logging.Logger {
 	lvl := slog.LevelInfo
 	if verbose {
 		lvl = slog.LevelDebug
 	}
-	output := terminal
-	if logOutput != nil {
-		output = io.MultiWriter(terminal, logOutput)
+	opts := &slog.HandlerOptions{
+		Level:     lvl,
+		AddSource: true,
+		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+			if attr.Key == slog.MessageKey && attr.Value.Equal(slog.StringValue("")) {
+				return slog.Attr{}
+			}
+			if attr.Key == slog.SourceKey {
+				if source, ok := attr.Value.Any().(*slog.Source); ok {
+					return slog.String(slog.SourceKey, filepath.Base(source.File)+":"+strconv.Itoa(source.Line))
+				}
+			}
+			return attr
+		},
 	}
-	return slog.New(slog.NewTextHandler(output, &slog.HandlerOptions{Level: lvl}))
+	handlers := make([]slog.Handler, 0, len(outputs))
+	for _, output := range outputs {
+		handlers = append(handlers, slog.NewTextHandler(output, opts))
+	}
+	log := logging.New(slog.New(slog.NewMultiHandler(handlers...))).WithName("harness")
+	if command != "harness" {
+		log = log.WithName(command)
+	}
+	return log
 }
 
 func newVersionCmd() *cobra.Command {
@@ -178,9 +205,9 @@ func newPreflightCmd() *cobra.Command {
 		Use:   "preflight",
 		Short: "Run preflight checks for the tools selected by the catalog/filter",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			logger := newLoggerTo(verbose, cmd.OutOrStdout(), nil)
+			logger := newLoggerTo(verbose, cmd.Name(), cmd.ErrOrStderr())
 			cfg := config.Config{Filter: filter}
-			resolved, err := configureExecution(cmd, &cfg, planPath, backendsPath, &backendName, false, logger)
+			resolved, err := configureExecution(cmd, &cfg, planPath, backendsPath, &backendName, false, logger.Logger)
 			if err != nil {
 				return err
 			}
@@ -192,7 +219,7 @@ func newPreflightCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rc := &core.RunCtx{RunID: "preflight", Logger: logger, Backend: resolved}
+			rc := &core.RunCtx{RunID: "preflight", Backend: resolved}
 			out := cmd.OutOrStdout()
 			byTool := map[string][]core.TestRequirement{}
 			for _, tr := range trs {
@@ -225,7 +252,9 @@ func newPreflightCmd() *cobra.Command {
 					results.add("SKIP", tool, "no preflight checks implemented")
 					continue
 				}
-				findings, err := ti.Preflight.Check(cmd.Context(), rc, core.NewBag(), ts)
+				checkLog := orchestrator.ToolLogger(logger, ti, ts).WithValues("stage", "preflight")
+				checkCtx := logging.NewContext(cmd.Context(), checkLog)
+				findings, err := ti.Preflight.Check(checkCtx, rc, core.NewBag(), ts)
 				for _, f := range findings {
 					switch f.Level {
 					case "info":
@@ -245,7 +274,7 @@ func newPreflightCmd() *cobra.Command {
 				}
 			}
 			if len(trs) == 0 {
-				logger.Info("No test requirements selected.")
+				_, _ = fmt.Fprintln(out, "No test requirements selected.")
 			}
 			return results.finish()
 		},
@@ -284,8 +313,9 @@ func newRunCmd() *cobra.Command {
 		Use:   "run",
 		Short: "Run selected certification tests and emit a report",
 		RunE: func(cmd *cobra.Command, _ []string) (runErr error) {
-			var logFile io.WriteCloser
-			var closeLog func()
+			terminal := cmd.ErrOrStderr()
+			outputs := []io.Writer{terminal}
+			var logFile *os.File
 			if outputDir != "" {
 				root, err := safefs.OpenRootDir(outputDir, 0o755)
 				if err != nil {
@@ -296,20 +326,29 @@ func newRunCmd() *cobra.Command {
 					_ = root.Close()
 					return err
 				}
+				defer func() { _ = root.Close() }()
 				logFile = f
-				closeLog = func() {
-					_ = f.Close()
-					_ = root.Close()
-				}
-				defer func() {
-					if runErr != nil {
-						_, _ = fmt.Fprintf(logFile, "error: %v\n", runErr)
-					}
-					closeLog()
-				}()
+				outputs = []io.Writer{logFile, terminal}
 			}
-			logger := newLoggerWithOutput(verbose, logFile)
-			resolved, err := configureExecution(cmd, &cfg, planPath, backendsPath, &backendName, true, logger)
+			runID := time.Now().UTC().Format(runIDLayout)
+			commandLog := newLoggerTo(verbose, cmd.Name(), outputs...)
+			logger := commandLog.WithValues("run_id", runID)
+			defer func() {
+				if runErr != nil {
+					logger.Error("error", "err", runErr)
+				}
+				if logFile != nil {
+					if err := logFile.Close(); err != nil {
+						logErr := fmt.Errorf("close run log %q: %w", logFile.Name(), err)
+						newLoggerTo(verbose, cmd.Name(), terminal).Error("could not close run log", "run_id", runID, "err", logErr)
+						runErr = errors.Join(runErr, logErr)
+					}
+				}
+				if runErr != nil {
+					runErr = loggedRunError{runErr}
+				}
+			}()
+			resolved, err := configureExecution(cmd, &cfg, planPath, backendsPath, &backendName, true, logger.Logger)
 			if err != nil {
 				return err
 			}
@@ -361,7 +400,6 @@ func newRunCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 
-			runID := time.Now().UTC().Format("20060102-150405")
 			workdir := cfg.WorkDir
 			if workdir == "" {
 				workdir = filepath.Join(os.TempDir(), "harness-"+runID)
@@ -370,7 +408,7 @@ func newRunCmd() *cobra.Command {
 			if abs, err := filepath.Abs(workdir); err == nil {
 				workdir = abs
 			}
-			rc := &core.RunCtx{RunID: runID, WorkDir: workdir, Logger: logger, LogOutput: logFile, Backend: resolved}
+			rc := &core.RunCtx{RunID: runID, WorkDir: workdir, Backend: resolved}
 
 			// Resolve the prior report and self attestations before running cluster
 			// tests, so the human gate is the first run phase.
@@ -448,7 +486,7 @@ func newRunCmd() *cobra.Command {
 			} else {
 				initial.Attestations = attestations
 			}
-			checkpoint := newReportCheckpoint(outputDir, initial)
+			checkpoint := newReportCheckpoint(outputDir, initial, logger.Logger)
 			if outputDir != "" {
 				checkpoint.Save(initial)
 				if checkpointErr := checkpoint.Err(); checkpointErr != nil {
@@ -475,7 +513,7 @@ func newRunCmd() *cobra.Command {
 			// executions still outstanding, and handing the orchestrator the
 			// full catalog instead would re-derive the selection and re-run
 			// everything the prior report had already completed.
-			rep, err := orchestrator.RunResolved(runCtx, cfg, executions, cat.Provenance, cat.SchemaVersion, rc)
+			rep, err := orchestrator.RunResolved(logging.NewContext(runCtx, commandLog), cfg, executions, cat.Provenance, cat.SchemaVersion, rc)
 			if err != nil {
 				return err
 			}
@@ -523,7 +561,7 @@ func newRunCmd() *cobra.Command {
 				if len(attestations) > 0 && attestationsPath == "" {
 					savedAttestations = attestations
 				}
-				if err := writeReportFiles(outputDir, rep, savedAttestations); err != nil {
+				if err := writeReportFiles(outputDir, rep, savedAttestations, logger.Logger); err != nil {
 					return err
 				}
 				finalOutputWritten = true
@@ -610,7 +648,8 @@ func newAttestCmd() *cobra.Command {
 			if outputDir == "" {
 				outputDir = filepath.Dir(reportPath)
 			}
-			if err := writeReportFiles(outputDir, rep, attestations); err != nil {
+			logger := newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).WithValues("run_id", rep.RunID)
+			if err := writeReportFiles(outputDir, rep, attestations, logger.Logger); err != nil {
 				return err
 			}
 			return report.WriteMarkdown(cmd.OutOrStdout(), rep)
@@ -645,7 +684,7 @@ func selectedRunExecutions(selected []core.TestRequirement) []core.RunExecution 
 	return executions
 }
 
-func writeReportFiles(outputDir string, rep core.Report, attestations []core.Attestation) error {
+func writeReportFiles(outputDir string, rep core.Report, attestations []core.Attestation, logger *slog.Logger) error {
 	report.RefreshLifecycle(&rep)
 	if len(attestations) > 0 {
 		if err := attestation.WriteFile(filepath.Join(outputDir, "attestations.json"), attestations); err != nil {
@@ -675,7 +714,7 @@ func writeReportFiles(outputDir string, rep core.Report, attestations []core.Att
 	if err := safefs.WriteWriterAtomic(filepath.Join(outputDir, reportHTMLName), reportFileMode, func(w io.Writer) error {
 		return (report.HTMLExporter{}).Export(w, rep)
 	}); err != nil {
-		slog.Warn("could not update HTML report; any existing HTML may be stale", "err", err)
+		logger.Warn("could not update HTML report; any existing HTML may be stale", "err", err)
 	}
 	return nil
 }
