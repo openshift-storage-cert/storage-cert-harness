@@ -56,6 +56,199 @@ cover:
 run-example: build
 	$(BINARY) run --catalog examples/catalog.example.json --thresholds thresholds.example.json --partner-level 3
 
+CATALOG ?= catalog.json
+THRESHOLDS ?= $(HARNESS_THRESHOLDS)
+BACKENDS ?= $(or $(wildcard backends.yaml),ci/config/smoke/backends.local.yaml)
+HARNESS_IMAGE ?= $(QUAY_IMAGE):main
+RUN_MODE ?= container
+RUN_DIR ?= out/$(basename $(notdir $<))
+
+PLAN_TARGETS := run-level3-customer-load-80 run-level3-customer-no-load-80 \
+	run-level3-internal-minimal run-tr-virt-010-vm-snapshot-scale run-tr-virt-010-vm-snapshot-smoke \
+	run-virtbench-fio-concurrent run-virtbench-fio-live-smoke
+.PHONY: preflight $(PLAN_TARGETS)
+
+ifeq ($(RUN_MODE),container)
+.PHONY: check-plan-kubeconfig
+check-plan-kubeconfig:
+	@test -f "$(KUBECONFIG)" && test -r "$(KUBECONFIG)" || { echo "Set KUBECONFIG to a readable kubeconfig file" >&2; exit 1; }
+
+preflight: check-plan-kubeconfig
+	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+		-e KUBECONFIG=/kubeconfig \
+		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+		-v "$$(realpath -- "$(or $(PLAN),plans/harness-smoke-plan.yaml)"):/inputs/plan.yaml:ro,z" \
+		"$(HARNESS_IMAGE)" preflight \
+		--catalog /inputs/catalog.json --plan /inputs/plan.yaml \
+		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)")
+
+run-level3-customer-load-80: plans/level3-customer-load-80.yaml check-plan-kubeconfig
+	mkdir -p "$(RUN_DIR)"
+	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+		-e KUBECONFIG=/kubeconfig \
+		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+		-v "$$(realpath -- "$(or $(THRESHOLDS),thresholds.json)"):/inputs/thresholds.json:ro,z" \
+		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+		-v "$$(realpath -- "$(or $(PLAN),plans/level3-customer-load-80.yaml)"):/inputs/plan.yaml:ro,z" \
+		-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
+		"$(HARNESS_IMAGE)" run \
+		--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
+		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir /results --output /results --no-attestations --verbose
+
+FAR_CONFIG ?= ./far-config.json
+run-level3-customer-no-load-80: plans/level3-customer-no-load-80.yaml check-plan-kubeconfig
+	@$(if $(FAR_CONFIG),test -f "$(FAR_CONFIG)" && test -s "$(FAR_CONFIG)" && test -r "$(FAR_CONFIG)" || { echo "Set FAR_CONFIG to a readable nonempty FAR manifest" >&2; exit 1; },:)
+	mkdir -p "$(RUN_DIR)"
+	set --; \
+	if [ -n "$(FAR_CONFIG)" ]; then \
+		set -- -v "$$(realpath -- "$(FAR_CONFIG)"):/far-config.json:ro,Z"; \
+	fi; \
+	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+		-e KUBECONFIG=/kubeconfig \
+		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+		-v "$$(realpath -- "$(or $(THRESHOLDS),thresholds.json)"):/inputs/thresholds.json:ro,z" \
+		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+		-v "$$(realpath -- "$(or $(PLAN),plans/level3-customer-no-load-80.yaml)"):/inputs/plan.yaml:ro,z" \
+		-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
+		"$$@" \
+		"$(HARNESS_IMAGE)" run \
+		--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
+		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir /results --output /results --no-attestations --verbose
+
+run-level3-internal-minimal: plans/level3-internal-minimal.yaml check-plan-kubeconfig
+	mkdir -p "$(RUN_DIR)"
+	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+		-e KUBECONFIG=/kubeconfig \
+		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+		-v "$$(realpath -- "$(or $(THRESHOLDS),thresholds.json)"):/inputs/thresholds.json:ro,z" \
+		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+		-v "$$(realpath -- "$(or $(PLAN),plans/level3-internal-minimal.yaml)"):/inputs/plan.yaml:ro,z" \
+		-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
+		"$(HARNESS_IMAGE)" run \
+		--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
+		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir /results --output /results --no-attestations --verbose
+
+run-tr-virt-010-vm-snapshot-scale: plans/tr-virt-010-vm-snapshot-scale.yaml check-plan-kubeconfig
+	mkdir -p "$(RUN_DIR)"
+	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+		-e KUBECONFIG=/kubeconfig \
+		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+		-v "$$(realpath -- "$(or $(THRESHOLDS),thresholds.json)"):/inputs/thresholds.json:ro,z" \
+		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+		-v "$$(realpath -- "$(or $(PLAN),plans/tr-virt-010-vm-snapshot-scale.yaml)"):/inputs/plan.yaml:ro,z" \
+		-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
+		"$(HARNESS_IMAGE)" run \
+		--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
+		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir /results --output /results --no-attestations --verbose
+
+run-tr-virt-010-vm-snapshot-smoke: plans/tr-virt-010-vm-snapshot-smoke.yaml check-plan-kubeconfig
+	mkdir -p "$(RUN_DIR)"
+	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+		-e KUBECONFIG=/kubeconfig \
+		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+		-v "$$(realpath -- "$(or $(THRESHOLDS),thresholds.json)"):/inputs/thresholds.json:ro,z" \
+		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+		-v "$$(realpath -- "$(or $(PLAN),plans/tr-virt-010-vm-snapshot-smoke.yaml)"):/inputs/plan.yaml:ro,z" \
+		-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
+		"$(HARNESS_IMAGE)" run \
+		--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
+		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir /results --output /results --no-attestations --verbose
+
+run-virtbench-fio-concurrent: plans/virtbench-fio-concurrent.yaml check-plan-kubeconfig
+	mkdir -p "$(RUN_DIR)"
+	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+		-e KUBECONFIG=/kubeconfig \
+		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+		-v "$$(realpath -- "$(or $(THRESHOLDS),thresholds.json)"):/inputs/thresholds.json:ro,z" \
+		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+		-v "$$(realpath -- "$(or $(PLAN),plans/virtbench-fio-concurrent.yaml)"):/inputs/plan.yaml:ro,z" \
+		-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
+		"$(HARNESS_IMAGE)" run \
+		--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
+		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir /results --output /results --no-attestations --verbose
+
+run-virtbench-fio-live-smoke: plans/virtbench-fio-live-smoke.yaml check-plan-kubeconfig
+	mkdir -p "$(RUN_DIR)"
+	podman run --rm --network=host --pids-limit=8192 --userns=keep-id --user "$$(id -u):$$(id -g)" \
+		-e KUBECONFIG=/kubeconfig \
+		-v "$$(realpath -- "$(KUBECONFIG)"):/kubeconfig:ro,Z" \
+		-v "$$(realpath -- "$(CATALOG)"):/inputs/catalog.json:ro,z" \
+		-v "$$(realpath -- "$(or $(THRESHOLDS),thresholds.json)"):/inputs/thresholds.json:ro,z" \
+		-v "$$(realpath -- "$(BACKENDS)"):/inputs/backends.yaml:ro,Z" \
+		-v "$$(realpath -- "$(or $(PLAN),plans/virtbench-fio-live-smoke.yaml)"):/inputs/plan.yaml:ro,z" \
+		-v "$$(realpath -- "$(RUN_DIR)"):/results:Z" \
+		"$(HARNESS_IMAGE)" run \
+		--catalog /inputs/catalog.json --thresholds /inputs/thresholds.json --plan /inputs/plan.yaml \
+		--backends /inputs/backends.yaml $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir /results --output /results --no-attestations --verbose
+
+else ifeq ($(RUN_MODE),host)
+
+preflight: build
+	$(BINARY) preflight --catalog "$(CATALOG)" --plan "$(or $(PLAN),plans/harness-smoke-plan.yaml)" \
+		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)")
+
+run-level3-customer-load-80: plans/level3-customer-load-80.yaml build
+	$(BINARY) run --plan "$(or $(PLAN),plans/level3-customer-load-80.yaml)" \
+		--catalog "$(CATALOG)" --thresholds "$(or $(THRESHOLDS),thresholds.json)" \
+		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" --no-attestations --verbose
+
+run-level3-customer-no-load-80: plans/level3-customer-no-load-80.yaml build
+	$(BINARY) run --plan "$(or $(PLAN),plans/level3-customer-no-load-80.yaml)" \
+		--catalog "$(CATALOG)" --thresholds "$(or $(THRESHOLDS),thresholds.json)" \
+		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" --no-attestations --verbose
+
+run-level3-internal-minimal: plans/level3-internal-minimal.yaml build
+	$(BINARY) run --plan "$(or $(PLAN),plans/level3-internal-minimal.yaml)" \
+		--catalog "$(CATALOG)" --thresholds "$(or $(THRESHOLDS),thresholds.json)" \
+		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" --no-attestations --verbose
+
+run-tr-virt-010-vm-snapshot-scale: plans/tr-virt-010-vm-snapshot-scale.yaml build
+	$(BINARY) run --plan "$(or $(PLAN),plans/tr-virt-010-vm-snapshot-scale.yaml)" \
+		--catalog "$(CATALOG)" --thresholds "$(or $(THRESHOLDS),thresholds.json)" \
+		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" --no-attestations --verbose
+
+run-tr-virt-010-vm-snapshot-smoke: plans/tr-virt-010-vm-snapshot-smoke.yaml build
+	$(BINARY) run --plan "$(or $(PLAN),plans/tr-virt-010-vm-snapshot-smoke.yaml)" \
+		--catalog "$(CATALOG)" --thresholds "$(or $(THRESHOLDS),thresholds.json)" \
+		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" --no-attestations --verbose
+
+run-virtbench-fio-concurrent: plans/virtbench-fio-concurrent.yaml build
+	$(BINARY) run --plan "$(or $(PLAN),plans/virtbench-fio-concurrent.yaml)" \
+		--catalog "$(CATALOG)" --thresholds "$(or $(THRESHOLDS),thresholds.json)" \
+		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" --no-attestations --verbose
+
+run-virtbench-fio-live-smoke: plans/virtbench-fio-live-smoke.yaml build
+	$(BINARY) run --plan "$(or $(PLAN),plans/virtbench-fio-live-smoke.yaml)" \
+		--catalog "$(CATALOG)" --thresholds "$(or $(THRESHOLDS),thresholds.json)" \
+		--backends "$(BACKENDS)" $(if $(BACKEND),--backend "$(BACKEND)") \
+		--workdir "$(RUN_DIR)" --output "$(RUN_DIR)" --no-attestations --verbose
+
+else
+preflight $(PLAN_TARGETS):
+	$(error RUN_MODE must be container or host)
+endif
+
 ci:
 	./ci/scripts/ci.sh
 
@@ -99,7 +292,7 @@ image-build-local:
 prepare-smoke-env clean-smoke-env smoke-env smoke-ci:
 	$(MAKE) --no-print-directory -f $(RUN_HARNESS_MK) $@
 
-# Run the live harness smoke plan; override KUBECONFIG to use another kubeconfig.
+# Run the smoke plan with the local image and a cluster lease that prevents overlapping smoke runs.
 run-harness-smoke:
 	$(MAKE) --no-print-directory -f $(RUN_HARNESS_MK) run-harness-smoke \
 		KUBECONFIG="$(or $(KUBECONFIG),work/kubeconfig)"
