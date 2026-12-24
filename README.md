@@ -99,87 +99,20 @@ make build
 `thresholds.json` is supplied with the repository inputs and is passed at run
 time via `--thresholds <path>` or `HARNESS_THRESHOLDS`.
 
-### Run a single plan with Make
-
-Choose the command for the plan you want to run.
-
-| Plan | Command |
-| --- | --- |
-| Level 3 customer, load-80 | `make run-level3-customer-load-80` |
-| Level 3 customer, no-load-80 | `make run-level3-customer-no-load-80` |
-| Level 3 internal, minimal | `make run-level3-internal-minimal` |
-| VM snapshot scale | `make run-tr-virt-010-vm-snapshot-scale` |
-| VM snapshot smoke | `make run-tr-virt-010-vm-snapshot-smoke` |
-| Virtbench FIO concurrent | `make run-virtbench-fio-concurrent` |
-| Virtbench FIO live smoke | `make run-virtbench-fio-live-smoke` |
-
-Each target runs its plan with Podman using the tools packaged in
-`quay.io/virtarraycert/storage-cert-harness:main`. Runs skip manual attestations
-and write verbose logs and reports to `out/<plan>/` by default.
-
-These targets use the repository's `thresholds.json` by default. For the full
-harness smoke plan, follow the [live smoke workflow](docs/smoke-testing.md).
-
-Set `KUBECONFIG` to the file for your cluster and `BACKEND` to an entry in your
-backend config. Make uses `backends.yaml` when present and falls back to
-`ci/config/smoke/backends.local.yaml` for the bundled lab backends. Fill in any
-cluster-specific values in the plan before running it.
-
-```sh
-export KUBECONFIG=/path/to/tlvbm-kubeconfig BACKEND=tlvbm
-make run-virtbench-fio-live-smoke
-```
-
-Every target accepts these overrides as environment variables or Make arguments.
-
-| Variable | Purpose |
-| --- | --- |
-| `HARNESS_IMAGE` | Use a custom container image |
-| `PLAN` | Run a customized plan file |
-| `CATALOG`, `THRESHOLDS`, `BACKENDS` | Use alternate input files |
-| `RUN_DIR` | Set the report and work directory |
-| `RUN_MODE=host` | Build `bin/harness` and use the tools on your `PATH` |
-
-For different harness flags, use `bin/harness run` directly.
-
-The Podman targets mount the kubeconfig and backend YAML as individual files.
-If either config references a separate CA certificate, client certificate, key,
-or backend credential file on the host, use `RUN_MODE=host` so the harness can
-read those files.
-
-For `run-level3-customer-no-load-80` in Podman, `FAR_CONFIG` defaults to
-`./far-config.json`, including when you set `PLAN`. Make mounts the manifest
-read-only at `/far-config.json`. Set `FAR_CONFIG` to use a different manifest or
-set `FAR_CONFIG=` to omit the mount for a custom plan. In host mode, set
-`far_config` in your plan to the manifest's host path.
-
-For the partner certification workflow, use the `make partner-*` targets above.
-
-### Build the image locally
-
-```sh
-make image-build-local
-```
-
-This rebuilds `bin/harness`, builds the image with Podman, and writes the local
-image tag to `work/local-image-ref`.
-
 ### Preflight checks
 
-`make preflight` checks the selected plan and backend before a full run. It
-defaults to `plans/harness-smoke-plan.yaml` and accepts the same `PLAN`,
-`CATALOG`, `BACKENDS`, `BACKEND`, `KUBECONFIG`, `HARNESS_IMAGE`, and `RUN_MODE`
-overrides as the plan targets. Use the same inputs as your intended run.
+Use the same catalog, plan, and backend options as the intended run:
 
 ```sh
-make preflight KUBECONFIG=/path/to/kubeconfig BACKENDS=backends.yaml BACKEND=my-storage \
-  PLAN=plans/virtbench-fio-live-smoke.yaml
+./bin/harness preflight --catalog catalog.json --plan plans/level3-internal-minimal.yaml \
+                       --backends backends.example.yaml
 ```
 
-Preflight prints one `[PASS]`, `[FAIL]`, `[WARN]`, or `[SKIP]` line per check,
-then summarizes the results. Skipped checks include a reason, such as replay
-mode or a missing CLI needed to query the cluster. Independent checks continue
-after failures. Failed checks or invalid inputs make the command exit non-zero.
+Preflight prints one `[PASS]`, `[FAIL]`, or `[SKIP]` line per check, followed by
+`Preflight summary: N PASS, N FAIL, N SKIP`. Skipped checks include a reason,
+such as replay mode or a missing CLI needed to query the cluster. Independent
+checks continue after failures. Any failed check makes the command exit non-zero;
+skips alone do not. Invalid input files also exit non-zero before checks run.
 
 ### Run artifacts
 
@@ -307,15 +240,14 @@ upstream CI:
 Full guide: [`docs/smoke-testing.md`](docs/smoke-testing.md).
 
 ```sh
+make build
 make image-build-local
-make prepare-smoke-env
-make run-harness-smoke KUBECONFIG=/path/to/kubeconfig
+cp /path/to/kubeconfig work/kubeconfig
+make smoke-ci KUBECONFIG=work/kubeconfig
 ```
 
-`make run-harness-smoke` uses `plans/harness-smoke-plan.yaml` with the staged
-smoke thresholds and takes a cluster lease to prevent overlapping runs. Staged
-backends come from `ci/config/smoke/` unless you keep a gitignored
-`work/backends.local.yaml`.
+Use the same plan as CI: `plans/harness-smoke-plan.yaml`. Staged backends come
+from `ci/config/smoke/` unless you keep a gitignored `work/backends.local.yaml`.
 Set `BACKEND=` to match your backend name. When CI live smoke is
 enabled, see [`docs/contributing.md`](docs/contributing.md) for on-demand re-runs
 (`/run-live-smoke`, GitHub Actions UI, or `gh pr comment`).
