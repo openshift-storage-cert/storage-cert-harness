@@ -119,6 +119,7 @@ func RESTMapper() meta.RESTMapper {
 		schema.FromAPIVersionAndKind("cdi.kubevirt.io/v1beta1", "StorageProfile"),
 		schema.FromAPIVersionAndKind("storage.k8s.io/v1", "StorageClass"),
 		schema.FromAPIVersionAndKind("storage.k8s.io/v1", "VolumeAttachment"),
+		schema.FromAPIVersionAndKind("storage.k8s.io/v1", "CSIDriver"),
 		schema.FromAPIVersionAndKind("snapshot.storage.k8s.io/v1", "VolumeSnapshotContent"),
 	} {
 		mapper.Add(kind, meta.RESTScopeRoot)

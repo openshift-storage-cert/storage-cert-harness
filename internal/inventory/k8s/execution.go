@@ -17,10 +17,9 @@ import (
 
 var namespaceKind = schema.GroupVersionKind{Version: "v1", Kind: "Namespace"}
 
-type DiscoveryService interface {
+type DiscoveryFactory interface {
 	Projector() RelationshipProjector
-	Brain(EvidenceReader) core.Brain[K8sKey]
-	Close(context.Context) error
+	Brain(EvidenceReader, ObjectReader) core.Brain[K8sKey]
 }
 
 type ExecutionInventory struct {
@@ -42,7 +41,7 @@ type ExecutionInventory struct {
 	changed        chan struct{}
 }
 
-func BeginExecution(ctx context.Context, tracker ExecutionTracker, id string, names []string, discovery DiscoveryService, label string, available ...WorkloadDiscovery) (*ExecutionInventory, error) {
+func BeginExecution(ctx context.Context, tracker Tracker, id string, names []string, discovery DiscoveryFactory, label string, available ...WorkloadDiscovery) (*ExecutionInventory, error) {
 	if id == "" || len(names) == 0 || nilImplementation(tracker) || nilImplementation(discovery) {
 		return nil, fmt.Errorf("execution requires inventory tracking, discovery, and workload namespaces")
 	}
@@ -52,10 +51,10 @@ func BeginExecution(ctx context.Context, tracker ExecutionTracker, id string, na
 		ledger: newExecutionLedger(), initial: map[K8sKey]struct{}{},
 		workload: map[string]struct{}{}, changed: make(chan struct{}),
 	}
-	brain := discovery.Brain(e)
+	brain := discovery.Brain(e, tracker)
 	if nilImplementation(brain) {
 		cancel()
-		return nil, fmt.Errorf("discovery service returned no inventory brain")
+		return nil, fmt.Errorf("discovery factory returned no inventory brain")
 	}
 	e.brain = brain
 	kinds := workloadKinds()

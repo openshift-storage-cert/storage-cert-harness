@@ -29,11 +29,34 @@ Cleanup waits for tracked lookups and discovery to settle and for known blocking
 resources to disappear. The result uses the observations available at that
 point. A change still in transit on a watch can be missing from the result.
 
+Discovery resolves named targets from projected ledger evidence. It asks the
+tracker for projected live objects and verifies back-references by identity.
+The tracker owns Kubernetes API access, resource mapping, and pagination.
+Live reads leave watch registration and ledger updates to the execution.
+The relationships are fixed, named lookups, so they use direct Kubernetes reads.
+
 Discovery uses a named GET for standard CSI VolumeAttachments. It adds a
 paginated cluster LIST when a volume can attach across nodes or a required
 attachment is missing by name. One PV-name index serves each discovery pass.
-The discovery service account needs cluster GET and LIST access to
-`storage.k8s.io/volumeattachments`. A denied LIST leaves a discovery gap.
+A denied read or incomplete LIST leaves a discovery gap.
+
+### Kubernetes permissions
+
+The harness uses its configured Kubernetes identity for both live discovery
+and tracking. Grant `list` and `watch` for declared workload collections and
+`get`, `list`, and `watch` for explicitly tracked names. Named tracking also
+applies to discovered resources once the execution registers them. The live
+discovery reads themselves require these cluster-scoped permissions.
+
+| API group | Resource | Discovery verbs |
+| --- | --- | --- |
+| Core | `persistentvolumes` | `get` |
+| `snapshot.storage.k8s.io` | `volumesnapshotcontents` | `get` |
+| `cdi.kubevirt.io` | `storageprofiles` | `get` |
+| `storage.k8s.io` | `csidrivers` | `get` |
+| `storage.k8s.io` | `volumeattachments` | `get`, `list` |
+
+Storage classes enter discovery through tracker observations of the source.
 
 ## Decision notes
 
