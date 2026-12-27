@@ -238,6 +238,10 @@ type planRun struct {
 }
 
 func startPlan(t *testing.T, name, path, ns string) *planRun {
+	return startPlanWithCleanup(t, name, path, ns, config.Cleanup{Timeout: 4 * time.Minute})
+}
+
+func startPlanWithCleanup(t *testing.T, name, path, ns string, cleanup config.Cleanup) *planRun {
 	tag := uuid.NewString()[:8]
 	dir := t.TempDir()
 	if output := os.Getenv("TRACKER_TEST_OUTPUT"); output != "" {
@@ -265,7 +269,7 @@ func startPlan(t *testing.T, name, path, ns string) *planRun {
 	}}
 	go func() {
 		defer close(exited)
-		cfg := config.Config{Concurrency: 1, Filter: config.Filter{IDs: []string{"EX-001", "EX-002"}}, Cleanup: config.Cleanup{Timeout: 4 * time.Minute}}
+		cfg := config.Config{Concurrency: 1, Filter: config.Filter{IDs: []string{"EX-001", "EX-002"}}, Cleanup: cleanup}
 		metric := core.SLA{Metric: "latency_ms", Unit: "ms", Percentile: "p99"}
 		bar := metric
 		bar.Operator, bar.Value = "<=", ptr.To(2.0)
@@ -400,6 +404,49 @@ func TestHeldPV(t *testing.T) {
 	assertCleanup(t, report, a)
 	assertCleanup(t, report, b)
 	evidence(t, p, "assertions.json", map[string]any{"hold_seconds": duration.Seconds(), "next_tr_blocked": true, "all_expected_uids_gone_at_B": true})
+}
+
+func TestHeldPVTimeoutContinues(t *testing.T) {
+	d := newDirect(t)
+	cleanup := config.Cleanup{Timeout: 20 * time.Second, OnTimeout: config.CleanupContinue}
+	p := startPlanWithCleanup(t, "held-pv-timeout", kc, testNamespace(), cleanup)
+	a := p.next(t, "EX-001")
+	ns := d.ns(t, p.ns, a.id)
+	claim, pv := d.disk(t, ns)
+	mount(t, d, ns, claim)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := d.patchHold(ctx, pv, false); err != nil {
+			t.Error(err)
+		}
+	})
+	check(d.patchHold(t.Context(), pv, true))
+	check(d.remove(t.Context(), ns))
+	close(a.release)
+	b := p.next(t, "EX-002")
+	if d.gone(t.Context(), pv) {
+		t.Fatal("held PV disappeared before the next execution")
+	}
+	check(d.patchHold(t.Context(), pv, false))
+	close(b.release)
+	report := p.finish(t)
+	assertCleanup(t, report, b)
+	for _, result := range report.Cleanup {
+		if result.ExecutionID != a.id {
+			continue
+		}
+		if result.Status != core.CleanupStatusTimeout {
+			t.Fatalf("expected timeout for held PV: %+v", result)
+		}
+		for _, remaining := range result.NotDeleted {
+			if remaining.UID == string(pv.UID) {
+				return
+			}
+		}
+		t.Fatalf("held PV missing from cleanup report: %+v", result)
+	}
+	t.Fatalf("no cleanup result for first execution: %+v", report.Cleanup)
 }
 
 func mount(t *testing.T, d direct, ns, claim ref) ref {

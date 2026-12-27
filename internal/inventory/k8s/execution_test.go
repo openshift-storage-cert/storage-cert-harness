@@ -44,6 +44,12 @@ func (f provisionFunc) Provision(ctx context.Context, run *core.RunCtx, bag *cor
 	return f(ctx, run, bag, trs)
 }
 
+type teardownFunc func(context.Context, *core.RunCtx, *core.Bag) error
+
+func (f teardownFunc) Teardown(ctx context.Context, run *core.RunCtx, bag *core.Bag) error {
+	return f(ctx, run, bag)
+}
+
 type fixtureDiscovery struct{ *korrel8r.Client }
 
 func (s fixtureDiscovery) Brain(evidence k8s.EvidenceReader) core.Brain[k8s.K8sKey] {
@@ -93,11 +99,15 @@ func TestWatchCollectionUsesExecutionOwnership(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	execution.Refresh(ctx)
+	if err := execution.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
 	snapshot := execution.Inventory()
 	var pending []string
-	for _, record := range snapshot.PendingDeletion() {
-		pending = append(pending, record.Item.Key.Name)
+	for _, record := range snapshot.Survivors {
+		if !record.SkipCleanupWait {
+			pending = append(pending, record.Item.Key.Name)
+		}
 	}
 	if !slices.Equal(pending, []string{"harness", "tool"}) {
 		t.Fatalf("pending deletion = %v, want both labeled PVCs", pending)
@@ -114,7 +124,6 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	watchGate := make(chan struct{})
-	var releaseWatches sync.Once
 	api := newKubeFixture(t, watchGate)
 	api.missingSnapshot = true
 	work := t.TempDir()
@@ -157,7 +166,6 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 			_, _ = io.WriteString(w, "{}")
 			return
 		}
-		releaseWatches.Do(func() { close(watchGate) })
 		select {
 		case discovered <- struct{}{}:
 		default:
@@ -223,10 +231,23 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		first <- run.ExecutionID
 		return nil
 	})
+	teardownStarted := make(chan struct{})
+	tool.Teardown = teardownFunc(func(_ context.Context, run *core.RunCtx, _ *core.Bag) error {
+		if fixture.ns == nil || fixture.ns.GetName() != "run-"+run.ExecutionID {
+			return nil
+		}
+		close(teardownStarted)
+		api.publish(watch.Deleted, fixture.workload)
+		api.publish(watch.Deleted, fixture.claim)
+		api.publish(watch.Deleted, fixture.ns)
+		api.publish(watch.Deleted, fixture.pv)
+		return nil
+	})
 	registry.Register(tool)
 	offline := tool
 	offline.Name += "-offline"
 	offline.LiveCluster = nil
+	offline.Teardown = nil
 	liveWaiting := make(chan struct{})
 	offlineStarted := make(chan struct{})
 	offline.Provisioner = provisionFunc(func(ctx context.Context, run *core.RunCtx, _ *core.Bag, _ []core.TestRequirement) error {
@@ -248,6 +269,7 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
+		cfg.QPS = 100
 		return k8s.OpenCluster(ctx, cfg, logger, func(context.Context, *rest.Config) (k8s.DiscoveryService, error) {
 			return fixtureDiscovery{client}, nil
 		})
@@ -281,6 +303,20 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	select {
+	case <-api.boundaryRead:
+	case <-ctx.Done():
+		t.Fatal("no fresh boundary read:", ctx.Err())
+	}
+	select {
+	case <-discovered:
+		t.Fatal("boundary read bypassed the watch")
+	case <-teardownStarted:
+		t.Fatal("teardown started before watch observations were applied")
+	default:
+	}
+	close(watchGate)
+
+	select {
 	case <-discovered:
 	case <-ctx.Done():
 		t.Fatal("no Korrel8r request:", ctx.Err())
@@ -290,10 +326,11 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("no attachment discovery:", ctx.Err())
 	}
-	api.publish(watch.Deleted, fixture.workload)
-	api.publish(watch.Deleted, fixture.claim)
-	api.publish(watch.Deleted, fixture.ns)
-	api.publish(watch.Deleted, fixture.pv)
+	select {
+	case <-teardownStarted:
+	case <-ctx.Done():
+		t.Fatal("teardown did not proceed after discovery:", ctx.Err())
+	}
 	close(liveWaiting)
 	select {
 	case next := <-attempts:
@@ -361,6 +398,7 @@ type kubeFixture struct {
 	config          string
 	watchGate       <-chan struct{}
 	missingSnapshot bool
+	boundaryRead    chan struct{}
 
 	mu      sync.Mutex
 	items   map[types.UID]*unstructured.Unstructured
@@ -370,7 +408,7 @@ type kubeFixture struct {
 
 func newKubeFixture(t *testing.T, watchGate <-chan struct{}) *kubeFixture {
 	t.Helper()
-	f := &kubeFixture{mapper: k8s.RESTMapper(), items: map[types.UID]*unstructured.Unstructured{}, changed: make(chan struct{}), watchGate: watchGate}
+	f := &kubeFixture{mapper: k8s.RESTMapper(), items: map[types.UID]*unstructured.Unstructured{}, changed: make(chan struct{}), watchGate: watchGate, boundaryRead: make(chan struct{}, 1)}
 	server := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(server.Close)
 	f.config = filepath.Join(t.TempDir(), "kubeconfig")
@@ -474,6 +512,12 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			items = append(items, item)
+			if item.GetUID() == "claim-uid" {
+				select {
+				case f.boundaryRead <- struct{}{}:
+				default:
+				}
+			}
 		}
 	}
 	if name != "" {

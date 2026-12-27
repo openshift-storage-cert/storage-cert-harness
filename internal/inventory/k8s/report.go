@@ -2,7 +2,6 @@ package k8s
 
 import (
 	"cmp"
-	"slices"
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -32,10 +31,6 @@ type Inventory struct {
 
 func (r Record) blocksCleanupWait() bool {
 	return !r.SkipCleanupWait
-}
-
-func (i Inventory) PendingDeletion() []Record {
-	return slices.DeleteFunc(slices.Clone(i.Survivors), func(r Record) bool { return !r.blocksCleanupWait() })
 }
 
 func (i Inventory) cleanupResult() inventory.CleanupResult {

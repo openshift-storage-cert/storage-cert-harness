@@ -2,9 +2,8 @@ package k8s
 
 import (
 	"context"
-	"time"
-
 	"errors"
+	"time"
 )
 
 func (e *ExecutionInventory) discover() {
@@ -16,21 +15,13 @@ func (e *ExecutionInventory) discover() {
 			return
 		case <-ticker.C:
 			e.mu.Lock()
-			refresh := len(e.confirmation) != 0
-			if !e.discoveryDirty && len(e.discoveryErrors) == 0 && !refresh {
+			if !e.discoveryDirty && len(e.ledger.discoveryErrors()) == 0 {
 				e.mu.Unlock()
 				continue
 			}
 			e.discoveryBusy = true
-			e.mu.Unlock()
-			if refresh {
-				ctx, cancel := context.WithTimeout(e.ctx, 15*time.Second)
-				e.Refresh(ctx)
-				cancel()
-			}
-			e.mu.Lock()
 			e.discoveryDirty = false
-			keys := e.discoveryKeys()
+			keys := e.ledger.discoveryKeys()
 			e.mu.Unlock()
 			for _, key := range keys {
 				ctx, cancel := context.WithTimeout(e.ctx, 15*time.Second)
@@ -38,22 +29,19 @@ func (e *ExecutionInventory) discover() {
 				e.mu.Lock()
 				for _, target := range targets {
 					if target.UID != "" {
-						e.verified[target] = struct{}{}
+						e.ledger.verify(target)
 					}
+					err = errors.Join(err, e.ledger.track(ctx, e.tracker, target))
 				}
 				e.reconcileOwnership()
-				e.mu.Unlock()
-				for _, target := range targets {
-					err = errors.Join(err, e.tracking.TrackObject(ctx, target))
-				}
-				cancel()
-				e.mu.Lock()
+				record := e.ledger.resources[key]
+				record.discoveryError = ""
 				if err != nil {
-					e.discoveryErrors[key] = err.Error()
-				} else {
-					delete(e.discoveryErrors, key)
+					record.discoveryError = err.Error()
 				}
+				e.ledger.resources[key] = record
 				e.mu.Unlock()
+				cancel()
 			}
 			e.mu.Lock()
 			e.discoveryBusy = false

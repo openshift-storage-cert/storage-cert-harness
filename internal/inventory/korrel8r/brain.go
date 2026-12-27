@@ -102,7 +102,7 @@ func relationFor(key k8s.K8sKey, source *unstructured.Unstructured) relation {
 }
 
 func matchesTarget(source k8s.K8sKey, r relation, target *unstructured.Unstructured, deleted bool) bool {
-	if target.GroupVersionKind() != r.kind || target.GetNamespace() != "" || target.GetName() != r.name || target.GetUID() == "" {
+	if target == nil || target.GroupVersionKind() != r.kind || target.GetNamespace() != "" || target.GetName() != r.name || target.GetUID() == "" {
 		return false
 	}
 	if len(r.ref) == 0 {
@@ -167,7 +167,7 @@ func (b *Korrel8rBrain) podTargets(ctx context.Context, pod k8s.K8sKey, object *
 
 func (b *Korrel8rBrain) podVolume(ctx context.Context, namespace, name string) (*unstructured.Unstructured, error) {
 	claims := b.evidence.FindEvidence(claimKind, namespace, name)
-	if len(claims) != 1 {
+	if len(claims) != 1 || claims[0].Relationship == nil {
 		return nil, fmt.Errorf("claim identity is unavailable or ambiguous")
 	}
 	claim := claims[0]
@@ -227,6 +227,9 @@ func (b *Korrel8rBrain) attachment(ctx context.Context, pv *unstructured.Unstruc
 }
 
 func matchesAttachment(item *unstructured.Unstructured, name, pv, driver, node string) bool {
+	if item == nil {
+		return false
+	}
 	ref, _, _ := unstructured.NestedString(item.Object, "spec", "source", "persistentVolumeName")
 	attacher, _, _ := unstructured.NestedString(item.Object, "spec", "attacher")
 	placement, _, _ := unstructured.NestedString(item.Object, "spec", "nodeName")
