@@ -27,8 +27,11 @@ func (t *K8sTracker) GetObject(ctx context.Context, key K8sKey) (*unstructured.U
 	if !found || err != nil {
 		return nil, false, err
 	}
-	projected, err := t.projectRead(item)
-	return projected, err == nil, err
+	projected, err := t.projectRelationship(item)
+	if err != nil {
+		return nil, false, fmt.Errorf("project %s %s: %w", key.GVK.Kind, key.Name, err)
+	}
+	return projected, true, nil
 }
 
 func (t *K8sTracker) ListObjects(ctx context.Context, kind schema.GroupVersionKind, namespace string) ([]*unstructured.Unstructured, error) {
@@ -39,9 +42,9 @@ func (t *K8sTracker) ListObjects(ctx context.Context, kind schema.GroupVersionKi
 	}
 	var objects []*unstructured.Unstructured
 	_, err = listObjects(ctx, target{key: key, client: client}, func(item *unstructured.Unstructured) error {
-		projected, err := t.projectRead(item)
+		projected, err := t.projectRelationship(item)
 		if err != nil {
-			return err
+			return fmt.Errorf("project %s %s: %w", kind.Kind, item.GetName(), err)
 		}
 		objects = append(objects, projected)
 		return nil
@@ -50,17 +53,6 @@ func (t *K8sTracker) ListObjects(ctx context.Context, kind schema.GroupVersionKi
 		return nil, err
 	}
 	return objects, nil
-}
-
-func (t *K8sTracker) projectRead(item *unstructured.Unstructured) (*unstructured.Unstructured, error) {
-	projected := t.projectRelationship(item)
-	if projected == nil {
-		return nil, fmt.Errorf("%w: %s", ErrUnprojectableObject, item.GroupVersionKind())
-	}
-	if keyFor(projected) != keyFor(item) {
-		return nil, fmt.Errorf("projection changed the identity of %v", keyFor(item))
-	}
-	return projected, nil
 }
 
 func listObjects(ctx context.Context, s target, visit func(*unstructured.Unstructured) error) (string, error) {

@@ -99,7 +99,7 @@ func TestBoundVerifiesBackReference(t *testing.T) {
 						objects = fixtureObjects(target)
 					}
 					brain := NewBrain(records{key: {Relationship: source, Deleted: tc.deleted}}, objects)
-					got, err := brain.Related(t.Context(), key)
+					got, err := brain.Pass().Related(t.Context(), key)
 					switch {
 					case tc.want:
 						if err != nil || len(got) != 1 || got[0].UID != "target-uid" {
@@ -154,7 +154,7 @@ func TestRelatedVerifiesStorageProfileOwner(t *testing.T) {
 			profile := testResource(r.kind, "", r.name, "profile-uid", nil)
 			profile.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: class.GetAPIVersion(), Kind: class.GetKind(), Name: class.GetName(), UID: uid}})
 			brain := NewBrain(records{key: {Relationship: class}}, fixtureObjects(profile))
-			got, err := brain.Related(t.Context(), key)
+			got, err := brain.Pass().Related(t.Context(), key)
 			if uid == key.UID {
 				if err != nil || len(got) != 1 || got[0] != relatedKey(profile) {
 					t.Fatalf("expected the verified profile, got %+v, %v", got, err)
