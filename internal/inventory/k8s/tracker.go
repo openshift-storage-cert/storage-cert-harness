@@ -39,6 +39,16 @@ type EvidenceReader interface {
 	FindEvidence(schema.GroupVersionKind, string, string) []Evidence
 }
 
+type ObjectReader interface {
+	GetObject(context.Context, K8sKey) (*unstructured.Unstructured, bool, error)
+	ListObjects(context.Context, schema.GroupVersionKind, string) ([]*unstructured.Unstructured, error)
+}
+
+type Tracker interface {
+	ExecutionTracker
+	ObjectReader
+}
+
 type K8sKey struct {
 	GVK       schema.GroupVersionKind
 	Namespace string
@@ -71,7 +81,7 @@ type K8sTracker struct {
 	projectMu sync.Mutex
 }
 
-var _ ExecutionTracker = (*K8sTracker)(nil)
+var _ Tracker = (*K8sTracker)(nil)
 
 func NewTracker(client dynamic.Interface, mapper meta.RESTMapper, projector RelationshipProjector, labels ...string) *K8sTracker {
 	return &K8sTracker{
@@ -189,8 +199,11 @@ func read(ctx context.Context, scope target) (*unstructured.Unstructured, bool, 
 	if err != nil {
 		return nil, false, err
 	}
-	if item.GroupVersionKind() != scope.key.GVK || item.GetName() != scope.key.Name || item.GetNamespace() != scope.key.Namespace || item.GetUID() == "" {
+	if item == nil || item.GroupVersionKind() != scope.key.GVK || item.GetName() != scope.key.Name || item.GetNamespace() != scope.key.Namespace || item.GetUID() == "" {
 		return nil, false, fmt.Errorf("GET returned an invalid identity for %v", scope.key)
 	}
-	return item, scope.key.UID == "" || item.GetUID() == scope.key.UID, nil
+	if scope.key.UID != "" && item.GetUID() != scope.key.UID {
+		return nil, false, nil
+	}
+	return item, true, nil
 }

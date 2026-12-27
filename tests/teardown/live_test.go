@@ -17,8 +17,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/discovery"
 	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/korrel8r"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
@@ -282,7 +282,7 @@ func startPlanWithCleanup(t *testing.T, name, path, ns string, cleanup config.Cl
 			if err != nil {
 				return nil, err
 			}
-			return inventory.OpenCluster(ctx, cfg, logger, korrel8r.Provision)
+			return inventory.OpenCluster(ctx, cfg, logger, discovery.Factory{})
 		}}
 		rep, e := planRunner.Run(ctx, cfg, trs, core.Provenance{}, "2.0", rc)
 		p.done <- result{rep, e}

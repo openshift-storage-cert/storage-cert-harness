@@ -17,7 +17,7 @@ type resourceRecord struct {
 	discoveryError string
 }
 
-// discoveryEvidence derives deletion from the ledger state for Korrel8r.
+// discoveryEvidence derives deletion from the ledger state.
 func (r resourceRecord) discoveryEvidence() Evidence {
 	evidence := r.evidence.DeepCopy()
 	evidence.Deleted = r.item.State == core.StateDeleted
