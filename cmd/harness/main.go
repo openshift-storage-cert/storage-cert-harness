@@ -26,8 +26,8 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/discovery"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/korrel8r"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kb"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
@@ -270,7 +270,7 @@ func openK8sInventory(ctx context.Context, path string, logger *slog.Logger) (*k
 	if err != nil {
 		return nil, err
 	}
-	return k8s.OpenCluster(ctx, cfg, logger, korrel8r.Provision)
+	return k8s.OpenCluster(ctx, cfg, logger, discovery.Factory{})
 }
 
 func newRunCmd() *cobra.Command {

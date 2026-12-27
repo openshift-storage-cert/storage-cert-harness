@@ -14,8 +14,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/discovery"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/korrel8r"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -102,17 +102,11 @@ func TestLedgerPVChain(t *testing.T) {
 	d := newDirect(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
 	defer cancel()
-	cfg := must(kube.Config(kc))
-	service := must(korrel8r.Provision(ctx, cfg))
-	t.Cleanup(func() {
-		if err := service.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	tracker := k8s.NewTracker(d.client, k8s.RESTMapper(), service.Projector(), kube.ExecutionLabel)
+	factory := discovery.Factory{}
+	tracker := k8s.NewTracker(d.client, k8s.RESTMapper(), factory.Projector(), kube.ExecutionLabel)
 	id := uuid.NewString()
 	name := testNamespace()
-	execution := must(k8s.BeginExecution(ctx, tracker, id, []string{name}, service, ""))
+	execution := must(k8s.BeginExecution(ctx, tracker, id, []string{name}, factory, ""))
 	t.Cleanup(execution.Close)
 	ns := d.ns(t, name, id)
 	d.byKind["ConfigMap"] = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}

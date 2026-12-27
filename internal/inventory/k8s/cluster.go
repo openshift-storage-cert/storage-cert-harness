@@ -10,15 +10,18 @@ import (
 	"k8s.io/client-go/rest"
 )
 
-// Cluster holds the client and discovery service shared by executions on a cluster.
+// Cluster holds the client and discovery factory shared by executions on a cluster.
 type Cluster struct {
 	client    dynamic.Interface
-	discovery DiscoveryService
+	discovery DiscoveryFactory
 	workloads WorkloadDiscovery
 	logger    *slog.Logger
 }
 
-func OpenCluster(ctx context.Context, cfg *rest.Config, logger *slog.Logger, provision func(context.Context, *rest.Config) (DiscoveryService, error)) (*Cluster, error) {
+func OpenCluster(ctx context.Context, cfg *rest.Config, logger *slog.Logger, factory DiscoveryFactory) (*Cluster, error) {
+	if nilImplementation(factory) {
+		return nil, fmt.Errorf("missing inventory discovery factory")
+	}
 	trackerConfig := rest.CopyConfig(cfg)
 	trackerConfig.Burst = max(trackerConfig.Burst, 64)
 	client, err := dynamic.NewForConfig(trackerConfig)
@@ -29,14 +32,7 @@ func OpenCluster(ctx context.Context, cfg *rest.Config, logger *slog.Logger, pro
 	if err != nil {
 		return nil, err
 	}
-	service, err := provision(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	if nilImplementation(service) {
-		return nil, fmt.Errorf("discovery provider returned no service")
-	}
-	return &Cluster{client: client, discovery: service, workloads: workloads, logger: logger}, nil
+	return &Cluster{client: client, discovery: factory, workloads: workloads, logger: logger}, nil
 }
 
 func (c *Cluster) BeginExecution(ctx context.Context, id string, names []string, executionLabel string) (*ExecutionInventory, error) {
@@ -45,8 +41,4 @@ func (c *Cluster) BeginExecution(ctx context.Context, id string, names []string,
 		tracker.logger = c.logger
 	}
 	return BeginExecution(ctx, tracker, id, names, c.discovery, executionLabel, c.workloads)
-}
-
-func (c *Cluster) Close(ctx context.Context) error {
-	return c.discovery.Close(ctx)
 }
