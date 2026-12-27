@@ -19,7 +19,11 @@ var namespaceKind = schema.GroupVersionKind{Version: "v1", Kind: "Namespace"}
 
 type DiscoveryFactory interface {
 	Projector() RelationshipProjector
-	Brain(EvidenceReader, ObjectReader) core.Brain[K8sKey]
+	Brain(EvidenceReader, ObjectReader) BrainFactory
+}
+
+type BrainFactory interface {
+	Pass() core.Brain[K8sKey]
 }
 
 type ExecutionInventory struct {
@@ -29,7 +33,7 @@ type ExecutionInventory struct {
 	cancel  context.CancelFunc
 	tracker ExecutionTracker
 	ledger  executionLedger
-	brain   core.Brain[K8sKey]
+	brain   BrainFactory
 	workers sync.WaitGroup
 
 	mu             sync.Mutex

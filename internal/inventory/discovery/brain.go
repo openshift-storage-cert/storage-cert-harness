@@ -17,15 +17,13 @@ type Brain struct {
 	objects  k8s.ObjectReader
 }
 
-var _ core.Brain[k8s.K8sKey] = (*Brain)(nil)
-
 type Factory struct{}
 
 var _ k8s.DiscoveryFactory = Factory{}
 
 func (Factory) Projector() k8s.RelationshipProjector { return RelationshipProjector{} }
 
-func (Factory) Brain(evidence k8s.EvidenceReader, objects k8s.ObjectReader) core.Brain[k8s.K8sKey] {
+func (Factory) Brain(evidence k8s.EvidenceReader, objects k8s.ObjectReader) k8s.BrainFactory {
 	return NewBrain(evidence, objects)
 }
 
@@ -33,7 +31,7 @@ func NewBrain(evidence k8s.EvidenceReader, objects k8s.ObjectReader) *Brain {
 	return &Brain{evidence: evidence, objects: objects}
 }
 
-func (b *Brain) ForDiscoveryPass() core.Brain[k8s.K8sKey] {
+func (b *Brain) Pass() core.Brain[k8s.K8sKey] {
 	return &discoveryPass{Brain: b}
 }
 
@@ -47,10 +45,6 @@ type relation struct {
 	name string
 	kind schema.GroupVersionKind
 	ref  []string
-}
-
-func (b *Brain) Related(ctx context.Context, key k8s.K8sKey) ([]k8s.K8sKey, error) {
-	return b.ForDiscoveryPass().Related(ctx, key)
 }
 
 func (b *discoveryPass) Related(ctx context.Context, key k8s.K8sKey) ([]k8s.K8sKey, error) {
