@@ -3,10 +3,10 @@ package k8s
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,6 +18,13 @@ import (
 )
 
 const eventBufferSize = 64
+
+type ExecutionTracker interface {
+	Start(context.Context) (<-chan Observation, error)
+	TrackObject(context.Context, K8sKey) error
+	TrackRule(context.Context, K8sRule) error
+	Confirm(context.Context) confirmation
+}
 
 type K8sRule struct {
 	Namespace string
@@ -51,7 +58,8 @@ type target struct {
 type K8sTracker struct {
 	client    dynamic.Interface
 	mapper    meta.RESTMapper
-	events    chan core.Event[K8sKey]
+	events    chan Observation
+	logger    *slog.Logger
 	labels    []string
 	projector RelationshipProjector
 
@@ -60,20 +68,19 @@ type K8sTracker struct {
 	targets map[K8sKey]target
 	workers sync.WaitGroup
 
-	evidenceMu sync.RWMutex
-	evidence   map[K8sKey]Evidence
+	projectMu sync.Mutex
 }
 
-var _ core.Tracker[K8sKey] = (*K8sTracker)(nil)
+var _ ExecutionTracker = (*K8sTracker)(nil)
 
 func NewTracker(client dynamic.Interface, mapper meta.RESTMapper, projector RelationshipProjector, labels ...string) *K8sTracker {
 	return &K8sTracker{
-		client: client, mapper: mapper, projector: projector, labels: append([]string(nil), labels...), events: make(chan core.Event[K8sKey], eventBufferSize),
-		targets: make(map[K8sKey]target), evidence: make(map[K8sKey]Evidence),
+		client: client, mapper: mapper, projector: projector, labels: append([]string(nil), labels...), events: make(chan Observation, eventBufferSize), logger: slog.Default(),
+		targets: make(map[K8sKey]target),
 	}
 }
 
-func (t *K8sTracker) Start(ctx context.Context) (<-chan core.Event[K8sKey], error) {
+func (t *K8sTracker) Start(ctx context.Context) (<-chan Observation, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if err := ctx.Err(); err != nil {

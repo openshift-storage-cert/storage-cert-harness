@@ -1,8 +1,10 @@
 package k8s
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -30,7 +32,7 @@ func TestListRetainsOnlyFilteredSecretObservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, version, err := tracker.list(t.Context(), target{key: key, client: client})
+	items, version, err := tracker.list(t.Context(), target{key: key, client: client}, true)
 	if err != nil || version != "3" || len(items) != 1 {
 		t.Fatalf("list: version=%q items=%v err=%v", version, items, err)
 	}
@@ -48,16 +50,15 @@ func TestListRetainsOnlyFilteredSecretObservation(t *testing.T) {
 	secret.SetName("secret")
 	secret.SetUID("secret-uid")
 	secret.SetResourceVersion("4")
-	current := make(observations)
-	if err := tracker.applyWatchEvent(t.Context(), target{key: key}, current, watch.Added, secret); err != nil {
+	if err := tracker.applyWatchEvent(t.Context(), target{key: key}, watch.Added, secret); err != nil {
 		t.Fatal(err)
 	}
-	if observed := current[keyFor(secret)]; observed.evidence.Relationship != nil || strings.Contains(fmt.Sprintf("%+v", observed), "sensitive-secret") {
+	if observed := receive(t, t.Context(), tracker.events, core.EventUpsert); observed.Evidence.Relationship != nil || strings.Contains(fmt.Sprintf("%+v", observed), "sensitive-secret") {
 		t.Fatalf("secret payload retained in watch state: %+v", observed)
 	}
 }
 
-func TestRelistDeletionPreservesEvidence(t *testing.T) {
+func TestRelistPublishesOnlyCompleteLists(t *testing.T) {
 	var lists atomic.Int32
 	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -65,11 +66,18 @@ func TestRelistDeletionPreservesEvidence(t *testing.T) {
 			http.Error(w, `{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"Expired","code":410}`, http.StatusGone)
 			return
 		}
-		if lists.Add(1) == 1 {
-			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"namespace":"work","name":"disk","uid":"uid-1","resourceVersion":"2"},"field":"relationship"}]}`)
+		if req.URL.Query().Get("continue") == "unfinished" {
+			http.Error(w, `{"apiVersion":"v1","kind":"Status","reason":"InternalError","code":500}`, http.StatusInternalServerError)
 			return
 		}
-		_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"3"},"items":[]}`)
+		switch lists.Add(1) {
+		case 1:
+			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"namespace":"work","name":"disk","uid":"uid-1","resourceVersion":"2"},"field":"relationship"}]}`)
+		case 2:
+			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"3","continue":"unfinished"},"items":[]}`)
+		default:
+			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"4"},"items":[{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"namespace":"work","name":"new","uid":"uid-2","resourceVersion":"4"}}]}`)
+		}
 	})
 	tracker.projector = testProjector{}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -81,51 +89,90 @@ func TestRelistDeletionPreservesEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	added := receive(t, ctx, events, core.EventUpsert)
-	receive(t, ctx, events, core.EventGap)
-	deleted := receive(t, ctx, events, core.EventDelete)
-	if deleted.Item.Key != added.Item.Key || deleted.Item.State != core.StateDeleted {
-		t.Fatalf("unexpected deletion: %+v", deleted)
+	first := receiveList(t, ctx, events)
+	if first.ResourceVersion != "2" || len(first.list.items) != 1 || !first.list.items[0].evidence.Baseline {
+		t.Fatalf("unexpected initial list: %+v", first)
 	}
-	evidence, ok := tracker.Evidence(added.Item.Key)
-	if !ok || !evidence.Deleted || !evidence.Baseline || evidence.Relationship == nil || evidence.Relationship.Object["field"] != "relationship" {
-		t.Fatalf("lost relationship evidence: %+v", evidence)
+	receive(t, ctx, events, core.EventGap)
+	receive(t, ctx, events, core.EventGap)
+	relist := receiveList(t, ctx, events)
+	if len(relist.list.items) != 1 || !relist.list.items[0].evidence.OriginUnknown {
+		t.Fatalf("relist attributed an object created during lost history: %+v", relist)
 	}
 }
 
-func TestSnapshotDoesNotOverwriteNewerWatch(t *testing.T) {
-	started := make(chan struct{})
-	release := make(chan struct{})
+func TestConfirmationIsReadOnly(t *testing.T) {
 	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
-		close(started)
-		<-release
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"namespace":"work","name":"disk","uid":"uid-1","resourceVersion":"2"},"field":"stale"}]}`)
+		_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, claim)
 	})
-	tracker.projector = testProjector{}
 	if err := tracker.TrackRule(t.Context(), K8sRule{Namespace: "work", GVKs: []schema.GroupVersionKind{claimKind}}); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan []core.Event[K8sKey], 1)
-	go func() {
-		events, _ := tracker.Snapshot(t.Context())
-		done <- events
-	}()
-	<-started
-	newer := &unstructured.Unstructured{Object: map[string]any{"field": "newer"}}
-	newer.SetGroupVersionKind(claimKind)
-	newer.SetNamespace("work")
-	newer.SetName("disk")
-	newer.SetUID("uid-1")
-	newer.SetResourceVersion("3")
-	tracker.rememberObservation(core.EventUpsert, tracker.projectObservation(newer), false, time.Time{})
-	close(release)
-	if events := <-done; len(events) != 0 {
-		t.Fatalf("stale snapshot emitted events: %+v", events)
+	check := tracker.Confirm(t.Context())
+	key := K8sKey{GVK: claimKind, Namespace: "work", Name: "disk", UID: "uid-1"}
+	if check.versions[key] != "2" || len(check.failures) != 0 || len(tracker.events) != 0 {
+		t.Fatalf("unexpected confirmation or emitted event: %+v", check)
 	}
-	evidence, ok := tracker.Evidence(keyFor(newer))
-	if !ok || evidence.Relationship.Object["field"] != "newer" {
-		t.Fatalf("newer observation was overwritten: %+v", evidence)
+	ledger := newExecutionLedger()
+	if ledger.caughtUp(check) {
+		t.Fatal("unseen live resource should block confirmation")
+	}
+	ledger.observe(resourceEvent(K8sKey{}, core.EventUpsert, observation{item: core.Item[K8sKey]{Key: key}, resourceVersion: "3"}))
+	if !ledger.caughtUp(check) || ledger.resources[key].resourceVersion != "3" {
+		t.Fatal("confirmation changed newer watch observation")
+	}
+}
+
+func TestWatchDropsAndLogsStaleEventThenResumes(t *testing.T) {
+	var watches atomic.Int32
+	var logs bytes.Buffer
+	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if req.URL.Query().Get("watch") != "true" {
+			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"100"},"items":[]}`)
+			return
+		}
+		if watches.Add(1) == 1 {
+			if rv := req.URL.Query().Get("resourceVersion"); rv != "100" {
+				t.Errorf("first watch from %q, want 100", rv)
+			}
+			for _, rv := range []string{"110", "105"} {
+				_, _ = fmt.Fprintf(w, "{\"type\":\"MODIFIED\",\"object\":%s}\n", strings.Replace(claim, `"resourceVersion":"2"`, `"resourceVersion":"`+rv+`"`, 1))
+			}
+			return
+		}
+		if rv := req.URL.Query().Get("resourceVersion"); rv != "110" {
+			t.Errorf("resumed watch from %q, want 110", rv)
+		}
+		_, _ = fmt.Fprintf(w, "{\"type\":\"MODIFIED\",\"object\":%s}\n", strings.Replace(claim, `"resourceVersion":"2"`, `"resourceVersion":"112"`, 1))
+		w.(http.Flusher).Flush()
+		<-req.Context().Done()
+	})
+	tracker.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := tracker.TrackRule(ctx, K8sRule{Namespace: "work", GVKs: []schema.GroupVersionKind{claimKind}}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := tracker.Start(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiveList(t, ctx, events)
+	receive(t, ctx, events, core.EventLookupDone)
+	if event := receive(t, ctx, events, core.EventUpsert); event.ResourceVersion != "110" {
+		t.Fatalf("first event = %+v", event)
+	}
+	receive(t, ctx, events, core.EventLookupDone)
+	if event := receive(t, ctx, events, core.EventUpsert); event.ResourceVersion != "112" {
+		t.Fatalf("resumed event = %+v", event)
+	}
+	cancel()
+	for range events {
+	}
+	if log := logs.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "incomingVersion=105 cursor=110") {
+		t.Fatalf("no stale event warning: %s", log)
 	}
 }
 
@@ -156,9 +203,8 @@ func TestFailedInitialListMarksRetryObjectsUnknown(t *testing.T) {
 	if gap := receive(t, ctx, events, core.EventGap); !gap.HistoryLost {
 		t.Fatalf("missing lost history: %+v", gap)
 	}
-	item := receive(t, ctx, events, core.EventUpsert).Item
-	evidence, ok := tracker.Evidence(item.Key)
-	if !ok || evidence.Baseline || !evidence.OriginUnknown {
+	evidence := receiveList(t, ctx, events).list.items[0].evidence
+	if evidence.Baseline || !evidence.OriginUnknown {
 		t.Fatalf("retry did not preserve unknown origin: %+v", evidence)
 	}
 }
@@ -195,9 +241,8 @@ func TestFailedInitialReadMarksRetryObjectUnknown(t *testing.T) {
 	if gap := receive(t, ctx, events, core.EventGap); !gap.HistoryLost {
 		t.Fatalf("missing lost history: %+v", gap)
 	}
-	item := receive(t, ctx, events, core.EventUpsert).Item
-	evidence, ok := tracker.Evidence(item.Key)
-	if !ok || evidence.Baseline || !evidence.OriginUnknown {
+	evidence := receive(t, ctx, events, core.EventUpsert).Evidence
+	if evidence.Baseline || !evidence.OriginUnknown {
 		t.Fatalf("retry did not preserve unknown origin: %+v", evidence)
 	}
 }
