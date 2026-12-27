@@ -2,6 +2,7 @@ package kubeburner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
+	storagev1 "k8s.io/api/storage/v1"
 )
 
 // trCheckFuncs maps TR IDs to their specific check functions.
@@ -109,8 +111,17 @@ type provisioner struct{}
 func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
 	if selection, ok := core.GetAs[clustercheck.SnapshotSelection](bag, "snapshot_selection"); ok && rc.Backend != nil && rc.Backend.SnapshotClass != "" {
 		// Pin the resolved class for the whole run through a private profile.
-		created, err := prepareVMStorage(ctx, selection)
+		created, err := prepareVMStorage(ctx, selection, rc.ExecutionID)
 		bag.Set("snapshot_storage_class", created)
+		if created != "" && rc.Resources != nil {
+			class := core.Resource{
+				Source: "kubernetes", APIVersion: storagev1.SchemeGroupVersion.String(),
+				Kind: "StorageClass", Name: created,
+			}
+			if trackErr := rc.Resources.TrackNamed(class); trackErr != nil {
+				err = errors.Join(err, fmt.Errorf("track storage class %s: %w", created, trackErr))
+			}
+		}
 		if err != nil {
 			if rc.Logger != nil {
 				rc.Logger.Error("kube-burner: storage setup failed", "storage_class", selection.StorageClass, "storage_profile", created, "err", err)
