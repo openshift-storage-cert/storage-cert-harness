@@ -11,9 +11,6 @@ import (
 type testProjector struct{}
 
 func (testProjector) Project(object *unstructured.Unstructured) *unstructured.Unstructured {
-	if object.GetKind() == "Secret" {
-		return nil
-	}
 	projected := &unstructured.Unstructured{Object: map[string]any{"field": object.Object["field"]}}
 	projected.SetGroupVersionKind(object.GroupVersionKind())
 	projected.SetName(object.GetName())

@@ -7,6 +7,7 @@ import (
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 const (
@@ -62,7 +63,7 @@ func (t *K8sTracker) projectObservation(object *unstructured.Unstructured) obser
 		annotations[cleanupWaitReasonAnnotation] = value
 	}
 	evidence := Evidence{Finalizers: slices.Clone(object.GetFinalizers()), Labels: labels, Annotations: annotations}
-	if t.projector != nil {
+	if t.projector != nil && object.GroupVersionKind() != (schema.GroupVersionKind{Version: "v1", Kind: "Secret"}) {
 		t.projectMu.Lock()
 		evidence.Relationship = t.projector.Project(object)
 		t.projectMu.Unlock()

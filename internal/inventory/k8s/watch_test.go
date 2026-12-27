@@ -76,7 +76,7 @@ func TestRelistDeletionPreservesEvidence(t *testing.T) {
 		case 2:
 			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"3","continue":"unfinished"},"items":[]}`)
 		default:
-			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"4"},"items":[]}`)
+			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"4"},"items":[{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"namespace":"work","name":"new","uid":"uid-2","resourceVersion":"4"}}]}`)
 		}
 	})
 	tracker.projector = testProjector{}
@@ -97,7 +97,11 @@ func TestRelistDeletionPreservesEvidence(t *testing.T) {
 	if record := execution.ledger.resources[first.list.items[0].item.Key]; record.item.State == core.StateDeleted {
 		t.Fatal("incomplete relist changed the ledger")
 	}
-	execution.applyList(receiveList(t, ctx, events))
+	relist := receiveList(t, ctx, events)
+	if len(relist.list.items) != 1 || !relist.list.items[0].evidence.OriginUnknown {
+		t.Fatalf("relist attributed an object created during lost history: %+v", relist)
+	}
+	execution.applyList(relist)
 	record := execution.ledger.resources[first.list.items[0].item.Key]
 	if record.item.State != core.StateDeleted || !record.evidence.Baseline || record.evidence.Relationship == nil ||
 		record.evidence.Relationship.Object["field"] != "relationship" {

@@ -33,7 +33,7 @@ func OpenCluster(ctx context.Context, cfg *rest.Config, logger *slog.Logger, pro
 	if err != nil {
 		return nil, err
 	}
-	if service == nil {
+	if nilImplementation(service) {
 		return nil, fmt.Errorf("discovery provider returned no service")
 	}
 	return &Cluster{client: client, discovery: service, workloads: workloads, logger: logger}, nil

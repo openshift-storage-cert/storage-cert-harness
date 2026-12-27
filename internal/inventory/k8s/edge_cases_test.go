@@ -152,18 +152,6 @@ func TestCollectionTakesAuthorityFromNamedWatch(t *testing.T) {
 	}
 }
 
-func TestFilteredListDoesNotProveDeletion(t *testing.T) {
-	scope := K8sKey{GVK: claimKind, Namespace: "work"}
-	key := K8sKey{GVK: claimKind, Namespace: "work", Name: "disk", UID: "uid"}
-	execution := &ExecutionInventory{id: "attempt", ledger: newExecutionLedger()}
-	item := observation{item: core.Item[K8sKey]{Key: key}, resourceVersion: "100"}
-	execution.applyList(Observation{Scope: scope, ResourceVersion: "100", list: &scopeList{filtered: true, items: []observation{item}}})
-	execution.applyList(Observation{Scope: scope, ResourceVersion: "110", list: &scopeList{filtered: true}})
-	if record := execution.ledger.resources[key]; record.item.State == core.StateDeleted {
-		t.Fatalf("filtered list tombstoned a resource that may still exist: %+v", record)
-	}
-}
-
 func TestPreTeardownTimeoutDoesNotAffectFinalCleanup(t *testing.T) {
 	key := K8sKey{GVK: claimKind, Namespace: "work", Name: "disk", UID: "uid"}
 	tracker := &edgeTracker{check: confirmation{versions: map[K8sKey]string{key: "110"}}}

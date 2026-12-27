@@ -34,8 +34,7 @@ type Observation struct {
 }
 
 type scopeList struct {
-	items    []observation
-	filtered bool
+	items []observation
 }
 
 type confirmation struct {
@@ -48,8 +47,8 @@ func (t *K8sTracker) Confirm(ctx context.Context) confirmation {
 	scopes := slices.Collect(maps.Values(t.targets))
 	scopes = slices.DeleteFunc(scopes, func(scope target) bool {
 		collection := K8sKey{GVK: scope.key.GVK, Namespace: scope.key.Namespace}
-		broad, exists := t.targets[collection]
-		return scope.key.Name != "" && exists && broad.labels == ""
+		_, exists := t.targets[collection]
+		return scope.key.Name != "" && exists
 	})
 	t.mu.Unlock()
 	type result struct {
@@ -99,7 +98,7 @@ func (t *K8sTracker) list(ctx context.Context, s target, project bool) ([]observ
 		return page, nil
 	})
 	pages.FullListIfExpired = false
-	err := pages.EachListItem(ctx, metav1.ListOptions{Limit: 250, FieldSelector: s.selector, LabelSelector: s.labels}, func(raw runtime.Object) error {
+	err := pages.EachListItem(ctx, metav1.ListOptions{Limit: 250, FieldSelector: s.selector}, func(raw runtime.Object) error {
 		item, ok := raw.(*unstructured.Unstructured)
 		if !ok {
 			return fmt.Errorf("unexpected Kubernetes list item %T", raw)
@@ -132,45 +131,29 @@ func (s target) matches(item *unstructured.Unstructured) (bool, error) {
 func (t *K8sTracker) follow(ctx context.Context, scope target) {
 	version := ""
 	firstRead := scope.key.Name != ""
+	initialized := false
 	for ctx.Err() == nil {
 		if firstRead {
-			item, found, err := read(ctx, scope)
-			if err != nil {
-				historyLost := scope.baseline
-				scope.baselineUnknown = scope.baselineUnknown || scope.baseline
-				scope.baseline = false
-				t.gap(ctx, scope, err, historyLost)
+			if err := t.readInitial(ctx, scope); err != nil {
+				t.initialLookupFailed(ctx, &scope, err)
 				retry(ctx)
 				continue
-			}
-			if found {
-				observed := t.projectObservation(item)
-				observed.evidence.OriginUnknown = scope.baselineUnknown
-				observed.evidence.Baseline = scope.baseline
-				t.emit(ctx, resourceEvent(scope.key, core.EventUpsert, observed))
-			} else if scope.key.UID != "" {
-				t.emit(ctx, resourceEvent(scope.key, core.EventDelete, observation{item: core.Item[K8sKey]{Key: scope.key}}))
 			}
 			firstRead = false
 		}
 		if version == "" {
-			items, rv, err := t.list(ctx, scope, true)
+			rv, err := t.relist(ctx, scope)
 			if err != nil {
-				historyLost := scope.baseline
-				scope.baselineUnknown = scope.baselineUnknown || scope.baseline
-				scope.baseline = false
-				t.gap(ctx, scope, err, historyLost)
+				if !initialized {
+					t.initialLookupFailed(ctx, &scope, err)
+				} else {
+					t.gap(ctx, scope, err, false)
+				}
 				retry(ctx)
 				continue
 			}
-			for i := range items {
-				items[i].evidence.Baseline = scope.baseline
-				items[i].evidence.OriginUnknown = scope.baselineUnknown
-			}
-			if !t.emit(ctx, Observation{Scope: scope.key, ResourceVersion: rv, list: &scopeList{items: items, filtered: scope.labels != ""}}) {
-				return
-			}
 			version = rv
+			initialized = true
 			scope.baseline, scope.baselineUnknown = false, false
 		}
 		err := t.watch(ctx, scope, &version)
@@ -181,6 +164,7 @@ func (t *K8sTracker) follow(ctx context.Context, scope target) {
 			historyLost := apierrors.IsResourceExpired(err) || apierrors.IsGone(err) || errors.Is(err, errInvalidEvent)
 			if historyLost {
 				version = ""
+				scope.baselineUnknown = true
 			}
 			t.gap(ctx, scope, err, historyLost)
 		}
@@ -188,12 +172,48 @@ func (t *K8sTracker) follow(ctx context.Context, scope target) {
 	}
 }
 
+func (t *K8sTracker) readInitial(ctx context.Context, scope target) error {
+	item, found, err := read(ctx, scope)
+	if err != nil {
+		return err
+	}
+	if found {
+		observed := t.projectObservation(item)
+		observed.evidence.OriginUnknown = scope.baselineUnknown
+		observed.evidence.Baseline = scope.baseline
+		t.emit(ctx, resourceEvent(scope.key, core.EventUpsert, observed))
+	} else if scope.key.UID != "" {
+		t.emit(ctx, resourceEvent(scope.key, core.EventDelete, observation{item: core.Item[K8sKey]{Key: scope.key}}))
+	}
+	return nil
+}
+
+func (t *K8sTracker) relist(ctx context.Context, scope target) (string, error) {
+	items, version, err := t.list(ctx, scope, true)
+	if err != nil {
+		return "", err
+	}
+	for i := range items {
+		items[i].evidence.Baseline = scope.baseline
+		items[i].evidence.OriginUnknown = scope.baselineUnknown
+	}
+	if !t.emit(ctx, Observation{Scope: scope.key, ResourceVersion: version, list: &scopeList{items: items}}) {
+		return "", ctx.Err()
+	}
+	return version, nil
+}
+
+func (t *K8sTracker) initialLookupFailed(ctx context.Context, scope *target, err error) {
+	scope.baseline, scope.baselineUnknown = false, true
+	t.gap(ctx, *scope, err, true)
+}
+
 var errInvalidEvent = errors.New("invalid watch observation")
 
 func (t *K8sTracker) watch(ctx context.Context, scope target, version *string) error {
 	timeout := int64(90)
 	stream, err := scope.client.Watch(ctx, metav1.ListOptions{
-		FieldSelector: scope.selector, LabelSelector: scope.labels, ResourceVersion: *version, AllowWatchBookmarks: true, TimeoutSeconds: &timeout,
+		FieldSelector: scope.selector, ResourceVersion: *version, AllowWatchBookmarks: true, TimeoutSeconds: &timeout,
 	})
 	if err != nil {
 		return err
@@ -255,14 +275,6 @@ func (t *K8sTracker) applyWatchEvent(ctx context.Context, scope target, kind wat
 	case watch.Added, watch.Modified:
 		eventType = core.EventUpsert
 	case watch.Deleted:
-		if scope.labels != "" {
-			check := scope
-			check.key = keyFor(item)
-			_, found, err := read(ctx, check)
-			if err != nil || found {
-				return err
-			}
-		}
 		eventType = core.EventDelete
 	default:
 		return errInvalidEvent

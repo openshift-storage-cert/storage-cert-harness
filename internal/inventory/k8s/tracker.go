@@ -17,10 +17,18 @@ import (
 	"k8s.io/client-go/dynamic"
 )
 
+const eventBufferSize = 64
+
+type ExecutionTracker interface {
+	Start(context.Context) (<-chan Observation, error)
+	TrackObject(context.Context, K8sKey) error
+	TrackRule(context.Context, K8sRule) error
+	Confirm(context.Context) confirmation
+}
+
 type K8sRule struct {
 	Namespace string
 	GVKs      []schema.GroupVersionKind
-	Selector  string
 }
 
 type RelationshipProjector interface {
@@ -43,7 +51,6 @@ type target struct {
 	key             K8sKey
 	client          dynamic.ResourceInterface
 	selector        string
-	labels          string
 	baseline        bool
 	baselineUnknown bool
 }
@@ -68,7 +75,7 @@ var _ ExecutionTracker = (*K8sTracker)(nil)
 
 func NewTracker(client dynamic.Interface, mapper meta.RESTMapper, projector RelationshipProjector, labels ...string) *K8sTracker {
 	return &K8sTracker{
-		client: client, mapper: mapper, projector: projector, labels: append([]string(nil), labels...), events: make(chan Observation, 64), logger: slog.Default(),
+		client: client, mapper: mapper, projector: projector, labels: append([]string(nil), labels...), events: make(chan Observation, eventBufferSize), logger: slog.Default(),
 		targets: make(map[K8sKey]target),
 	}
 }
@@ -108,7 +115,7 @@ func (t *K8sTracker) TrackRule(ctx context.Context, rule K8sRule) error {
 		if err != nil {
 			return err
 		}
-		scopes = append(scopes, target{key: key, client: client, labels: rule.Selector})
+		scopes = append(scopes, target{key: key, client: client})
 	}
 	return t.register(ctx, scopes...)
 }

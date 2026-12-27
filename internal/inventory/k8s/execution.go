@@ -24,13 +24,6 @@ type DiscoveryService interface {
 	Close(context.Context) error
 }
 
-type ExecutionTracker interface {
-	Start(context.Context) (<-chan Observation, error)
-	TrackObject(context.Context, K8sKey) error
-	TrackRule(context.Context, K8sRule) error
-	Confirm(context.Context) confirmation
-}
-
 type ExecutionInventory struct {
 	id      string
 	label   string
@@ -51,7 +44,7 @@ type ExecutionInventory struct {
 }
 
 func BeginExecution(ctx context.Context, tracker ExecutionTracker, id string, names []string, discovery DiscoveryService, label string, available ...WorkloadDiscovery) (*ExecutionInventory, error) {
-	if id == "" || len(names) == 0 || tracker == nil || (reflect.ValueOf(tracker).Kind() == reflect.Pointer && reflect.ValueOf(tracker).IsNil()) || discovery == nil {
+	if id == "" || len(names) == 0 || nilImplementation(tracker) || nilImplementation(discovery) {
 		return nil, fmt.Errorf("execution requires inventory tracking, discovery, and workload namespaces")
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -61,7 +54,7 @@ func BeginExecution(ctx context.Context, tracker ExecutionTracker, id string, na
 		workload: map[string]struct{}{}, changed: make(chan struct{}),
 	}
 	brain := discovery.Brain(e)
-	if brain == nil {
+	if nilImplementation(brain) {
 		cancel()
 		return nil, fmt.Errorf("discovery service returned no inventory brain")
 	}
@@ -89,6 +82,11 @@ func BeginExecution(ctx context.Context, tracker ExecutionTracker, id string, na
 		return nil, err
 	}
 	return e, nil
+}
+
+func nilImplementation(value any) bool {
+	rv := reflect.ValueOf(value)
+	return !rv.IsValid() || (rv.Kind() == reflect.Pointer && rv.IsNil())
 }
 
 func (e *ExecutionInventory) configureNamespace(name string, kinds []schema.GroupVersionKind) error {
@@ -163,16 +161,13 @@ func (e *ExecutionInventory) consume(events <-chan Observation) {
 
 func (e *ExecutionInventory) applyList(event Observation) {
 	scope := event.Scope
-	if scope.Name == "" && !event.list.filtered {
+	if scope.Name == "" {
 		e.ledger.collections[scope] = true
 	}
 	present := make(map[K8sKey]struct{}, len(event.list.items))
 	for _, item := range event.list.items {
 		present[item.item.Key] = struct{}{}
 		e.observe(resourceEvent(scope, core.EventUpsert, item))
-	}
-	if event.list.filtered {
-		return
 	}
 	for key, record := range e.ledger.resources {
 		if _, found := present[key]; !found && record.observed && e.ledger.covers(record, scope) {
@@ -197,6 +192,9 @@ func (e *ExecutionInventory) observe(event Observation) {
 	key := event.Item.Key
 	record := e.ledger.resources[key]
 	if record.evidence.Baseline {
+		if key.GVK == namespaceKind && e.labelled(record.evidence) {
+			e.reconcileOwnership()
+		}
 		return
 	}
 	if !record.owned && e.owns(key, record) {
@@ -236,7 +234,7 @@ func (e *ExecutionInventory) owns(key K8sKey, record resourceRecord) bool {
 			latest = namespace
 		}
 	}
-	return latest.owned
+	return latest.owned || (latest.observed && e.labelled(latest.evidence))
 }
 
 func (e *ExecutionInventory) labelled(evidence Evidence) bool {

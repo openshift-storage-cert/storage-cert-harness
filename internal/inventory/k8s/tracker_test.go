@@ -96,6 +96,68 @@ func TestNamedTracking(t *testing.T) {
 	}
 }
 
+func TestCollectionTracksPVCsAcrossLabelValues(t *testing.T) {
+	const pvc = `{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"namespace":"work","name":%q,"uid":%q,"resourceVersion":%q,"labels":{"app":%q}}}`
+	labelChanged := make(chan struct{})
+	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
+		query := req.URL.Query()
+		if query.Has("labelSelector") {
+			t.Errorf("unexpected label selector in %s", req.URL.RawQuery)
+			http.Error(w, "unexpected label selector", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if query.Get("watch") != "true" {
+			fio := fmt.Sprintf(pvc, "data-fio", "uid-fio", "2", "fio")
+			_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, fio)
+			return
+		}
+		virtbench := fmt.Sprintf(pvc, "data-vb", "uid-vb", "3", "virtbench")
+		_, _ = fmt.Fprintf(w, "{\"type\":\"ADDED\",\"object\":%s}\n", virtbench)
+		w.(http.Flusher).Flush()
+		select {
+		case <-labelChanged:
+		case <-req.Context().Done():
+			return
+		}
+		relabelled := fmt.Sprintf(pvc, "data-fio", "uid-fio", "4", "other")
+		_, _ = fmt.Fprintf(w, "{\"type\":\"MODIFIED\",\"object\":%s}\n", relabelled)
+		w.(http.Flusher).Flush()
+		<-req.Context().Done()
+	})
+	tracker.labels = []string{"app"}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := tracker.TrackRule(ctx, K8sRule{Namespace: "work", GVKs: []schema.GroupVersionKind{claimKind}}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := tracker.Start(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := receiveList(t, ctx, events)
+	if len(listed.list.items) != 1 {
+		t.Fatalf("unexpected list: %+v", listed)
+	}
+	fio := resourceEvent(K8sKey{}, core.EventUpsert, listed.list.items[0])
+	receive(t, ctx, events, core.EventLookupDone)
+	virtbench := receive(t, ctx, events, core.EventUpsert)
+	for _, expected := range []struct {
+		event Observation
+		name  string
+		label string
+	}{{fio, "data-fio", "fio"}, {virtbench, "data-vb", "virtbench"}} {
+		if expected.event.Key.Name != expected.name || expected.event.Evidence.Labels["app"] != expected.label {
+			t.Fatalf("expected %s with app=%s, got %+v", expected.name, expected.label, expected.event)
+		}
+	}
+	close(labelChanged)
+	updated := receive(t, ctx, events, core.EventUpsert)
+	if updated.Key != fio.Key || updated.Evidence.Labels["app"] != "other" {
+		t.Fatalf("expected PVC %v to remain observed with app=other, got %+v", fio.Key, updated)
+	}
+}
+
 func TestRuleBaselineAndExpiredWatchGap(t *testing.T) {
 	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

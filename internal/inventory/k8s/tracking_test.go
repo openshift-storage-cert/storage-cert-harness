@@ -8,7 +8,10 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
 
-type failingTracker struct{ err error }
+type failingTracker struct {
+	err   error
+	calls int
+}
 
 type emptyDiscovery struct{}
 
@@ -17,8 +20,11 @@ func (emptyDiscovery) Brain(EvidenceReader) core.Brain[K8sKey] { return nil }
 func (emptyDiscovery) Close(context.Context) error             { return nil }
 
 func (*failingTracker) Start(context.Context) (<-chan Observation, error) { return nil, nil }
-func (t *failingTracker) TrackObject(context.Context, K8sKey) error       { return t.err }
-func (*failingTracker) TrackRule(context.Context, K8sRule) error          { return nil }
+func (t *failingTracker) TrackObject(context.Context, K8sKey) error {
+	t.calls++
+	return t.err
+}
+func (*failingTracker) TrackRule(context.Context, K8sRule) error { return nil }
 func (*failingTracker) Confirm(context.Context) confirmation {
 	return confirmation{}
 }
@@ -30,6 +36,13 @@ func TestBeginExecutionRejectsNilTracker(t *testing.T) {
 	}
 }
 
+func TestBeginExecutionRejectsNilDiscovery(t *testing.T) {
+	var discovery *emptyDiscovery
+	if _, err := BeginExecution(t.Context(), &failingTracker{}, "attempt", []string{"work"}, discovery, ""); err == nil {
+		t.Fatal("expected an error for a nil discovery service")
+	}
+}
+
 func TestTrackingGapsAndRetry(t *testing.T) {
 	key := K8sKey{Name: "volume"}
 	tracker := &failingTracker{err: errors.New("unavailable")}
@@ -38,8 +51,8 @@ func TestTrackingGapsAndRetry(t *testing.T) {
 		t.Fatal("tracking failure did not record a gap")
 	}
 	tracker.err = nil
-	if err := execution.ledger.track(t.Context(), tracker, key); err != nil || !execution.ledger.blocked() {
-		t.Fatalf("tracking retry: %v", err)
+	if err := execution.ledger.track(t.Context(), tracker, key); err != nil || !execution.ledger.blocked() || tracker.calls != 2 {
+		t.Fatalf("tracking retry: %v (tracker calls: %d)", err, tracker.calls)
 	}
 	execution.ledger.status(core.Event[K8sKey]{Type: core.EventLookupDone, Key: key})
 	if execution.ledger.blocked() || len(execution.ledger.gaps()) != 0 {

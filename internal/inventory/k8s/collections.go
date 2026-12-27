@@ -75,6 +75,7 @@ func DiscoverWorkloadKinds(ctx context.Context, cfg *rest.Config, logger *slog.L
 				if resource.Kind == kind.Kind && !strings.Contains(resource.Name, "/") {
 					if !resource.Namespaced {
 						result.Gaps = append(result.Gaps, fmt.Sprintf("discover %s: expected namespaced resource", kind))
+						break
 					}
 					found = true
 					break
