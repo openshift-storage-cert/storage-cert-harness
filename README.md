@@ -99,20 +99,14 @@ make build
 `thresholds.json` is supplied with the repository inputs and is passed at run
 time via `--thresholds <path>` or `HARNESS_THRESHOLDS`.
 
-### Preflight checks
-
-Use the same catalog, plan, and backend options as the intended run:
+### Run a single plan with Make
 
 ```sh
-./bin/harness preflight --catalog catalog.json --plan plans/level3-internal-minimal.yaml \
-                       --backends backends.example.yaml
+make run-tr-virt-010-vm-snapshot-smoke KUBECONFIG=/path/to/tlvbm-kubeconfig BACKEND=tlvbm
 ```
 
-Preflight prints one `[PASS]`, `[FAIL]`, or `[SKIP]` line per check, followed by
-`Preflight summary: N PASS, N FAIL, N SKIP`. Skipped checks include a reason,
-such as replay mode or a missing CLI needed to query the cluster. Independent
-checks continue after failures. Any failed check makes the command exit non-zero;
-skips alone do not. Invalid input files also exit non-zero before checks run.
+For all plan targets, execution modes, and preflight options, see the
+[runner guide](ci/scripts/run-harness/README.md#run-a-single-plan-with-make).
 
 ### Run artifacts
 
@@ -235,22 +229,25 @@ If your change touches paths that **trigger** CI live smoke (`cmd/`, `internal/`
 `catalog.json`, `Containerfile`, image/tool pins, etc. — **not** `vendor/` or
 `go.mod` alone), you **must** run the smoke plan at least **once** on a
 **dedicated lab cluster you control** (not the CI edge cluster) before you rely on
-upstream CI:
+upstream CI.
 
-Full guide: [`docs/smoke-testing.md`](docs/smoke-testing.md).
+On a fresh checkout, run `make image-build-local` first. It builds the harness
+image and writes `work/local-image-ref`, which `make run-harness-smoke` requires.
 
 ```sh
-make build
 make image-build-local
-cp /path/to/kubeconfig work/kubeconfig
-make smoke-ci KUBECONFIG=work/kubeconfig
+make prepare-smoke-env
+make run-harness-smoke KUBECONFIG=/path/to/kubeconfig
 ```
 
-Use the same plan as CI: `plans/harness-smoke-plan.yaml`. Staged backends come
-from `ci/config/smoke/` unless you keep a gitignored `work/backends.local.yaml`.
-Set `BACKEND=` to match your backend name. When CI live smoke is
-enabled, see [`docs/contributing.md`](docs/contributing.md) for on-demand re-runs
-(`/run-live-smoke`, GitHub Actions UI, or `gh pr comment`).
+`make run-harness-smoke` uses `plans/harness-smoke-plan.yaml` with the staged
+smoke thresholds and takes a cluster lease to prevent overlapping runs. Staged
+backends come from `ci/config/smoke/` unless you keep a gitignored
+`work/backends.local.yaml`. Set `BACKEND=` to match your backend name.
+For setup and troubleshooting, see the [smoke-testing guide](docs/smoke-testing.md).
+
+When CI live smoke is enabled, see [`docs/contributing.md`](docs/contributing.md)
+for on-demand re-runs (`/run-live-smoke`, GitHub Actions UI, or `gh pr comment`).
 
 ### Report metrics
 

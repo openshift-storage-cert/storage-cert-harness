@@ -56,6 +56,8 @@ cover:
 run-example: build
 	$(BINARY) run --catalog examples/catalog.example.json --thresholds thresholds.example.json --partner-level 3
 
+include ci/scripts/run-harness/plans.mk
+
 ci:
 	./ci/scripts/ci.sh
 
@@ -99,7 +101,7 @@ image-build-local:
 prepare-smoke-env clean-smoke-env smoke-env smoke-ci:
 	$(MAKE) --no-print-directory -f $(RUN_HARNESS_MK) $@
 
-# Run the live harness smoke plan; override KUBECONFIG to use another kubeconfig.
+# Run the smoke plan with the local image and a cluster lease that prevents overlapping smoke runs.
 run-harness-smoke:
 	$(MAKE) --no-print-directory -f $(RUN_HARNESS_MK) run-harness-smoke \
 		KUBECONFIG="$(or $(KUBECONFIG),work/kubeconfig)"
