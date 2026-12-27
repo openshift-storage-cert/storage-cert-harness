@@ -109,7 +109,11 @@ _ci_log_start_tee() {
 	local log="$1"
 	_ci_log_bind_out_fd
 	# Tee must write to the saved fd: after a prior tee, fd 1 is a pipe, not the terminal.
-	exec > >(tee -a "${log}" >&"${_ci_log_out_fd}") 2>&1
+	exec > >(
+		# Keep the log open for cleanup messages after an interrupt.
+		trap '' INT TERM
+		tee -a "${log}" >&"${_ci_log_out_fd}"
+	) 2>&1
 	_ci_log_tee=1
 }
 

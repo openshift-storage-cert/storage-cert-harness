@@ -31,8 +31,6 @@ smoke_cluster_lease_oc_args() {
 	_out=()
 	if [[ -n "${SMOKE_CLUSTER_LEASE_KUBECONFIG:-}" ]]; then
 		_out+=(--kubeconfig "${SMOKE_CLUSTER_LEASE_KUBECONFIG}")
-	elif [[ -n "${KUBECONFIG:-}" ]]; then
-		_out+=(--kubeconfig "${KUBECONFIG}")
 	fi
 	if [[ "${KUBECTL_INSECURE_SKIP_TLS_VERIFY:-false}" == "true" ]]; then
 		_out+=(--insecure-skip-tls-verify=true)
@@ -48,6 +46,10 @@ smoke_cluster_lease_run_id() {
 		echo "${HARNESS_SMOKE_LEASE_RUN_ID}"
 		return
 	fi
+	smoke_cluster_lease_local_run_id
+}
+
+smoke_cluster_lease_local_run_id() {
 	echo "local-$(whoami)-$(date +%s)-$$-${RANDOM}"
 }
 
@@ -165,24 +167,12 @@ smoke_cluster_lease_ensure_namespace() {
 	smoke_cluster_lease_die "smoke lease: namespace ${SMOKE_CLUSTER_LEASE_NAMESPACE} is missing and could not be created (${err}). Create it once with cluster admin or grant namespace create."
 }
 
-smoke_cluster_lease_exists() {
-	local oc_args=()
-	smoke_cluster_lease_oc_args oc_args
-	oc "${oc_args[@]}" get lease "${SMOKE_CLUSTER_LEASE_NAME}" \
-		-n "${SMOKE_CLUSTER_LEASE_NAMESPACE}" >/dev/null 2>&1
-}
-
-smoke_cluster_lease_field() {
-	local jsonpath="$1"
+smoke_cluster_lease_holder() {
 	local oc_args=()
 	smoke_cluster_lease_oc_args oc_args
 	oc "${oc_args[@]}" get lease "${SMOKE_CLUSTER_LEASE_NAME}" \
 		-n "${SMOKE_CLUSTER_LEASE_NAMESPACE}" \
-		-o "jsonpath=${jsonpath}" 2>/dev/null || true
-}
-
-smoke_cluster_lease_holder() {
-	smoke_cluster_lease_field '{.spec.holderIdentity}'
+		-o 'jsonpath={.spec.holderIdentity}' 2>/dev/null || true
 }
 
 smoke_cluster_lease_require_jq() {
@@ -194,7 +184,7 @@ smoke_cluster_lease_fetch_json() {
 	local oc_args=()
 	smoke_cluster_lease_oc_args oc_args
 	oc "${oc_args[@]}" get lease "${SMOKE_CLUSTER_LEASE_NAME}" \
-		-n "${SMOKE_CLUSTER_LEASE_NAMESPACE}" -o json
+		-n "${SMOKE_CLUSTER_LEASE_NAMESPACE}" -o json "$@"
 }
 
 smoke_cluster_lease_verify_holder_json() {
@@ -214,11 +204,10 @@ smoke_cluster_lease_verify_holder_json() {
 }
 
 smoke_cluster_lease_is_expired() {
-	local holder renew duration renew_epoch now_epoch
-	holder="$(smoke_cluster_lease_holder)"
-	[[ -n "${holder}" ]] || return 0
-	renew="$(smoke_cluster_lease_field '{.spec.renewTime}')"
-	duration="$(smoke_cluster_lease_field '{.spec.leaseDurationSeconds}')"
+	local json="$1"
+	local renew duration renew_epoch now_epoch
+	renew="$(jq -r '.spec.renewTime // .spec.acquireTime // ""' <<<"${json}")"
+	duration="$(jq -r '.spec.leaseDurationSeconds // ""' <<<"${json}")"
 	[[ -n "${renew}" && -n "${duration}" ]] || return 0
 	renew_epoch="$(date -u -d "${renew}" +%s 2>/dev/null || echo 0)"
 	now_epoch="$(date -u +%s)"
@@ -282,10 +271,11 @@ smoke_cluster_lease_apply_metadata() {
 	updated="$(jq \
 		--arg run_id "${run_id}" \
 		--arg label_key "${SMOKE_CLUSTER_LEASE_LABEL_KEY}" \
+		--arg ann_prefix "${SMOKE_CLUSTER_LEASE_ANNOT_PREFIX}" \
 		--argjson new_anns "${ann_obj}" \
 		'.metadata.labels["app.kubernetes.io/managed-by"] = "storage-cert-harness" |
 		.metadata.labels[$label_key] = $run_id |
-		.metadata.annotations = ((.metadata.annotations // {}) + $new_anns)' <<<"${json}")"
+		.metadata.annotations = ((.metadata.annotations // {} | with_entries(select(.key | startswith($ann_prefix) | not))) + $new_anns)' <<<"${json}")"
 	set +e
 	err="$(printf '%s' "${updated}" | oc "${oc_args[@]}" replace -f - 2>&1)"
 	st=$?
@@ -327,71 +317,13 @@ smoke_cluster_lease_renew_heartbeat() {
 }
 
 smoke_cluster_lease_delete_lease() {
+	local resource_version="$1"
 	local oc_args=()
 	smoke_cluster_lease_oc_args oc_args
-	oc "${oc_args[@]}" delete lease "${SMOKE_CLUSTER_LEASE_NAME}" \
-		-n "${SMOKE_CLUSTER_LEASE_NAMESPACE}" \
-		--ignore-not-found >/dev/null
-}
-
-smoke_cluster_lease_create() {
-	local run_id="$1"
-	local plan_name="${2:-harness-smoke}"
-	local plan_file="${3:-plans/harness-smoke-plan.yaml}"
-	local oc_args=()
-	smoke_cluster_lease_oc_args oc_args
-
-	local manifest create_err holder
-	manifest="$(smoke_cluster_lease_render_template "${run_id}")"
-	local create_status=0
-	set +e
-	create_err="$(printf '%s\n' "${manifest}" | oc "${oc_args[@]}" create -f - 2>&1)"
-	create_status=$?
-	set -e
-	if [[ "${create_status}" -eq 0 ]]; then
-		export SMOKE_CLUSTER_LEASE_HELD=1
-		if ! smoke_cluster_lease_mark_held_and_refresh "${run_id}" "${plan_name}" "${plan_file}"; then
-			smoke_cluster_lease_abort_partial_acquire
-			smoke_cluster_lease_die "smoke lease: post-create refresh failed"
-		fi
-		return 0
-	fi
-
-	if smoke_cluster_lease_exists; then
-		holder="$(smoke_cluster_lease_holder)"
-		if [[ -z "${holder}" ]] || smoke_cluster_lease_is_expired; then
-			echo "smoke lease: replacing expired or empty lease (prior holder=${holder:-<empty>})"
-			smoke_cluster_lease_delete_lease
-			manifest="$(smoke_cluster_lease_render_template "${run_id}")"
-			set +e
-			create_err="$(printf '%s\n' "${manifest}" | oc "${oc_args[@]}" create -f - 2>&1)"
-			create_status=$?
-			set -e
-			if [[ "${create_status}" -ne 0 ]]; then
-				smoke_cluster_lease_die "smoke lease: recreate after expiry failed: ${create_err}"
-			fi
-			export SMOKE_CLUSTER_LEASE_HELD=1
-			if ! smoke_cluster_lease_mark_held_and_refresh "${run_id}" "${plan_name}" "${plan_file}"; then
-				smoke_cluster_lease_abort_partial_acquire
-				smoke_cluster_lease_die "smoke lease: post-recreate refresh failed"
-			fi
-			return 0
-		fi
-		if [[ "${holder}" != "${run_id}" ]]; then
-			smoke_cluster_lease_busy "${holder}"
-		fi
-		export SMOKE_CLUSTER_LEASE_HELD=1
-		if ! smoke_cluster_lease_mark_held_and_refresh "${run_id}" "${plan_name}" "${plan_file}"; then
-			smoke_cluster_lease_abort_partial_acquire
-			smoke_cluster_lease_die "smoke lease: refresh failed for existing lease"
-		fi
-		return 0
-	fi
-
-	if [[ -n "${create_err}" ]]; then
-		smoke_cluster_lease_die "smoke lease: create failed: ${create_err}"
-	fi
-	smoke_cluster_lease_die "smoke lease: create failed (unknown error)"
+	local endpoint="/apis/coordination.k8s.io/v1/namespaces/${SMOKE_CLUSTER_LEASE_NAMESPACE}/leases/${SMOKE_CLUSTER_LEASE_NAME}"
+	local options
+	options="$(jq -cn --arg version "${resource_version}" '{apiVersion: "v1", kind: "DeleteOptions", preconditions: {resourceVersion: $version}}')"
+	oc "${oc_args[@]}" delete --raw "${endpoint}" -f - <<<"${options}"
 }
 
 smoke_cluster_lease_acquire() {
@@ -404,33 +336,45 @@ smoke_cluster_lease_acquire() {
 	fi
 
 	command -v oc >/dev/null 2>&1 || smoke_cluster_lease_die "oc is required for cluster smoke lease"
+	smoke_cluster_lease_require_jq
 
-	local run_id holder
-	run_id="$(smoke_cluster_lease_run_id)"
+	local run_id json holder manifest err now updated
+	local oc_args=()
+	smoke_cluster_lease_oc_args oc_args
+	run_id="${3:-$(smoke_cluster_lease_run_id)}"
 	export SMOKE_CLUSTER_LEASE_HOLDER_IDENTITY="${run_id}"
 
 	echo "smoke lease: acquiring ${SMOKE_CLUSTER_LEASE_NAME} in ${SMOKE_CLUSTER_LEASE_NAMESPACE} (holder=${run_id})"
 	smoke_cluster_lease_ensure_namespace
 
-	if smoke_cluster_lease_exists; then
-		holder="$(smoke_cluster_lease_holder)"
-		if [[ -n "${holder}" && "${holder}" != "${run_id}" ]]; then
-			if smoke_cluster_lease_is_expired; then
-				echo "smoke lease: holder ${holder} expired; replacing lease"
-				smoke_cluster_lease_delete_lease
-				smoke_cluster_lease_create "${run_id}" "${plan_name}" "${plan_file}"
-			else
-				smoke_cluster_lease_busy "${holder}"
-			fi
-		else
-			export SMOKE_CLUSTER_LEASE_HELD=1
-			if ! smoke_cluster_lease_mark_held_and_refresh "${run_id}" "${plan_name}" "${plan_file}"; then
-				smoke_cluster_lease_abort_partial_acquire
-				smoke_cluster_lease_die "smoke lease: refresh failed"
-			fi
+	json="$(smoke_cluster_lease_fetch_json --ignore-not-found)" || smoke_cluster_lease_die "smoke lease: unable to read Lease"
+	if [[ -z "${json}" ]]; then
+		manifest="$(smoke_cluster_lease_render_template "${run_id}")"
+		if ! err="$(oc "${oc_args[@]}" create -f - <<<"${manifest}" 2>&1)"; then
+			json="$(smoke_cluster_lease_fetch_json --ignore-not-found)" || smoke_cluster_lease_die "smoke lease: create failed: ${err}"
+			[[ -n "${json}" ]] || smoke_cluster_lease_die "smoke lease: create failed: ${err}"
 		fi
-	else
-		smoke_cluster_lease_create "${run_id}" "${plan_name}" "${plan_file}"
+	fi
+
+	if [[ -n "${json}" ]]; then
+		holder="$(jq -r '.spec.holderIdentity // ""' <<<"${json}")"
+		if [[ -n "${holder}" ]] && ! smoke_cluster_lease_is_expired "${json}"; then
+			smoke_cluster_lease_busy "${holder}"
+		fi
+
+		echo "smoke lease: taking over expired or empty Lease (prior holder=${holder:-<empty>})"
+		now="$(smoke_cluster_lease_api_time_now)"
+		updated="$(jq --arg run_id "${run_id}" --arg now "${now}" --argjson dur "${SMOKE_CLUSTER_LEASE_DURATION_SECONDS}" \
+			'.spec.holderIdentity = $run_id | .spec.acquireTime = $now | .spec.renewTime = $now |
+			.spec.leaseDurationSeconds = $dur | .spec.leaseTransitions = ((.spec.leaseTransitions // 0) + 1)' <<<"${json}")"
+		if ! err="$(oc "${oc_args[@]}" replace -f - <<<"${updated}" 2>&1)"; then
+			smoke_cluster_lease_die "smoke lease: takeover failed: ${err}"
+		fi
+	fi
+
+	if ! smoke_cluster_lease_mark_held_and_refresh "${run_id}" "${plan_name}" "${plan_file}"; then
+		smoke_cluster_lease_abort_partial_acquire
+		smoke_cluster_lease_die "smoke lease: refresh failed"
 	fi
 
 	echo "smoke lease: acquired (renew every ${SMOKE_CLUSTER_LEASE_RENEW_INTERVAL_SECONDS}s)"
@@ -441,8 +385,6 @@ smoke_cluster_lease_release() {
 		return 0
 	fi
 
-	local oc_args=()
-	smoke_cluster_lease_oc_args oc_args
 	local json rv err st
 	smoke_cluster_lease_require_jq
 	set +e
@@ -466,26 +408,7 @@ smoke_cluster_lease_release() {
 	}
 
 	echo "smoke lease: releasing ${SMOKE_CLUSTER_LEASE_NAME} (resourceVersion=${rv})"
-	set +e
-	if oc delete --help 2>&1 | grep -q 'resource-version'; then
-		err="$(oc "${oc_args[@]}" delete lease "${SMOKE_CLUSTER_LEASE_NAME}" \
-			-n "${SMOKE_CLUSTER_LEASE_NAMESPACE}" \
-			--resource-version="${rv}" 2>&1)"
-		st=$?
-	else
-		err="$(oc "${oc_args[@]}" patch lease "${SMOKE_CLUSTER_LEASE_NAME}" \
-			-n "${SMOKE_CLUSTER_LEASE_NAMESPACE}" \
-			--type=json \
-			-p="[{\"op\":\"test\",\"path\":\"/metadata/resourceVersion\",\"value\":\"${rv}\"},{\"op\":\"test\",\"path\":\"/spec/holderIdentity\",\"value\":\"${SMOKE_CLUSTER_LEASE_HOLDER_IDENTITY}\"}]" 2>&1)"
-		st=$?
-		if [[ "${st}" -eq 0 ]]; then
-			err="$(oc "${oc_args[@]}" delete lease "${SMOKE_CLUSTER_LEASE_NAME}" \
-				-n "${SMOKE_CLUSTER_LEASE_NAMESPACE}" 2>&1)"
-			st=$?
-		fi
-	fi
-	set -e
-	if [[ "${st}" -ne 0 ]]; then
+	if ! err="$(smoke_cluster_lease_delete_lease "${rv}" 2>&1)"; then
 		echo "smoke lease: warning: delete failed (object may have changed): ${err}" >&2
 	fi
 	export SMOKE_CLUSTER_LEASE_HELD=0
@@ -499,18 +422,11 @@ smoke_cluster_lease_start_renewal_loop() {
 		return 0
 	fi
 
-	local guard="${REPO_ROOT:-.}/work/.smoke-cluster-lease-renew-$$"
-	mkdir -p "$(dirname "${guard}")"
-	: >"${guard}"
-
+	local owner_pid="${BASHPID}"
 	set -m
 	(
-		trap 'rm -f "${guard}"; exit 0' TERM INT
-		while [[ -f "${guard}" ]]; do
-			if ! read -r -t "${SMOKE_CLUSTER_LEASE_RENEW_INTERVAL_SECONDS}" _ </dev/null; then
-				:
-			fi
-			[[ -f "${guard}" ]] || exit 0
+		trap 'exit 0' TERM INT
+		while sleep "${SMOKE_CLUSTER_LEASE_RENEW_INTERVAL_SECONDS}" && kill -0 "${owner_pid}" 2>/dev/null; do
 			if ! smoke_cluster_lease_renew_heartbeat; then
 				echo "smoke lease: heartbeat renew failed (will retry on next interval)" >&2
 			fi
@@ -522,8 +438,6 @@ smoke_cluster_lease_start_renewal_loop() {
 }
 
 smoke_cluster_lease_stop_renewal_loop() {
-	local guard="${REPO_ROOT:-.}/work/.smoke-cluster-lease-renew-$$"
-	rm -f "${guard}" 2>/dev/null || true
 	if [[ -n "${_smoke_cluster_lease_renew_pid}" ]]; then
 		kill -TERM "-${_smoke_cluster_lease_renew_pid}" 2>/dev/null ||
 			kill -TERM "${_smoke_cluster_lease_renew_pid}" 2>/dev/null || true
