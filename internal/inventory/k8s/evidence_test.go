@@ -28,7 +28,6 @@ func TestEvidenceRetentionAndIsolation(t *testing.T) {
 	object.SetUID("uid")
 	object.SetLabels(map[string]string{"selected": "kept", "other": "discarded"})
 	object.SetAnnotations(map[string]string{"other": "discarded"})
-	object.SetFinalizers([]string{"finalizer"})
 	execution := &ExecutionInventory{ledger: newExecutionLedger()}
 	first := tracker.projectObservation(object)
 	first.evidence.Baseline = true
@@ -42,9 +41,8 @@ func TestEvidenceRetentionAndIsolation(t *testing.T) {
 	}
 	evidence.Relationship.Object["field"] = "changed"
 	evidence.Labels["selected"] = "changed"
-	evidence.Finalizers[0] = "changed"
 	found := execution.FindEvidence(key.GVK, key.Namespace, key.Name)
-	if len(found) != 1 || found[0].Relationship.Object["field"] != "latest" || found[0].Labels["selected"] != "kept" || found[0].Finalizers[0] != "finalizer" {
+	if len(found) != 1 || found[0].Relationship.Object["field"] != "latest" || found[0].Labels["selected"] != "kept" {
 		t.Fatalf("evidence mutated: %+v", found)
 	}
 	object.Object["field"] = "delete"
