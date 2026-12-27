@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 type failingTracker struct {
@@ -15,9 +17,8 @@ type failingTracker struct {
 
 type emptyDiscovery struct{}
 
-func (emptyDiscovery) Projector() RelationshipProjector        { return nil }
-func (emptyDiscovery) Brain(EvidenceReader) core.Brain[K8sKey] { return nil }
-func (emptyDiscovery) Close(context.Context) error             { return nil }
+func (emptyDiscovery) Projector() RelationshipProjector                      { return nil }
+func (emptyDiscovery) Brain(EvidenceReader, ObjectReader) core.Brain[K8sKey] { return nil }
 
 func (*failingTracker) Start(context.Context) (<-chan Observation, error) { return nil, nil }
 func (t *failingTracker) TrackObject(context.Context, K8sKey) error {
@@ -25,6 +26,15 @@ func (t *failingTracker) TrackObject(context.Context, K8sKey) error {
 	return t.err
 }
 func (*failingTracker) TrackRule(context.Context, K8sRule) error { return nil }
+
+func (*failingTracker) GetObject(context.Context, K8sKey) (*unstructured.Unstructured, bool, error) {
+	return nil, false, nil
+}
+
+func (*failingTracker) ListObjects(context.Context, schema.GroupVersionKind, string) ([]*unstructured.Unstructured, error) {
+	return nil, nil
+}
+
 func TestBeginExecutionRejectsNilTracker(t *testing.T) {
 	var tracker *K8sTracker
 	if _, err := BeginExecution(t.Context(), tracker, "attempt", []string{"work"}, emptyDiscovery{}, ""); err == nil {
@@ -35,7 +45,7 @@ func TestBeginExecutionRejectsNilTracker(t *testing.T) {
 func TestBeginExecutionRejectsNilDiscovery(t *testing.T) {
 	var discovery *emptyDiscovery
 	if _, err := BeginExecution(t.Context(), &failingTracker{}, "attempt", []string{"work"}, discovery, ""); err == nil {
-		t.Fatal("expected an error for a nil discovery service")
+		t.Fatal("expected an error for a nil discovery factory")
 	}
 }
 

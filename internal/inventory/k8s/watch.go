@@ -11,9 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"
-	"k8s.io/client-go/tools/pager"
 )
 
 type observation struct {
@@ -36,40 +34,13 @@ type scopeList struct {
 }
 
 func (t *K8sTracker) list(ctx context.Context, s target) ([]observation, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	var version string
 	var objects []observation
-	pages := pager.New(func(ctx context.Context, opts metav1.ListOptions) (runtime.Object, error) {
-		page, err := s.client.List(ctx, opts)
-		if err != nil {
-			return nil, err
-		}
-		rv := page.GetResourceVersion()
-		if rv == "" || (version != "" && version != rv) {
-			return nil, fmt.Errorf("inconsistent resource version for %v", s.key)
-		}
-		t.warnOpaqueVersion(s.key, rv)
-		version = rv
-		return page, nil
-	})
-	pages.FullListIfExpired = false
-	err := pages.EachListItem(ctx, metav1.ListOptions{Limit: 250, FieldSelector: s.selector}, func(raw runtime.Object) error {
-		item, ok := raw.(*unstructured.Unstructured)
-		if !ok {
-			return fmt.Errorf("unexpected Kubernetes list item %T", raw)
-		}
-		matches, err := s.matches(item)
-		if !matches {
-			return err
-		}
+	version, err := listObjects(ctx, s, func(item *unstructured.Unstructured) error {
 		t.warnOpaqueVersion(s.key, item.GetResourceVersion())
 		objects = append(objects, t.projectObservation(item))
 		return nil
 	})
-	if err == nil && version == "" {
-		err = fmt.Errorf("missing resource version for %v", s.key)
-	}
+	t.warnOpaqueVersion(s.key, version)
 	return objects, version, err
 }
 

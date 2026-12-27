@@ -60,11 +60,15 @@ func (t *K8sTracker) projectObservation(object *unstructured.Unstructured) obser
 	if value := object.GetAnnotations()[cleanupWaitReasonAnnotation]; value != "" {
 		annotations[cleanupWaitReasonAnnotation] = value
 	}
-	evidence := Evidence{Labels: labels, Annotations: annotations}
-	if t.projector != nil && object.GroupVersionKind() != (schema.GroupVersionKind{Version: "v1", Kind: "Secret"}) {
-		t.projectMu.Lock()
-		evidence.Relationship = t.projector.Project(object)
-		t.projectMu.Unlock()
-	}
+	evidence := Evidence{Labels: labels, Annotations: annotations, Relationship: t.projectRelationship(object)}
 	return observation{item: item, resourceVersion: object.GetResourceVersion(), evidence: evidence}
+}
+
+func (t *K8sTracker) projectRelationship(object *unstructured.Unstructured) *unstructured.Unstructured {
+	if t.projector == nil || object.GroupVersionKind() == (schema.GroupVersionKind{Version: "v1", Kind: "Secret"}) {
+		return nil
+	}
+	t.projectMu.Lock()
+	defer t.projectMu.Unlock()
+	return t.projector.Project(object)
 }
