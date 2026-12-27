@@ -166,7 +166,7 @@ type Incident struct {
 type ResourceRegistrar interface {
 	// TrackNamed registers a name without a UID. Inventory checks ownership when it observes the resource.
 	TrackNamed(Resource) error
-	// WatchCollection watches one kind in one namespace, filtered to this execution.
+	// WatchCollection watches one kind in one namespace and attributes observations to this execution.
 	WatchCollection(Resource) error
 }
 

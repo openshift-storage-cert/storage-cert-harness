@@ -11,8 +11,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
@@ -85,10 +83,9 @@ func TestDiscoverWorkloadKinds(t *testing.T) {
 
 func TestDiscoveryGapIsReportedWithoutBlockingCleanup(t *testing.T) {
 	e := &ExecutionInventory{
-		ctx: t.Context(), tracker: &failingTracker{}, ledger: core.NewMemoryLedger[K8sKey](),
+		ctx: t.Context(), tracker: &failingTracker{}, ledger: newExecutionLedger(),
 		discoveryGaps: []string{"discover snapshot.kubevirt.io/v1beta1: forbidden"}, changed: make(chan struct{}),
 	}
-	e.tracking = inventory.NewTracking[K8sKey](e.tracker, e.ledger)
 	result, err := e.WaitClean(t.Context())
 	if err != nil || len(result.Gaps) != 1 || !strings.Contains(result.Gaps[0], "forbidden") {
 		t.Fatalf("discovery failure not reported: %+v, %v", result, err)

@@ -15,6 +15,7 @@ type Cluster struct {
 	client    dynamic.Interface
 	discovery DiscoveryService
 	workloads WorkloadDiscovery
+	logger    *slog.Logger
 }
 
 func OpenCluster(ctx context.Context, cfg *rest.Config, logger *slog.Logger, provision func(context.Context, *rest.Config) (DiscoveryService, error)) (*Cluster, error) {
@@ -32,14 +33,17 @@ func OpenCluster(ctx context.Context, cfg *rest.Config, logger *slog.Logger, pro
 	if err != nil {
 		return nil, err
 	}
-	if service == nil {
+	if nilImplementation(service) {
 		return nil, fmt.Errorf("discovery provider returned no service")
 	}
-	return &Cluster{client: client, discovery: service, workloads: workloads}, nil
+	return &Cluster{client: client, discovery: service, workloads: workloads, logger: logger}, nil
 }
 
 func (c *Cluster) BeginExecution(ctx context.Context, id string, names []string, executionLabel string) (*ExecutionInventory, error) {
 	tracker := NewTracker(c.client, RESTMapper(), c.discovery.Projector(), kube.ExecutionLabel, executionLabel)
+	if c.logger != nil {
+		tracker.logger = c.logger
+	}
 	return BeginExecution(ctx, tracker, id, names, c.discovery, executionLabel, c.workloads)
 }
 
