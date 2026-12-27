@@ -54,7 +54,7 @@ func TestPodAttachmentAfterClaimAndPVDisappeared(t *testing.T) {
 	}
 	objects := fixtureObjects(testAttachment(name, "disk", "storage.example", "node-a"))
 	brain := NewBrain(evidence, objects)
-	keys, err := brain.Related(t.Context(), relatedKey(pod))
+	keys, err := brain.Pass().Related(t.Context(), relatedKey(pod))
 	if err != nil || len(keys) != 2 || keys[0].UID != "pv-uid" || keys[1].Name != name {
 		t.Fatalf("discovery lost the deleted binding: %+v, %v", keys, err)
 	}
@@ -116,7 +116,7 @@ func TestAttachmentFallback(t *testing.T) {
 				"csi":         map[string]any{"driver": "storage.example", "volumeHandle": "volume-a"},
 				"accessModes": []any{test.mode},
 			})
-			keys, err := brain.ForDiscoveryPass().(*discoveryPass).attachment(t.Context(), pv, "node-a")
+			keys, err := brain.Pass().(*discoveryPass).attachment(t.Context(), pv, "node-a")
 			if errors.Is(err, denied) != test.forbidden || (!test.forbidden && err != nil) {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -152,7 +152,7 @@ func TestAttachmentListIsSharedPerPass(t *testing.T) {
 	}
 	brain := NewBrain(records{}, objects)
 	for passNum := 1; passNum <= 2; passNum++ {
-		pass := brain.ForDiscoveryPass().(*discoveryPass)
+		pass := brain.Pass().(*discoveryPass)
 		for i, name := range []string{"disk-a", "disk-b"} {
 			pv := testResource(pvKind, "", name, "uid-"+name, map[string]any{
 				"csi": map[string]any{"driver": "storage.example", "volumeHandle": name}, "accessModes": []any{"ReadWriteMany"},

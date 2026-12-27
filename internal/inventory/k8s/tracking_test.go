@@ -17,8 +17,8 @@ type failingTracker struct {
 
 type emptyDiscovery struct{}
 
-func (emptyDiscovery) Projector() RelationshipProjector                      { return nil }
-func (emptyDiscovery) Brain(EvidenceReader, ObjectReader) core.Brain[K8sKey] { return nil }
+func (emptyDiscovery) Projector() RelationshipProjector                { return nil }
+func (emptyDiscovery) Brain(EvidenceReader, ObjectReader) BrainFactory { return nil }
 
 func (*failingTracker) Start(context.Context) (<-chan Observation, error) { return nil, nil }
 func (t *failingTracker) TrackObject(context.Context, K8sKey) error {

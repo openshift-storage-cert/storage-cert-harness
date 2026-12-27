@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
 
 const discoveryRetryInterval = 10 * time.Second
@@ -28,13 +26,10 @@ func (e *ExecutionInventory) discover() {
 			e.discoveryDirty = false
 			keys := e.ledger.discoveryKeys()
 			e.mu.Unlock()
-			brain := e.brain
-			if batched, ok := brain.(interface{ ForDiscoveryPass() core.Brain[K8sKey] }); ok {
-				brain = batched.ForDiscoveryPass()
-			}
+			pass := e.brain.Pass()
 			for _, key := range keys {
 				ctx, cancel := context.WithTimeout(e.ctx, 15*time.Second)
-				targets, err := brain.Related(ctx, key)
+				targets, err := pass.Related(ctx, key)
 				e.mu.Lock()
 				for _, target := range targets {
 					if target.UID != "" {
