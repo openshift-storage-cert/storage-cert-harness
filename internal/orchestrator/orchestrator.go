@@ -29,12 +29,11 @@ import (
 
 // job is one unit of scheduling: all selected TRs for a single automation tool.
 type job struct {
-	cleanup        *planCleanup
-	beforeTeardown func()
-	tool           string
-	trs            []core.TestRequirement
-	parallelSafe   bool
-	groups         []string
+	cleanup      *planCleanup
+	tool         string
+	trs          []core.TestRequirement
+	parallelSafe bool
+	groups       []string
 }
 
 // Run scores offline TRs. Live runs require a Runner with OpenInventory.
@@ -742,9 +741,6 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 
 	if ti.Teardown != nil {
 		defer func() {
-			if j.beforeTeardown != nil {
-				j.beforeTeardown()
-			}
 			rc.SetStage("teardown", j.trs)
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 			defer cleanupCancel()

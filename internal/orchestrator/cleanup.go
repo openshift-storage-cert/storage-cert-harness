@@ -15,8 +15,6 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 )
 
-const preTeardownConfirmationTimeout = 30 * time.Minute
-
 type planCleanup struct {
 	policy          config.Cleanup
 	clusters        map[string]*k8s.Cluster
@@ -43,14 +41,12 @@ func liveCluster(tr core.TestRequirement) (string, bool) {
 }
 
 type attemptInventory interface {
-	Refresh(context.Context) error
 	WaitClean(context.Context) (inventory.CleanupResult, error)
 	Close()
 }
 
 type emptyInventory struct{}
 
-func (emptyInventory) Refresh(context.Context) error { return nil }
 func (emptyInventory) WaitClean(context.Context) (inventory.CleanupResult, error) {
 	return inventory.CleanupResult{}, nil
 }
@@ -70,13 +66,6 @@ func (j job) runAttempt(ctx context.Context, rc *core.RunCtx, g *grader.Grader, 
 		return errTR(j.trs[0], err.Error()), nil
 	}
 	defer attempt.execution.Close()
-	j.beforeTeardown = func() {
-		refresh, cancel := context.WithTimeout(ctx, preTeardownConfirmationTimeout)
-		defer cancel()
-		if err := attempt.execution.Refresh(refresh); err != nil && attempt.rc.Logger != nil {
-			attempt.rc.Logger.Warn("pre-teardown inventory confirmation incomplete", "test", attempt.tr.ID, "execution_id", attempt.rc.ExecutionID, "err", err)
-		}
-	}
 	vs, ms := runJobWithTimeout(ctx, j, attempt.rc, g, progress, limit)
 	result := attempt.finish(ctx)
 	if attempt.live {

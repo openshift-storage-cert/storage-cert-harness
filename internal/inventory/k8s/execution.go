@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
@@ -302,70 +301,6 @@ func (e *ExecutionInventory) Close() {
 	e.workers.Wait()
 }
 
-// Refresh waits for a fresh observation and discovery pass before teardown.
-func (e *ExecutionInventory) Refresh(ctx context.Context) error {
-	return e.confirmBoundary(ctx, nil)
-}
-
-func (e *ExecutionInventory) confirmBoundary(ctx context.Context, settled func() bool) error {
-	var failures map[K8sKey]error
-	for ctx.Err() == nil && e.ctx.Err() == nil {
-		e.mu.Lock()
-		generation := e.ledger.generation
-		e.mu.Unlock()
-		check := e.tracker.Confirm(ctx)
-		failures = check.failures
-		if len(failures) != 0 {
-			select {
-			case <-ctx.Done():
-			case <-e.ctx.Done():
-			case <-time.After(time.Second):
-			}
-			continue
-		}
-		err := e.wait(ctx, func() bool {
-			return e.ledger.generation != generation || (e.ledger.caughtUp(check) && e.readyLocked() && (settled == nil || settled()))
-		})
-		if err != nil {
-			return e.confirmationWaitError(check, err)
-		}
-		e.mu.Lock()
-		sameGeneration := e.ledger.generation == generation
-		e.mu.Unlock()
-		if sameGeneration {
-			return nil
-		}
-	}
-	err := ctx.Err()
-	if err == nil {
-		err = e.ctx.Err()
-	}
-	if len(failures) == 0 {
-		return err
-	}
-	var messages []string
-	for scope, failure := range failures {
-		messages = append(messages, fmt.Sprintf("%v: %v", scope, failure))
-	}
-	slices.Sort(messages)
-	return fmt.Errorf("fresh Kubernetes read incomplete (%s): %w", strings.Join(messages, "; "), err)
-}
-
-func (e *ExecutionInventory) confirmationWaitError(check confirmation, err error) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	switch {
-	case !e.ledger.caughtUp(check):
-		return fmt.Errorf("waiting for fresh watch observations: %w", err)
-	case e.ledger.blocked():
-		return fmt.Errorf("waiting for inventory lookups: %w", err)
-	case e.discoveryDirty || e.discoveryBusy || len(e.ledger.discoveryErrors()) != 0:
-		return fmt.Errorf("waiting for related-resource discovery: %w", err)
-	default:
-		return err
-	}
-}
-
 func (e *ExecutionInventory) readyLocked() bool {
 	return !e.discoveryDirty && !e.discoveryBusy && len(e.ledger.discoveryErrors()) == 0 && !e.ledger.blocked()
 }
@@ -417,17 +352,13 @@ func (e *ExecutionInventory) hasBlockingSurvivorLocked() bool {
 
 func (e *ExecutionInventory) WaitClean(ctx context.Context) (inventory.CleanupResult, error) {
 	var settled Inventory
-	err := e.wait(ctx, func() bool { return e.readyLocked() && !e.hasBlockingSurvivorLocked() })
-	confirming := err == nil
-	if confirming {
-		err = e.confirmBoundary(ctx, func() bool {
-			if e.hasBlockingSurvivorLocked() {
-				return false
-			}
-			settled = e.inventoryLocked()
-			return true
-		})
-	}
+	err := e.wait(ctx, func() bool {
+		if !e.readyLocked() || e.hasBlockingSurvivorLocked() {
+			return false
+		}
+		settled = e.inventoryLocked()
+		return true
+	})
 	if err == nil {
 		return settled.cleanupResult(), nil
 	}
@@ -439,9 +370,6 @@ func (e *ExecutionInventory) WaitClean(ctx context.Context) (inventory.CleanupRe
 	}
 	if e.discoveryDirty || e.discoveryBusy {
 		inv.Gaps = append(inv.Gaps, "related-resource discovery still pending")
-	}
-	if confirming {
-		inv.Gaps = append(inv.Gaps, fmt.Sprintf("cleanup inventory confirmation incomplete: %v", err))
 	}
 	return inv.cleanupResult(), err
 }

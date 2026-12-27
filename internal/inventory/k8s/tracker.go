@@ -23,7 +23,6 @@ type ExecutionTracker interface {
 	Start(context.Context) (<-chan Observation, error)
 	TrackObject(context.Context, K8sKey) error
 	TrackRule(context.Context, K8sRule) error
-	Confirm(context.Context) confirmation
 }
 
 type K8sRule struct {
@@ -53,6 +52,7 @@ type target struct {
 	selector        string
 	baseline        bool
 	baselineUnknown bool
+	versionWarned   bool
 }
 
 type K8sTracker struct {
