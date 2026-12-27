@@ -11,6 +11,12 @@ repo_root="${REPO_ROOT}"
 acquire_smoke_run_lock
 stage_smoke_work_config
 ci_log_init_temp "run-image-tests"
+smoke_execution_start_epoch="$(date +%s)"
+
+print_smoke_execution_time() {
+	local elapsed=$(( $(date +%s) - smoke_execution_start_epoch ))
+	echo "Total execution time: ${elapsed}s"
+}
 
 command -v podman >/dev/null 2>&1 || {
 	echo "error: podman is required" >&2
@@ -110,7 +116,7 @@ echo "validation passed: cluster is reachable"
 export SMOKE_CLUSTER_LEASE_KUBECONFIG="$(realpath "${KUBECONFIG}")"
 smoke_cluster_lease_acquire "harness-smoke" "${plan}"
 # Trap before log commit so lease is released on any later failure (commit, preflight, harness).
-smoke_cluster_lease_install_traps "_ci_log_flush"
+smoke_cluster_lease_install_traps "print_smoke_execution_time; _ci_log_flush"
 
 commit_harness_smoke_run_log "run-image-tests"
 smoke_cluster_lease_start_renewal_loop

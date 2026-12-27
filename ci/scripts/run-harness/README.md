@@ -209,7 +209,6 @@ delegates the smoke targets to this directory’s `Makefile`.
 | `clean-smoke-env.sh` | Hygiene for repeat runs / CI |
 | `run-image-tests.sh` | Local Podman smoke entry |
 | `smoke-cluster-lease.sh` | Acquire/renew/release cluster lease |
-| `live-cluster-smoke.sh` | CI wrapper around image smoke + lease |
 | `run-quay-image-tests.sh` | Quay image path |
 | `replay-smoke.sh` | Offline replay |
 
