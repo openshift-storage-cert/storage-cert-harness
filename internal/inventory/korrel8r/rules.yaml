@@ -24,15 +24,3 @@ rules:
     result:
       query: |-
         k8s:StorageProfile.v1beta1.cdi.kubevirt.io:{"name":{{printf "%q" .metadata.name}}}
-  - name: PVToVolumeAttachment
-    start:
-      domain: k8s
-      classes: [PersistentVolume.v1]
-    goal:
-      domain: k8s
-      classes: [VolumeAttachment.v1.storage.k8s.io]
-    result:
-      query: |-
-        {{- with .attachmentName -}}
-        k8s:VolumeAttachment.v1.storage.k8s.io:{"name":{{printf "%q" .}}}
-        {{- end -}}
