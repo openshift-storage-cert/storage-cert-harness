@@ -1,7 +1,6 @@
 package k8s
 
 import (
-	"context"
 	"maps"
 	"slices"
 	"time"
@@ -17,7 +16,6 @@ const (
 )
 
 type Evidence struct {
-	Key           K8sKey
 	Relationship  *unstructured.Unstructured
 	Finalizers    []string
 	Labels        map[string]string
@@ -52,40 +50,6 @@ func toItem(object *unstructured.Unstructured) core.Item[K8sKey] {
 	return item
 }
 
-func (t *K8sTracker) Evidence(key K8sKey) (Evidence, bool) {
-	t.evidenceMu.RLock()
-	defer t.evidenceMu.RUnlock()
-	evidence, ok := t.evidence[key]
-	if ok {
-		evidence = evidence.DeepCopy()
-	}
-	return evidence, ok
-}
-
-func (t *K8sTracker) FindEvidence(gvk schema.GroupVersionKind, namespace, name string) []Evidence {
-	t.evidenceMu.RLock()
-	defer t.evidenceMu.RUnlock()
-	var matches []Evidence
-	for key, value := range t.evidence {
-		if key.GVK == gvk && key.Namespace == namespace && key.Name == name {
-			value = value.DeepCopy()
-			matches = append(matches, value)
-		}
-	}
-	return matches
-}
-
-func (t *K8sTracker) observe(ctx context.Context, kind core.EventType, object *unstructured.Unstructured, baseline bool) {
-	t.observeProjected(ctx, kind, t.projectObservation(object), baseline)
-}
-
-func (t *K8sTracker) observeProjected(ctx context.Context, kind core.EventType, observed observation, baseline bool) {
-	event, recorded := t.rememberObservation(kind, observed, baseline, time.Time{})
-	if recorded {
-		t.emit(ctx, event)
-	}
-}
-
 func (t *K8sTracker) projectObservation(object *unstructured.Unstructured) observation {
 	item := toItem(object)
 	labels := make(map[string]string)
@@ -98,33 +62,11 @@ func (t *K8sTracker) projectObservation(object *unstructured.Unstructured) obser
 	if value := object.GetAnnotations()[cleanupWaitReasonAnnotation]; value != "" {
 		annotations[cleanupWaitReasonAnnotation] = value
 	}
-	evidence := Evidence{Key: item.Key, Finalizers: slices.Clone(object.GetFinalizers()), Labels: labels, Annotations: annotations}
-	if t.projector != nil {
-		t.evidenceMu.Lock()
+	evidence := Evidence{Finalizers: slices.Clone(object.GetFinalizers()), Labels: labels, Annotations: annotations}
+	if t.projector != nil && object.GroupVersionKind() != (schema.GroupVersionKind{Version: "v1", Kind: "Secret"}) {
+		t.projectMu.Lock()
 		evidence.Relationship = t.projector.Project(object)
-		t.evidenceMu.Unlock()
+		t.projectMu.Unlock()
 	}
 	return observation{item: item, resourceVersion: object.GetResourceVersion(), evidence: evidence}
-}
-
-func (t *K8sTracker) rememberObservation(kind core.EventType, observed observation, baseline bool, listStarted time.Time) (core.Event[K8sKey], bool) {
-	item, evidence := observed.item, observed.evidence
-	t.evidenceMu.Lock()
-	defer t.evidenceMu.Unlock()
-	previous, hadPrevious := t.evidence[item.Key]
-	if previous.Deleted || (!listStarted.IsZero() && previous.LastSeen.After(listStarted)) {
-		return core.Event[K8sKey]{}, false
-	}
-	evidence.Deleted = kind == core.EventDelete
-	evidence.Baseline = baseline || previous.Baseline
-	evidence.OriginUnknown = previous.OriginUnknown || (!hadPrevious && observed.originUnknown)
-	evidence.LastSeen = time.Now()
-	if evidence.Deleted {
-		item.State = core.StateDeleted
-		if hadPrevious {
-			evidence.Relationship = previous.Relationship
-		}
-	}
-	t.evidence[item.Key] = evidence
-	return core.Event[K8sKey]{Type: kind, Key: item.Key, Item: item}, true
 }

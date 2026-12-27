@@ -81,6 +81,7 @@ func TestNamedTracking(t *testing.T) {
 		t.Fatal(err)
 	}
 	item := receive(t, ctx, events, core.EventUpsert).Item
+	receiveList(t, ctx, events)
 	if item.Key.UID != "uid-1" {
 		t.Fatalf("unexpected tracked item: %+v", item)
 	}
@@ -89,10 +90,9 @@ func TestNamedTracking(t *testing.T) {
 		t.Fatalf("named tracking requests=%d", gets.Load())
 	}
 	close(deleted)
-	receive(t, ctx, events, core.EventDelete)
-	evidence, ok := tracker.Evidence(item.Key)
-	if !ok || !evidence.Deleted || evidence.Relationship != nil {
-		t.Fatalf("deletion/evidence result %+v", evidence)
+	deletedEvent := receive(t, ctx, events, core.EventDelete)
+	if deletedEvent.Key != item.Key {
+		t.Fatalf("deleted event = %+v", deletedEvent)
 	}
 }
 
@@ -135,24 +135,26 @@ func TestCollectionTracksPVCsAcrossLabelValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fio := receive(t, ctx, events, core.EventUpsert).Key
+	listed := receiveList(t, ctx, events)
+	if len(listed.list.items) != 1 {
+		t.Fatalf("unexpected list: %+v", listed)
+	}
+	fio := resourceEvent(K8sKey{}, core.EventUpsert, listed.list.items[0])
 	receive(t, ctx, events, core.EventLookupDone)
-	virtbench := receive(t, ctx, events, core.EventUpsert).Key
+	virtbench := receive(t, ctx, events, core.EventUpsert)
 	for _, expected := range []struct {
-		key   K8sKey
+		event Observation
 		name  string
 		label string
 	}{{fio, "data-fio", "fio"}, {virtbench, "data-vb", "virtbench"}} {
-		evidence, ok := tracker.Evidence(expected.key)
-		if expected.key.Name != expected.name || !ok || evidence.Labels["app"] != expected.label {
-			t.Fatalf("expected %s with app=%s, got %v with evidence %+v", expected.name, expected.label, expected.key, evidence)
+		if expected.event.Key.Name != expected.name || expected.event.Evidence.Labels["app"] != expected.label {
+			t.Fatalf("expected %s with app=%s, got %+v", expected.name, expected.label, expected.event)
 		}
 	}
 	close(labelChanged)
-	updated := receive(t, ctx, events, core.EventUpsert).Key
-	evidence, ok := tracker.Evidence(updated)
-	if updated != fio || !ok || evidence.Deleted || evidence.Labels["app"] != "other" {
-		t.Fatalf("expected PVC %v to remain observed with app=other, got %v with evidence %+v", fio, updated, evidence)
+	updated := receive(t, ctx, events, core.EventUpsert)
+	if updated.Key != fio.Key || updated.Evidence.Labels["app"] != "other" {
+		t.Fatalf("expected PVC %v to remain observed with app=other, got %+v", fio.Key, updated)
 	}
 }
 
@@ -177,20 +179,34 @@ func TestRuleBaselineAndExpiredWatchGap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receive(t, ctx, events, core.EventUpsert)
+	receiveList(t, ctx, events)
 	receive(t, ctx, events, core.EventGap)
 }
 
-func receive(t *testing.T, ctx context.Context, events <-chan core.Event[K8sKey], kind core.EventType) core.Event[K8sKey] {
+func receive(t *testing.T, ctx context.Context, events <-chan Observation, kind core.EventType) Observation {
 	t.Helper()
 	select {
 	case event, ok := <-events:
-		if !ok || event.Type != kind {
+		if !ok || event.list != nil || event.Type != kind {
 			t.Fatalf("received %+v, want event %d", event, kind)
 		}
 		return event
 	case <-ctx.Done():
 		t.Fatal("waiting for Kubernetes event:", ctx.Err())
-		return core.Event[K8sKey]{}
+		return Observation{}
+	}
+}
+
+func receiveList(t *testing.T, ctx context.Context, events <-chan Observation) Observation {
+	t.Helper()
+	select {
+	case event := <-events:
+		if event.list == nil {
+			t.Fatalf("received %+v, want a complete list", event)
+		}
+		return event
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+		return Observation{}
 	}
 }
