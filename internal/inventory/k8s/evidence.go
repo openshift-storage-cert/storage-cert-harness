@@ -1,6 +1,7 @@
 package k8s
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -60,15 +61,24 @@ func (t *K8sTracker) projectObservation(object *unstructured.Unstructured) obser
 	if value := object.GetAnnotations()[cleanupWaitReasonAnnotation]; value != "" {
 		annotations[cleanupWaitReasonAnnotation] = value
 	}
-	evidence := Evidence{Labels: labels, Annotations: annotations, Relationship: t.projectRelationship(object)}
+	relationship, _ := t.projectRelationship(object)
+	evidence := Evidence{Labels: labels, Annotations: annotations, Relationship: relationship}
 	return observation{item: item, resourceVersion: object.GetResourceVersion(), evidence: evidence}
 }
 
-func (t *K8sTracker) projectRelationship(object *unstructured.Unstructured) *unstructured.Unstructured {
+func (t *K8sTracker) projectRelationship(object *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	if t.projector == nil || object.GroupVersionKind() == (schema.GroupVersionKind{Version: "v1", Kind: "Secret"}) {
-		return nil
+		return nil, ErrUnprojectableObject
 	}
+	key := keyFor(object)
 	t.projectMu.Lock()
 	defer t.projectMu.Unlock()
-	return t.projector.Project(object)
+	projected := t.projector.Project(object)
+	if projected == nil {
+		return nil, ErrUnprojectableObject
+	}
+	if keyFor(projected) != key {
+		return nil, fmt.Errorf("projection changed the identity of %v", key)
+	}
+	return projected, nil
 }

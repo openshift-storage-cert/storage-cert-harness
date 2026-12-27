@@ -37,6 +37,8 @@ type partialEdgeBrain struct {
 	target K8sKey
 }
 
+func (b partialEdgeBrain) Pass() core.Brain[K8sKey] { return b }
+
 func (b partialEdgeBrain) Related(context.Context, K8sKey) ([]K8sKey, error) {
 	return []K8sKey{b.target}, errors.New("another relationship failed")
 }
@@ -175,6 +177,8 @@ func TestWaitCleanSucceedsAfterObservedDeletion(t *testing.T) {
 type failingDiscovery struct {
 	calls chan struct{}
 }
+
+func (b failingDiscovery) Pass() core.Brain[K8sKey] { return b }
 
 func (b failingDiscovery) Related(context.Context, K8sKey) ([]K8sKey, error) {
 	b.calls <- struct{}{}
