@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -13,7 +14,6 @@ import (
 type edgeTracker struct {
 	err     error
 	tracked chan K8sKey
-	check   confirmation
 }
 
 func (*edgeTracker) Start(context.Context) (<-chan Observation, error) {
@@ -32,10 +32,6 @@ func (*edgeTracker) Get(context.Context, K8sKey) (core.Item[K8sKey], bool, error
 }
 
 func (*edgeTracker) TrackRule(context.Context, K8sRule) error { return nil }
-
-func (t *edgeTracker) Confirm(context.Context) confirmation {
-	return t.check
-}
 
 type partialEdgeBrain struct {
 	target K8sKey
@@ -152,39 +148,59 @@ func TestCollectionTakesAuthorityFromNamedWatch(t *testing.T) {
 	}
 }
 
-func TestPreTeardownTimeoutDoesNotAffectFinalCleanup(t *testing.T) {
+func TestWaitCleanSucceedsAfterObservedDeletion(t *testing.T) {
 	key := K8sKey{GVK: claimKind, Namespace: "work", Name: "disk", UID: "uid"}
-	tracker := &edgeTracker{check: confirmation{versions: map[K8sKey]string{key: "110"}}}
 	execution := &ExecutionInventory{
-		id: "attempt", ctx: t.Context(), tracker: tracker, ledger: newExecutionLedger(), changed: make(chan struct{}),
+		id: "attempt", ctx: t.Context(), ledger: newExecutionLedger(), changed: make(chan struct{}),
 	}
-	deadline, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
-	defer cancel()
-	if err := execution.Refresh(deadline); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "waiting for fresh watch observations") {
-		t.Fatalf("unexpected pre-teardown confirmation result: %v", err)
-	}
+	execution.ledger.verify(key)
 	execution.observe(resourceEvent(key, core.EventUpsert, observation{
-		item: core.Item[K8sKey]{Key: key}, resourceVersion: "110", evidence: Evidence{Labels: map[string]string{"storage-cert.openshift.io/execution-id": "attempt"}},
+		item: core.Item[K8sKey]{Key: key}, resourceVersion: "110",
 	}))
+	execution.discoveryDirty = false
+	wait, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	blocked, err := execution.WaitClean(wait)
+	if !errors.Is(err, context.DeadlineExceeded) || len(blocked.NotDeleted) != 1 || blocked.NotDeleted[0].UID != string(key.UID) {
+		t.Fatalf("live resource did not block cleanup: %+v, %v", blocked, err)
+	}
 	execution.observe(resourceEvent(key, core.EventDelete, observation{item: core.Item[K8sKey]{Key: key}, resourceVersion: "111"}))
 	execution.discoveryDirty = false
-	tracker.check = confirmation{}
 	result, err := execution.WaitClean(t.Context())
 	if err != nil || len(result.Gaps) != 0 || len(result.NotDeleted) != 0 {
-		t.Fatalf("pre-teardown timeout affected final cleanup: %+v, %v", result, err)
+		t.Fatalf("observed deletion did not allow cleanup: %+v, %v", result, err)
 	}
 }
 
-func TestFinalConfirmationFailureIsReported(t *testing.T) {
-	scope := K8sKey{GVK: claimKind, Namespace: "work"}
-	tracker := &edgeTracker{check: confirmation{failures: map[K8sKey]error{scope: errors.New("API unavailable")}}}
-	execution := &ExecutionInventory{
-		ctx: t.Context(), tracker: tracker, ledger: newExecutionLedger(), changed: make(chan struct{}),
-	}
-	deadline, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
-	defer cancel()
-	result, err := execution.WaitClean(deadline)
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(strings.Join(result.Gaps, " "), "API unavailable") {
-		t.Fatalf("failed final confirmation did not block cleanup: %+v, %v", result, err)
-	}
+type failingDiscovery struct {
+	calls chan struct{}
+}
+
+func (b failingDiscovery) Related(context.Context, K8sKey) ([]K8sKey, error) {
+	b.calls <- struct{}{}
+	return nil, errors.New("discovery unavailable")
+}
+
+func TestDiscoveryDoesNotRepeatFailedPassOnEveryTick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		brain := failingDiscovery{calls: make(chan struct{}, 4)}
+		execution := &ExecutionInventory{
+			ctx: ctx, brain: brain, ledger: newExecutionLedger(),
+			discoveryDirty: true, changed: make(chan struct{}),
+		}
+		execution.ledger.resources[K8sKey{UID: "uid"}] = resourceRecord{owned: true}
+		go execution.discover()
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if calls := len(brain.calls); calls != 1 {
+			t.Fatalf("expected one failed discovery pass, got %d", calls)
+		}
+		time.Sleep(discoveryRetryInterval)
+		synctest.Wait()
+		if calls := len(brain.calls); calls != 2 {
+			t.Fatalf("expected retry after the backoff, got %d passes", calls)
+		}
+	})
 }

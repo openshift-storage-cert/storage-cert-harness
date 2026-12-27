@@ -32,7 +32,7 @@ func TestListRetainsOnlyFilteredSecretObservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, version, err := tracker.list(t.Context(), target{key: key, client: client}, true)
+	items, version, err := tracker.list(t.Context(), target{key: key, client: client})
 	if err != nil || version != "3" || len(items) != 1 {
 		t.Fatalf("list: version=%q items=%v err=%v", version, items, err)
 	}
@@ -106,29 +106,6 @@ func TestRelistDeletionPreservesEvidence(t *testing.T) {
 	if record.item.State != core.StateDeleted || !record.evidence.Baseline || record.evidence.Relationship == nil ||
 		record.evidence.Relationship.Object["field"] != "relationship" {
 		t.Fatalf("lost relationship evidence: %+v", record)
-	}
-}
-
-func TestConfirmationIsReadOnly(t *testing.T) {
-	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, claim)
-	})
-	if err := tracker.TrackRule(t.Context(), K8sRule{Namespace: "work", GVKs: []schema.GroupVersionKind{claimKind}}); err != nil {
-		t.Fatal(err)
-	}
-	check := tracker.Confirm(t.Context())
-	key := K8sKey{GVK: claimKind, Namespace: "work", Name: "disk", UID: "uid-1"}
-	if check.versions[key] != "2" || len(check.failures) != 0 || len(tracker.events) != 0 {
-		t.Fatalf("unexpected confirmation or emitted event: %+v", check)
-	}
-	ledger := newExecutionLedger()
-	if ledger.caughtUp(check) {
-		t.Fatal("unseen live resource should block confirmation")
-	}
-	ledger.observe(resourceEvent(K8sKey{}, core.EventUpsert, observation{item: core.Item[K8sKey]{Key: key}, resourceVersion: "3"}))
-	if !ledger.caughtUp(check) || ledger.resources[key].resourceVersion != "3" {
-		t.Fatal("confirmation changed newer watch observation")
 	}
 }
 
@@ -252,5 +229,45 @@ func TestFailedInitialReadMarksRetryObjectUnknown(t *testing.T) {
 	evidence := receive(t, ctx, events, core.EventUpsert).Evidence
 	if evidence.Baseline || !evidence.OriginUnknown {
 		t.Fatalf("retry did not preserve unknown origin: %+v", evidence)
+	}
+}
+
+func TestOpaqueVersionsWarnOnceAndStillReachConsumers(t *testing.T) {
+	var logs bytes.Buffer
+	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if req.URL.Query().Get("watch") != "true" {
+			_, _ = fmt.Fprint(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"cursor-a"},"items":[]}`)
+			return
+		}
+		for _, rv := range []string{"object-z", "object-a"} {
+			_, _ = fmt.Fprintf(w, "{\"type\":\"MODIFIED\",\"object\":%s}\n", strings.Replace(claim, `"resourceVersion":"2"`, `"resourceVersion":"`+rv+`"`, 1))
+		}
+		w.(http.Flusher).Flush()
+		<-req.Context().Done()
+	})
+	tracker.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := tracker.TrackRule(ctx, K8sRule{Namespace: "work", GVKs: []schema.GroupVersionKind{claimKind}}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := tracker.Start(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiveList(t, ctx, events)
+	receive(t, ctx, events, core.EventLookupDone)
+	for _, rv := range []string{"object-z", "object-a"} {
+		if event := receive(t, ctx, events, core.EventUpsert); event.ResourceVersion != rv {
+			t.Fatalf("expected version %s, got %+v", rv, event)
+		}
+	}
+	cancel()
+	for range events {
+	}
+	log := logs.String()
+	if strings.Count(log, "ordering guard disabled") != 1 || !strings.Contains(log, "rv=cursor-a") {
+		t.Fatalf("expected one warning for the scope: %s", log)
 	}
 }

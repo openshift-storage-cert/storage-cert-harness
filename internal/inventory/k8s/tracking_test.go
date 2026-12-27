@@ -25,10 +25,6 @@ func (t *failingTracker) TrackObject(context.Context, K8sKey) error {
 	return t.err
 }
 func (*failingTracker) TrackRule(context.Context, K8sRule) error { return nil }
-func (*failingTracker) Confirm(context.Context) confirmation {
-	return confirmation{}
-}
-
 func TestBeginExecutionRejectsNilTracker(t *testing.T) {
 	var tracker *K8sTracker
 	if _, err := BeginExecution(t.Context(), tracker, "attempt", []string{"work"}, emptyDiscovery{}, ""); err == nil {

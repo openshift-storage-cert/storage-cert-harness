@@ -39,6 +39,7 @@ func (RelationshipProjector) Project(object *unstructured.Unstructured) *unstruc
 	case "PersistentVolumeClaim":
 		copyField(evidence, object, "spec", "volumeName")
 	case "PersistentVolume":
+		copyField(evidence, object, "spec", "accessModes")
 		copyField(evidence, object, "spec", "claimRef")
 		copyField(evidence, object, "spec", "csi", "driver")
 		copyField(evidence, object, "spec", "csi", "volumeHandle")
