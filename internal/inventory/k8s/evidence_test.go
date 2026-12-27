@@ -28,31 +28,34 @@ func TestEvidenceRetentionAndIsolation(t *testing.T) {
 	object.SetUID("uid")
 	object.SetLabels(map[string]string{"selected": "kept", "other": "discarded"})
 	object.SetAnnotations(map[string]string{"other": "discarded"})
-	ledger := newExecutionLedger()
+	execution := &ExecutionInventory{ledger: newExecutionLedger()}
 	first := tracker.projectObservation(object)
 	first.evidence.Baseline = true
-	ledger.observe(resourceEvent(K8sKey{}, core.EventUpsert, first))
+	execution.observe(resourceEvent(K8sKey{}, core.EventUpsert, first))
 	key := first.item.Key
 	object.Object["field"] = "latest"
-	ledger.observe(resourceEvent(K8sKey{}, core.EventUpsert, tracker.projectObservation(object)))
-	evidence := ledger.resources[key].discoveryEvidence()
+	execution.observe(resourceEvent(K8sKey{}, core.EventUpsert, tracker.projectObservation(object)))
+	evidence, _ := execution.Evidence(key)
 	if !evidence.Baseline || evidence.Relationship.Object["field"] != "latest" || len(evidence.Labels) != 1 || len(evidence.Annotations) != 0 {
 		t.Fatalf("unexpected evidence: %+v", evidence)
 	}
 	evidence.Relationship.Object["field"] = "changed"
 	evidence.Labels["selected"] = "changed"
-	found := ledger.resources[key].discoveryEvidence()
-	if found.Relationship.Object["field"] != "latest" || found.Labels["selected"] != "kept" {
+	found := execution.FindEvidence(key.GVK, key.Namespace, key.Name)
+	if len(found) != 1 || found[0].Relationship.Object["field"] != "latest" || found[0].Labels["selected"] != "kept" {
 		t.Fatalf("evidence mutated: %+v", found)
 	}
 	object.Object["field"] = "delete"
-	ledger.observe(resourceEvent(K8sKey{}, core.EventDelete, tracker.projectObservation(object)))
-	deleted := ledger.resources[key].discoveryEvidence()
+	execution.observe(resourceEvent(K8sKey{}, core.EventDelete, tracker.projectObservation(object)))
+	deleted, _ := execution.Evidence(key)
 	if !deleted.Deleted || deleted.Relationship.Object["field"] != "latest" {
 		t.Fatalf("delete lost projection: %+v", deleted)
 	}
-	ledger.observe(resourceEvent(K8sKey{}, core.EventUpsert, tracker.projectObservation(object)))
-	if deleted := ledger.resources[key].discoveryEvidence(); !deleted.Deleted {
+	if found := execution.FindEvidence(key.GVK, key.Namespace, key.Name); len(found) != 1 || !found[0].Deleted {
+		t.Fatalf("lookup did not derive deletion from the stored state: %+v", found)
+	}
+	execution.observe(resourceEvent(K8sKey{}, core.EventUpsert, tracker.projectObservation(object)))
+	if deleted, _ := execution.Evidence(key); !deleted.Deleted {
 		t.Fatal("deleted UID restored")
 	}
 	secret := object.DeepCopy()

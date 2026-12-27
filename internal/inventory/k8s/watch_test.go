@@ -58,7 +58,7 @@ func TestListRetainsOnlyFilteredSecretObservation(t *testing.T) {
 	}
 }
 
-func TestRelistPublishesOnlyCompleteLists(t *testing.T) {
+func TestRelistDeletionPreservesEvidence(t *testing.T) {
 	var lists atomic.Int32
 	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -89,15 +89,23 @@ func TestRelistPublishesOnlyCompleteLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	execution := &ExecutionInventory{id: "attempt", ledger: newExecutionLedger()}
 	first := receiveList(t, ctx, events)
-	if first.ResourceVersion != "2" || len(first.list.items) != 1 || !first.list.items[0].evidence.Baseline {
-		t.Fatalf("unexpected initial list: %+v", first)
+	execution.applyList(first)
+	receive(t, ctx, events, core.EventGap)
+	receive(t, ctx, events, core.EventGap)
+	if record := execution.ledger.resources[first.list.items[0].item.Key]; record.item.State == core.StateDeleted {
+		t.Fatal("incomplete relist changed the ledger")
 	}
-	receive(t, ctx, events, core.EventGap)
-	receive(t, ctx, events, core.EventGap)
 	relist := receiveList(t, ctx, events)
 	if len(relist.list.items) != 1 || !relist.list.items[0].evidence.OriginUnknown {
 		t.Fatalf("relist attributed an object created during lost history: %+v", relist)
+	}
+	execution.applyList(relist)
+	record := execution.ledger.resources[first.list.items[0].item.Key]
+	if record.item.State != core.StateDeleted || !record.evidence.Baseline || record.evidence.Relationship == nil ||
+		record.evidence.Relationship.Object["field"] != "relationship" {
+		t.Fatalf("lost relationship evidence: %+v", record)
 	}
 }
 
