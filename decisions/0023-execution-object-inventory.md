@@ -25,18 +25,25 @@ baseline resources separately from execution-owned resources. The active
 namespace provides ownership evidence for its workload children. Execution
 namespaces are unique within a plan.
 
-Use a read-only Kubernetes confirmation around teardown. A pre-teardown timeout
-is a log warning. The final cleanup result uses post-teardown verification,
-known survivors, and unresolved coverage or discovery.
+Cleanup waits for tracked lookups and discovery to settle and for known blocking
+resources to disappear. The result uses the observations available at that
+point. A change still in transit on a watch can be missing from the result.
+
+Discovery uses a named GET for standard CSI VolumeAttachments. It adds a
+paginated cluster LIST when a volume can attach across nodes or a required
+attachment is missing by name. One PV-name index serves each discovery pass.
+The discovery service account needs cluster GET and LIST access to
+`storage.k8s.io/volumeattachments`. A denied LIST leaves a discovery gap.
 
 ## Decision notes
 
 ### Options considered
 
-- A watch with a read-only confirmation preserves intermediate observations and
-  checks for watch lag at teardown.
+- Watches preserve intermediate observations and use one ordered input per
+  scope.
 - Polling alone can miss a relationship that exists between reads.
-- A parallel snapshot writer requires coordination with watch updates.
+- An extra confirmation read can detect watch lag but adds API traffic and a
+  second wait at teardown.
 
 ### Consequences
 
