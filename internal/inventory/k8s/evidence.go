@@ -17,7 +17,6 @@ const (
 
 type Evidence struct {
 	Relationship  *unstructured.Unstructured
-	Finalizers    []string
 	Labels        map[string]string
 	Annotations   map[string]string
 	Deleted       bool
@@ -30,7 +29,6 @@ func (e Evidence) DeepCopy() Evidence {
 	if e.Relationship != nil {
 		e.Relationship = e.Relationship.DeepCopy()
 	}
-	e.Finalizers = slices.Clone(e.Finalizers)
 	e.Labels = maps.Clone(e.Labels)
 	e.Annotations = maps.Clone(e.Annotations)
 	return e
@@ -62,7 +60,7 @@ func (t *K8sTracker) projectObservation(object *unstructured.Unstructured) obser
 	if value := object.GetAnnotations()[cleanupWaitReasonAnnotation]; value != "" {
 		annotations[cleanupWaitReasonAnnotation] = value
 	}
-	evidence := Evidence{Finalizers: slices.Clone(object.GetFinalizers()), Labels: labels, Annotations: annotations}
+	evidence := Evidence{Labels: labels, Annotations: annotations}
 	if t.projector != nil && object.GroupVersionKind() != (schema.GroupVersionKind{Version: "v1", Kind: "Secret"}) {
 		t.projectMu.Lock()
 		evidence.Relationship = t.projector.Project(object)
