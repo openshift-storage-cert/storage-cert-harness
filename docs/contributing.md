@@ -36,17 +36,9 @@ make set-next-version BINARY=1.0.0   # or IMAGE=1.0.0; see docs/ci.md Versioning
 
 ## Live cluster smoke before you open a PR
 
-**CI automation:** GitHub live smoke runs only when
-`vars.CI_LIVE_SMOKE_ENABLED=true` and the `live-smoke` environment is configured
-(see [design doc](design/storage-cert-harness-ci-smoke-test.md) and
-[ci-live-smoke.yml](../.github/workflows/ci-live-smoke.yml)). Until operators
-enable it, use the local commands below.
-
-When enabled, upstream CI runs live smoke **only on demand** (PR comment or
-`workflow_dispatch`) or on the **daily schedule** when an open same-repo PR to
-`main` was updated in the last 24 hours. A **failed** live-smoke run **blocks
-merging the PR** until you investigate, fix your branch, and get a **passing**
-re-run. Run smoke on your own lab **before** opening the PR (next section).
+Shared-cluster CI smoke is triggered by
+`storage-cert-harness-release-automation`. Contributors should use the local
+smoke commands below before opening a PR.
 
 ### When you must run smoke locally
 
@@ -85,24 +77,6 @@ make smoke-ci KUBECONFIG=work/kubeconfig
 
 Optional: `BACKEND=<name>`, `KUBECTL_INSECURE_SKIP_TLS_VERIFY=true`. Reports:
 `work/harness-smoke-report/`.
-
-### After the PR is open — on-demand CI smoke
-
-When `CI_LIVE_SMOKE_ENABLED` is true, request shared-cluster smoke explicitly —
-there is **no** automatic run when the PR is created. If a run **fails**,
-read the workflow logs and `report` artifacts, fix the issue, then trigger another
-run — **do not merge** until live-smoke is green. To run smoke
-(same-repo PRs only):
-
-| Method | Action |
-| --- | --- |
-| PR comment | Post `/run-live-smoke` on the pull request |
-| GitHub CLI | `gh pr comment <number> --body '/run-live-smoke'` |
-| Actions UI | **CI Live Smoke** → **Run workflow** with the PR **number** |
-
-Do not use `[skip live-smoke]` in the PR title/body unless the lab is down or
-maintainers agree — see [ci.md](ci.md) (Skip live smoke). Fork PRs
-do not receive upstream cluster credentials; use local smoke on your cluster instead.
 
 ## Partner cluster setup
 

@@ -200,16 +200,9 @@ or `make ci` for offline validate+run in the default pipeline.
 
 ### GitHub live cluster smoke (operators / on-demand)
 
-Workflow [`.github/workflows/ci-live-smoke.yml`](../.github/workflows/ci-live-smoke.yml)
-runs on self-hosted runners when `CI_LIVE_SMOKE_ENABLED=true`. It invokes
-**trusted** `ci/scripts/run-harness/live-cluster-smoke.sh` from the default branch
-with PR source in an artifact.
-
-**Important:** `live-cluster-smoke.sh` currently acquires the cluster lease then
-exits with code **5** — full harness execution from CI is not implemented yet
-([ECOPROJECT-5406](https://redhat.atlassian.net/browse/ECOPROJECT-5406)). For
-contributors, use **local** `make smoke-ci` until that work lands. On-demand CI
-triggers are documented in [contributing.md](contributing.md).
+Shared-cluster CI smoke is triggered by
+`storage-cert-harness-release-automation`. Contributors should use **local**
+`make smoke-ci` or `make run-harness-smoke` with a cluster they control.
 
 ---
 
@@ -245,7 +238,6 @@ Supporting pieces:
 | Script | Role |
 | --- | --- |
 | `smoke-cluster-lease.sh` | Coordination Lease in `storage-cert-ci` (shared lab) |
-| `live-cluster-smoke.sh` | CI wrapper (incomplete harness run) |
 | `test-smoke-cluster-lease.sh` | Unit-style checks for lease helpers |
 
 ---
@@ -314,11 +306,6 @@ Check `KUBECONFIG`, VPN, firewall, and `oc whoami --show-server`.
 Use report artifacts under `work/harness-smoke-report/`. **TR-STOR-002** is the
 longest smoke TR (FIO + virtbench gather); if it fails, check virtbench/FIO logs
 in the report and design doc §6. Historical gather fixes: [ECOPROJECT-5566](https://redhat.atlassian.net/browse/ECOPROJECT-5566).
-
-### `live-cluster-smoke.sh` exits **5** in GitHub Actions
-
-Expected until CI harness execution is implemented; use local `make smoke-ci` for
-validation. Track progress under [ECOPROJECT-5406](https://redhat.atlassian.net/browse/ECOPROJECT-5406).
 
 ### Personal lab vs shared edge-112
 

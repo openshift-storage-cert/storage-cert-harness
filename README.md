@@ -212,24 +212,9 @@ Lint, unit tests, secret-scan, supply-chain, offline replay-smoke, binary build
 
 #### Live cluster smoke (contributor responsibility)
 
-Shared-cluster CI smoke is defined in
-[`docs/design/storage-cert-harness-ci-smoke-test.md`](docs/design/storage-cert-harness-ci-smoke-test.md)
-and implemented by [`.github/workflows/ci-live-smoke.yml`](.github/workflows/ci-live-smoke.yml)
-when the repository variable `CI_LIVE_SMOKE_ENABLED` is `true` and the `live-smoke`
-environment is configured. Until then, run smoke **locally** (below).
-
-When CI live smoke is enabled, smoke does **not** run automatically on PR open.
-Request it with `/run-live-smoke`, **Actions → CI Live Smoke → Run workflow**
-(`pr_number`), or rely on the **daily schedule** when an open PR had activity in
-the last 24 hours. A **failed** run **blocks merge** until you investigate and
-get a passing on-demand re-run. That does not replace validation on **your own**
-cluster before you open the PR.
-
-If your change touches paths that **trigger** CI live smoke (`cmd/`, `internal/`,
-`catalog.json`, `Containerfile`, image/tool pins, etc. — **not** `vendor/` or
-`go.mod` alone), you **must** run the smoke plan at least **once** on a
-**dedicated lab cluster you control** (not the CI edge cluster) before you rely on
-upstream CI.
+Shared-cluster CI smoke is triggered by
+`storage-cert-harness-release-automation`. This repository keeps the local smoke
+entrypoints below for developer validation on a cluster you control.
 
 On a fresh checkout, run `make image-build-local` first. It builds the harness
 image and writes `work/local-image-ref`, which `make run-harness-smoke` requires.
@@ -245,9 +230,6 @@ smoke thresholds and takes a cluster lease to prevent overlapping runs. Staged
 backends come from `ci/config/smoke/` unless you keep a gitignored
 `work/backends.local.yaml`. Set `BACKEND=` to match your backend name.
 For setup and troubleshooting, see the [smoke-testing guide](docs/smoke-testing.md).
-
-When CI live smoke is enabled, see [`docs/contributing.md`](docs/contributing.md)
-for on-demand re-runs (`/run-live-smoke`, GitHub Actions UI, or `gh pr comment`).
 
 ### Report metrics
 
