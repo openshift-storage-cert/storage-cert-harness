@@ -163,7 +163,21 @@ func (s *Service) Close(ctx context.Context) error {
 }
 
 func (s *Service) Brain(evidence k8s.EvidenceReader) core.Brain[k8s.K8sKey] {
-	return NewBrain(s.Client, evidence)
+	return NewBrain(s.Client, evidence, s.volumeAttachments)
+}
+
+func (s *Service) volumeAttachments(ctx context.Context) (dynamic.ResourceInterface, error) {
+	_, token, err := s.tunnel.endpoint(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cfg := rest.AnonymousClientConfig(s.tunnel.config)
+	cfg.BearerToken = token
+	client, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return client.Resource(attachmentResource), nil
 }
 
 func (s *Service) Projector() k8s.RelationshipProjector { return RelationshipProjector{} }

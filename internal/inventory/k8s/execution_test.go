@@ -50,10 +50,15 @@ func (f teardownFunc) Teardown(ctx context.Context, run *core.RunCtx, bag *core.
 	return f(ctx, run, bag)
 }
 
-type fixtureDiscovery struct{ *korrel8r.Client }
+type fixtureDiscovery struct {
+	*korrel8r.Client
+	attachments dynamic.ResourceInterface
+}
 
 func (s fixtureDiscovery) Brain(evidence k8s.EvidenceReader) core.Brain[k8s.K8sKey] {
-	return korrel8r.NewBrain(s.Client, evidence)
+	return korrel8r.NewBrain(s.Client, evidence, func(context.Context) (dynamic.ResourceInterface, error) {
+		return s.attachments, nil
+	})
 }
 
 func (fixtureDiscovery) Projector() k8s.RelationshipProjector {
@@ -61,6 +66,22 @@ func (fixtureDiscovery) Projector() k8s.RelationshipProjector {
 }
 
 func (fixtureDiscovery) Close(context.Context) error { return nil }
+
+func waitForInventory(ctx context.Context, execution *k8s.ExecutionInventory, ready func(k8s.Inventory) bool) (k8s.Inventory, error) {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		inventory := execution.Inventory()
+		if ready(inventory) {
+			return inventory, nil
+		}
+		select {
+		case <-ctx.Done():
+			return inventory, ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
 
 func TestWatchCollectionUsesExecutionOwnership(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -99,10 +120,12 @@ func TestWatchCollectionUsesExecutionOwnership(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := execution.Refresh(ctx); err != nil {
+	snapshot, err := waitForInventory(ctx, execution, func(inventory k8s.Inventory) bool {
+		return len(inventory.History) >= 2
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot := execution.Inventory()
 	var pending []string
 	for _, record := range snapshot.Survivors {
 		if !record.SkipCleanupWait {
@@ -128,7 +151,6 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	api.missingSnapshot = true
 	work := t.TempDir()
 	discovered := make(chan struct{}, 1)
-	attached := make(chan struct{}, 1)
 	attachmentName := fmt.Sprintf("csi-%x", sha256.Sum256([]byte("handle-astorage.examplenode-a")))
 	var fixture struct {
 		ns, claim, pv, pod, workload, attachment *unstructured.Unstructured
@@ -147,19 +169,6 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Errorf("decode discovery request: %v", err)
 			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		if request.Start.Class == "k8s:PersistentVolume.v1" {
-			attachment := api.resource("VolumeAttachment", attachmentName)
-			if attachment == nil {
-				_, _ = io.WriteString(w, "{}")
-				return
-			}
-			writeGraph(w, request.Start.Class, "k8s:VolumeAttachment.v1.storage.k8s.io", "PVToVolumeAttachment", attachment)
-			select {
-			case attached <- struct{}{}:
-			default:
-			}
 			return
 		}
 		if request.Start.Class != "k8s:PersistentVolumeClaim.v1" {
@@ -203,7 +212,7 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	}
 	attempts := make(chan string, 2)
 	first := make(chan string, 1)
-	tool.Provisioner = provisionFunc(func(_ context.Context, run *core.RunCtx, _ *core.Bag, trs []core.TestRequirement) error {
+	tool.Provisioner = provisionFunc(func(ctx context.Context, run *core.RunCtx, _ *core.Bag, trs []core.TestRequirement) error {
 		attempts <- trs[0].ID
 		if trs[0].ID != "EX-006" {
 			return nil
@@ -229,7 +238,16 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 			api.publish(watch.Added, item)
 		}
 		first <- run.ExecutionID
-		return nil
+		execution, ok := run.Resources.(*k8s.ExecutionInventory)
+		if !ok {
+			return fmt.Errorf("fixture workload has no live execution inventory")
+		}
+		_, err := waitForInventory(ctx, execution, func(inventory k8s.Inventory) bool {
+			return slices.ContainsFunc(inventory.Survivors, func(record k8s.Record) bool {
+				return record.Item.Key.UID == fixture.attachment.GetUID()
+			})
+		})
+		return err
 	})
 	teardownStarted := make(chan struct{})
 	tool.Teardown = teardownFunc(func(_ context.Context, run *core.RunCtx, _ *core.Bag) error {
@@ -271,7 +289,12 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		}
 		cfg.QPS = 100
 		return k8s.OpenCluster(ctx, cfg, logger, func(context.Context, *rest.Config) (k8s.DiscoveryService, error) {
-			return fixtureDiscovery{client}, nil
+			kubeClient, err := dynamic.NewForConfig(cfg)
+			if err != nil {
+				return nil, err
+			}
+			attachments := kubeClient.Resource(schema.GroupVersionResource{Group: "storage.k8s.io", Version: "v1", Resource: "volumeattachments"})
+			return fixtureDiscovery{Client: client, attachments: attachments}, nil
 		})
 	}}
 	type result struct {
@@ -302,18 +325,6 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	select {
-	case <-api.boundaryRead:
-	case <-ctx.Done():
-		t.Fatal("no fresh boundary read:", ctx.Err())
-	}
-	select {
-	case <-discovered:
-		t.Fatal("boundary read bypassed the watch")
-	case <-teardownStarted:
-		t.Fatal("teardown started before watch observations were applied")
-	default:
-	}
 	close(watchGate)
 
 	select {
@@ -322,14 +333,9 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		t.Fatal("no Korrel8r request:", ctx.Err())
 	}
 	select {
-	case <-attached:
-	case <-ctx.Done():
-		t.Fatal("no attachment discovery:", ctx.Err())
-	}
-	select {
 	case <-teardownStarted:
 	case <-ctx.Done():
-		t.Fatal("teardown did not proceed after discovery:", ctx.Err())
+		t.Fatal("fixture teardown did not run:", ctx.Err())
 	}
 	close(liveWaiting)
 	select {
@@ -398,7 +404,6 @@ type kubeFixture struct {
 	config          string
 	watchGate       <-chan struct{}
 	missingSnapshot bool
-	boundaryRead    chan struct{}
 
 	mu      sync.Mutex
 	items   map[types.UID]*unstructured.Unstructured
@@ -408,7 +413,7 @@ type kubeFixture struct {
 
 func newKubeFixture(t *testing.T, watchGate <-chan struct{}) *kubeFixture {
 	t.Helper()
-	f := &kubeFixture{mapper: k8s.RESTMapper(), items: map[types.UID]*unstructured.Unstructured{}, changed: make(chan struct{}), watchGate: watchGate, boundaryRead: make(chan struct{}, 1)}
+	f := &kubeFixture{mapper: k8s.RESTMapper(), items: map[types.UID]*unstructured.Unstructured{}, changed: make(chan struct{}), watchGate: watchGate}
 	server := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(server.Close)
 	f.config = filepath.Join(t.TempDir(), "kubeconfig")
@@ -512,12 +517,6 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			items = append(items, item)
-			if item.GetUID() == "claim-uid" {
-				select {
-				case f.boundaryRead <- struct{}{}:
-				default:
-				}
-			}
 		}
 	}
 	if name != "" {

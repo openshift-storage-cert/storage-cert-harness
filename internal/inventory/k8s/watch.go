@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -37,50 +35,7 @@ type scopeList struct {
 	items []observation
 }
 
-type confirmation struct {
-	versions map[K8sKey]string
-	failures map[K8sKey]error
-}
-
-func (t *K8sTracker) Confirm(ctx context.Context) confirmation {
-	t.mu.Lock()
-	scopes := slices.Collect(maps.Values(t.targets))
-	scopes = slices.DeleteFunc(scopes, func(scope target) bool {
-		collection := K8sKey{GVK: scope.key.GVK, Namespace: scope.key.Namespace}
-		_, exists := t.targets[collection]
-		return scope.key.Name != "" && exists
-	})
-	t.mu.Unlock()
-	type result struct {
-		scope K8sKey
-		items []observation
-		err   error
-	}
-	results := make(chan result, len(scopes))
-	for _, scope := range scopes {
-		go func() {
-			items, _, err := t.list(ctx, scope, false)
-			results <- result{scope.key, items, err}
-		}()
-	}
-	check := confirmation{versions: make(map[K8sKey]string), failures: make(map[K8sKey]error)}
-	for range scopes {
-		result := <-results
-		if result.err != nil {
-			check.failures[result.scope] = result.err
-			continue
-		}
-		for _, item := range result.items {
-			previous := check.versions[item.item.Key]
-			if previous == "" || olderVersion(previous, item.resourceVersion) {
-				check.versions[item.item.Key] = item.resourceVersion
-			}
-		}
-	}
-	return check
-}
-
-func (t *K8sTracker) list(ctx context.Context, s target, project bool) ([]observation, string, error) {
+func (t *K8sTracker) list(ctx context.Context, s target) ([]observation, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var version string
@@ -94,6 +49,7 @@ func (t *K8sTracker) list(ctx context.Context, s target, project bool) ([]observ
 		if rv == "" || (version != "" && version != rv) {
 			return nil, fmt.Errorf("inconsistent resource version for %v", s.key)
 		}
+		t.warnOpaqueVersion(s.key, rv)
 		version = rv
 		return page, nil
 	})
@@ -107,11 +63,8 @@ func (t *K8sTracker) list(ctx context.Context, s target, project bool) ([]observ
 		if !matches {
 			return err
 		}
-		if project {
-			objects = append(objects, t.projectObservation(item))
-		} else {
-			objects = append(objects, observation{item: core.Item[K8sKey]{Key: keyFor(item)}, resourceVersion: item.GetResourceVersion()})
-		}
+		t.warnOpaqueVersion(s.key, item.GetResourceVersion())
+		objects = append(objects, t.projectObservation(item))
 		return nil
 	})
 	if err == nil && version == "" {
@@ -178,6 +131,7 @@ func (t *K8sTracker) readInitial(ctx context.Context, scope target) error {
 		return err
 	}
 	if found {
+		t.warnOpaqueVersion(scope.key, item.GetResourceVersion())
 		observed := t.projectObservation(item)
 		observed.evidence.OriginUnknown = scope.baselineUnknown
 		observed.evidence.Baseline = scope.baseline
@@ -189,7 +143,7 @@ func (t *K8sTracker) readInitial(ctx context.Context, scope target) error {
 }
 
 func (t *K8sTracker) relist(ctx context.Context, scope target) (string, error) {
-	items, version, err := t.list(ctx, scope, true)
+	items, version, err := t.list(ctx, scope)
 	if err != nil {
 		return "", err
 	}
@@ -236,6 +190,7 @@ func (t *K8sTracker) watch(ctx context.Context, scope target, version *string) e
 				return errInvalidEvent
 			}
 			rv := item.GetResourceVersion()
+			t.warnOpaqueVersion(scope.key, rv)
 			if olderVersion(rv, *version) {
 				t.logger.Warn("inventory: dropped stale watch event", "scope", scope.key, "incomingVersion", rv, "cursor", *version)
 				continue
@@ -247,6 +202,23 @@ func (t *K8sTracker) watch(ctx context.Context, scope target, version *string) e
 			}
 			*version = rv
 		}
+	}
+}
+
+func (t *K8sTracker) warnOpaqueVersion(key K8sKey, version string) {
+	if version == "" || decimalVersion(version) {
+		return
+	}
+	t.mu.Lock()
+	scope, registered := t.targets[key]
+	warn := registered && !scope.versionWarned
+	if warn {
+		scope.versionWarned = true
+		t.targets[key] = scope
+	}
+	t.mu.Unlock()
+	if warn {
+		t.logger.Warn("inventory: non-decimal resourceVersion; ordering guard disabled", "scope", key, "rv", version)
 	}
 }
 

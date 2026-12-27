@@ -35,7 +35,6 @@ type executionLedger struct {
 	resources   map[K8sKey]resourceRecord
 	lookups     map[K8sKey]lookup
 	collections map[K8sKey]bool
-	generation  uint64
 }
 
 func newExecutionLedger() executionLedger {
@@ -47,7 +46,6 @@ func newExecutionLedger() executionLedger {
 
 func (l *executionLedger) expect(key K8sKey) {
 	l.lookups[key] = lookup{registered: true, pending: true}
-	l.generation++
 }
 
 func (l *executionLedger) track(ctx context.Context, tracker ExecutionTracker, key K8sKey) error {
@@ -155,23 +153,6 @@ func (l *executionLedger) covers(record resourceRecord, scope K8sKey) bool {
 	}
 	collection := K8sKey{GVK: key.GVK, Namespace: key.Namespace}
 	return !l.collections[collection] && record.scope == scope
-}
-
-func (l *executionLedger) caughtUp(check confirmation) bool {
-	for key, expected := range check.versions {
-		record := l.resources[key]
-		if !record.observed {
-			return false
-		}
-		if record.item.State == core.StateDeleted {
-			continue
-		}
-		rv := record.resourceVersion
-		if rv != expected && !olderVersion(expected, rv) {
-			return false
-		}
-	}
-	return true
 }
 
 func (l *executionLedger) verify(key K8sKey) {

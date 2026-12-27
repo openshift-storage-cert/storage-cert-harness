@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -71,5 +72,30 @@ func TestProvisionRollsBackOnlyCreatedResources(t *testing.T) {
 				t.Fatalf("err=%v deleted=%v", err, deleted)
 			}
 		})
+	}
+}
+
+func TestVolumeAttachmentClientUsesDiscoveryServiceAccount(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != attachmentPath || req.Header.Get("Authorization") != "Bearer fixture-service-account" {
+			t.Error("VolumeAttachment request did not use the discovery service account")
+			writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		writeAttachmentList(w, "", testAttachment("disk-a", "pv-a", "storage.example", "node-a"))
+	}))
+	defer server.Close()
+	service := &Service{tunnel: &tunnel{
+		config: &rest.Config{Host: server.URL, BearerToken: "fixture-harness-user"},
+		base:   "http://127.0.0.1", token: "fixture-service-account", expires: time.Now().Add(time.Hour),
+	}}
+	resource, err := service.volumeAttachments(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := resource.List(t.Context(), metav1.ListOptions{})
+	if err != nil || len(items.Items) != 1 {
+		t.Fatalf("restricted VolumeAttachment LIST failed: %+v, %v", items, err)
 	}
 }
