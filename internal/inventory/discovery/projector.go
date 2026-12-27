@@ -1,4 +1,4 @@
-package korrel8r
+package discovery
 
 import "k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -7,7 +7,7 @@ type RelationshipProjector struct{}
 // Project retains only the fields needed for relationship discovery.
 func (RelationshipProjector) Project(object *unstructured.Unstructured) *unstructured.Unstructured {
 	switch object.GetKind() {
-	case "Pod", "PersistentVolumeClaim", "PersistentVolume", "VolumeAttachment", "VolumeSnapshot", "VolumeSnapshotContent", "StorageClass", "StorageProfile":
+	case "Pod", "PersistentVolumeClaim", "PersistentVolume", "VolumeAttachment", "VolumeSnapshot", "VolumeSnapshotContent", "StorageClass", "StorageProfile", "CSIDriver":
 	default:
 		return nil
 	}
@@ -51,6 +51,8 @@ func (RelationshipProjector) Project(object *unstructured.Unstructured) *unstruc
 		copyField(evidence, object, "status", "boundVolumeSnapshotContentName")
 	case "VolumeSnapshotContent":
 		copyField(evidence, object, "spec", "volumeSnapshotRef")
+	case "CSIDriver":
+		copyField(evidence, object, "spec", "attachRequired")
 	}
 	return evidence
 }

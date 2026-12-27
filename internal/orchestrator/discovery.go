@@ -39,8 +39,8 @@ func (s *discoverySetup) Setup(ctx context.Context, rc *core.RunCtx, _ []core.Te
 	return nil
 }
 
-func (s *discoverySetup) Teardown(ctx context.Context, _ *core.RunCtx, _ []core.TestRequirement) error {
-	return s.clusters[s.path].Close(ctx)
+func (*discoverySetup) Teardown(context.Context, *core.RunCtx, []core.TestRequirement) error {
+	return nil
 }
 
 // Keep setup state local to this plan and scope failures to the affected live TRs.

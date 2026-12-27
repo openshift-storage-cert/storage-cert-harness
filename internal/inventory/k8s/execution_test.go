@@ -21,8 +21,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/discovery"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/korrel8r"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
@@ -35,7 +35,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/rest"
 )
 
 type provisionFunc func(context.Context, *core.RunCtx, *core.Bag, []core.TestRequirement) error
@@ -49,23 +48,6 @@ type teardownFunc func(context.Context, *core.RunCtx, *core.Bag) error
 func (f teardownFunc) Teardown(ctx context.Context, run *core.RunCtx, bag *core.Bag) error {
 	return f(ctx, run, bag)
 }
-
-type fixtureDiscovery struct {
-	*korrel8r.Client
-	attachments dynamic.ResourceInterface
-}
-
-func (s fixtureDiscovery) Brain(evidence k8s.EvidenceReader) core.Brain[k8s.K8sKey] {
-	return korrel8r.NewBrain(s.Client, evidence, func(context.Context) (dynamic.ResourceInterface, error) {
-		return s.attachments, nil
-	})
-}
-
-func (fixtureDiscovery) Projector() k8s.RelationshipProjector {
-	return korrel8r.RelationshipProjector{}
-}
-
-func (fixtureDiscovery) Close(context.Context) error { return nil }
 
 func waitForInventory(ctx context.Context, execution *k8s.ExecutionInventory, ready func(k8s.Inventory) bool) (k8s.Inventory, error) {
 	ticker := time.NewTicker(10 * time.Millisecond)
@@ -99,9 +81,9 @@ func TestWatchCollectionUsesExecutionOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	discovery := fixtureDiscovery{}
-	tracker := k8s.NewTracker(client, api.mapper, discovery.Projector(), kube.ExecutionLabel, toolLabel)
-	execution, err := k8s.BeginExecution(ctx, tracker, id, []string{namespace}, discovery, toolLabel, k8s.WorkloadDiscovery{})
+	factory := discovery.Factory{}
+	tracker := k8s.NewTracker(client, api.mapper, factory.Projector(), kube.ExecutionLabel, toolLabel)
+	execution, err := k8s.BeginExecution(ctx, tracker, id, []string{namespace}, factory, toolLabel, k8s.WorkloadDiscovery{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,51 +132,11 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	api := newKubeFixture(t, watchGate)
 	api.missingSnapshot = true
 	work := t.TempDir()
-	discovered := make(chan struct{}, 1)
+	api.pvRead = make(chan struct{}, 1)
 	attachmentName := fmt.Sprintf("csi-%x", sha256.Sum256([]byte("handle-astorage.examplenode-a")))
 	var fixture struct {
 		ns, claim, pv, pod, workload, attachment *unstructured.Unstructured
 	}
-	korrel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			_, _ = io.WriteString(w, "[]")
-			return
-		}
-		var request struct {
-			Start struct {
-				Class   string
-				Objects []unstructured.Unstructured
-			}
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Errorf("decode discovery request: %v", err)
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		if request.Start.Class != "k8s:PersistentVolumeClaim.v1" {
-			_, _ = io.WriteString(w, "{}")
-			return
-		}
-		select {
-		case discovered <- struct{}{}:
-		default:
-		}
-		if len(request.Start.Objects) != 1 || request.Start.Objects[0].GetUID() != "claim-uid" {
-			t.Error("discovery request did not include the retained claim")
-		}
-		pv := api.resource("PersistentVolume", "disk")
-		if pv == nil {
-			_, _ = io.WriteString(w, "{}")
-			return
-		}
-		writeGraph(w, request.Start.Class, "k8s:PersistentVolume.v1", "PVCToPV", pv)
-	}))
-	defer korrel.Close()
-	client, err := korrel8r.NewClient(korrel.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	tool, ok := registry.Get("example")
 	if !ok {
 		t.Fatal("example tool not registered")
@@ -288,14 +230,7 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 			return nil, err
 		}
 		cfg.QPS = 100
-		return k8s.OpenCluster(ctx, cfg, logger, func(context.Context, *rest.Config) (k8s.DiscoveryService, error) {
-			kubeClient, err := dynamic.NewForConfig(cfg)
-			if err != nil {
-				return nil, err
-			}
-			attachments := kubeClient.Resource(schema.GroupVersionResource{Group: "storage.k8s.io", Version: "v1", Resource: "volumeattachments"})
-			return fixtureDiscovery{Client: client, attachments: attachments}, nil
-		})
+		return k8s.OpenCluster(ctx, cfg, logger, discovery.Factory{})
 	}}
 	type result struct {
 		report core.Report
@@ -328,9 +263,9 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	close(watchGate)
 
 	select {
-	case <-discovered:
+	case <-api.pvRead:
 	case <-ctx.Done():
-		t.Fatal("no Korrel8r request:", ctx.Err())
+		t.Fatal("no named PV read:", ctx.Err())
 	}
 	select {
 	case <-teardownStarted:
@@ -387,13 +322,6 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	}
 }
 
-func writeGraph(w http.ResponseWriter, start, goal, rule string, object *unstructured.Unstructured) {
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"nodes": []any{map[string]any{"class": goal, "result": []any{object}}},
-		"edges": []any{map[string]any{"start": start, "goal": goal, "rules": []any{map[string]string{"name": rule}}}},
-	})
-}
-
 type fixtureEvent struct {
 	kind watch.EventType
 	item *unstructured.Unstructured
@@ -404,6 +332,7 @@ type kubeFixture struct {
 	config          string
 	watchGate       <-chan struct{}
 	missingSnapshot bool
+	pvRead          chan struct{}
 
 	mu      sync.Mutex
 	items   map[types.UID]*unstructured.Unstructured
@@ -446,17 +375,6 @@ func (f *kubeFixture) publish(kind watch.EventType, item *unstructured.Unstructu
 	}
 	close(f.changed)
 	f.changed = make(chan struct{})
-}
-
-func (f *kubeFixture) resource(kind, name string) *unstructured.Unstructured {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, item := range f.items {
-		if item.GetKind() == kind && item.GetName() == name {
-			return item
-		}
-	}
-	return nil
 }
 
 func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
@@ -513,6 +431,12 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 	for _, item := range f.items {
 		if matches(item) {
 			if name != "" {
+				if f.pvRead != nil && kind.Kind == "PersistentVolume" && name == "disk" {
+					select {
+					case f.pvRead <- struct{}{}:
+					default:
+					}
+				}
 				_ = json.NewEncoder(w).Encode(item)
 				return
 			}

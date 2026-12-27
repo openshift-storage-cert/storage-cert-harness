@@ -104,7 +104,7 @@ func (j job) prepareAttempt(ctx context.Context, rc *core.RunCtx) (*cleanupAttem
 	attempt.live = true
 	cluster := j.cleanup.clusters[kubeconfig]
 	if cluster == nil {
-		message := j.cleanup.recordIncident(attempt, "unavailable", true, "discovery was not provisioned for this cluster")
+		message := j.cleanup.recordIncident(attempt, "unavailable", true, "inventory was not initialized for this cluster")
 		return nil, errors.New(message)
 	}
 	execution, err := cluster.BeginExecution(ctx, run.ExecutionID, names, label)
