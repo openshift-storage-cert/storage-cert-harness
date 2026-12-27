@@ -66,20 +66,3 @@ func (l *executionLedger) observe(event Observation) bool {
 	l.resources[key] = previous
 	return changed
 }
-
-func (l *executionLedger) caughtUp(check confirmation) bool {
-	for key, expected := range check.versions {
-		record := l.resources[key]
-		if !record.observed {
-			return false
-		}
-		if record.item.State == core.StateDeleted {
-			continue
-		}
-		rv := record.resourceVersion
-		if rv != expected && !olderVersion(expected, rv) {
-			return false
-		}
-	}
-	return true
-}
