@@ -21,6 +21,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/report"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
@@ -36,7 +37,7 @@ type job struct {
 	groups         []string
 }
 
-// Run scores offline TRs. Live runs require a Runner with ProvisionDiscovery.
+// Run scores offline TRs. Live runs require a Runner with OpenInventory.
 func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
 	return (Runner{}).Run(ctx, cfg, trs, prov, schemaVersion, rc)
 }
@@ -254,7 +255,7 @@ func (r Runner) RunResolved(ctx context.Context, cfg config.Config, selected []c
 	// Run scoped setup (run → group) once each before the job loop; a failed
 	// setup errors its in-scope TRs and skips their jobs. Successful setups are
 	// torn down once each in reverse order after all jobs (deferred). See ADR-0008.
-	clusters := make(map[string]*cleanupCluster)
+	clusters := make(map[string]*k8s.Cluster)
 	setups := append(r.discoverySetups(scorable, clusters), activeSetups(scorable)...)
 	var ranSetups []scopedSetup
 	for i, s := range setups {
@@ -290,37 +291,21 @@ func (r Runner) RunResolved(ctx context.Context, cfg config.Config, selected []c
 
 	g := grader.New()
 
-	run := func(j job) {
-		vs, ms := runToolExecutions(ctx, j, rc, g, progress)
-		resultsMu.Lock()
-		verdicts = append(verdicts, vs...)
-		measurements = append(measurements, ms...)
-		resultsMu.Unlock()
-		checkpoint(core.RunStatusRunning)
-	}
 	cleanup := planCleanup{policy: cfg.Cleanup, clusters: clusters, recordResources: func(result core.CleanupResources) {
 		result.Scenario = cfg.Scenario
 		resultsMu.Lock()
 		cleanupResults = append(cleanupResults, result)
 		resultsMu.Unlock()
 	}}
-	defer cleanup.close()
-
-	if slices.ContainsFunc(scorable, func(tr core.TestRequirement) bool { _, live := liveCluster(tr); return live }) {
-		order := make(map[string]int, len(cfg.Filter.IDs))
-		for i, id := range cfg.Filter.IDs {
-			order[id] = i
-		}
-		sort.SliceStable(scorable, func(i, j int) bool { return order[scorable[i].ID] < order[scorable[j].ID] })
-		for _, tr := range scorable {
-			if ctx.Err() != nil || cleanup.stopped != "" {
-				break
-			}
-			run(job{tool: tr.AutomationTool, trs: []core.TestRequirement{tr}, cleanup: &cleanup})
-		}
-	} else {
-		schedule(cfg.Concurrency, groupByTool(scorable, cfg.Scheduling), run)
-	}
+	schedule(cfg.Concurrency, groupByTool(scorable, cfg.Scheduling), func(j job) {
+		j.cleanup = &cleanup
+		vs, ms := runToolExecutions(ctx, j, rc, g, progress)
+		resultsMu.Lock()
+		verdicts = append(verdicts, vs...)
+		measurements = append(measurements, ms...)
+		resultsMu.Unlock()
+		checkpoint(core.RunStatusRunning)
+	})
 
 	sort.Slice(verdicts, func(i, k int) bool {
 		if verdicts[i].TR != verdicts[k].TR {
@@ -373,9 +358,9 @@ func (r Runner) RunResolved(ctx context.Context, cfg config.Config, selected []c
 		status = core.RunStatusPartial
 		reason = ctx.Err().Error()
 		recordIncident(core.Incident{ID: "run-cancelled", Type: "cancellation", Severity: "error", Message: ctx.Err().Error(), StartedAt: time.Now().UTC().Format(time.RFC3339), BlocksCertification: true, Impact: "run did not complete all selected executions"})
-	} else if cleanup.stopped != "" {
+	} else if stop := cleanup.stopReason(); stop != "" {
 		status = core.RunStatusPartial
-		reason = cleanup.stopped
+		reason = stop
 	} else if !allTerminal {
 		status = core.RunStatusPartial
 		reason = "run ended with queued executions"
@@ -1026,6 +1011,9 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 	var vs []core.Verdict
 	var ms []core.Measurement
 	for _, tr := range ordinary {
+		if j.cleanup.stopReason() != "" {
+			return vs, ms
+		}
 		batch := j
 		batch.trs = []core.TestRequirement{tr}
 		progress.start(tr)
@@ -1041,6 +1029,9 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 	for _, tr := range j.trs {
 		if tr.Variant == "" {
 			continue
+		}
+		if j.cleanup.stopReason() != "" {
+			return vs, ms
 		}
 		variantRC := *rc
 		// Encode both path components so even programmatically supplied IDs cannot escape.

@@ -1,10 +1,13 @@
-// Package kube provides shared Kubernetes client configuration.
+// Package kube provides shared Kubernetes helpers.
 package kube
 
 import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
+
+// ExecutionLabel identifies Kubernetes objects created for a harness execution.
+const ExecutionLabel = "storage-cert.openshift.io/execution-id"
 
 // Config uses the same kubeconfig resolution for workload creation and observation.
 func Config(path string) (*rest.Config, error) {

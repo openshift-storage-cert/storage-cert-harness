@@ -4,25 +4,39 @@ import (
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 )
 
 func TestChildObservedBeforeOwnedNamespace(t *testing.T) {
 	namespace := K8sKey{GVK: namespaceKind, Name: "work", UID: "ns-uid"}
 	child := K8sKey{Namespace: "work", Name: "disk", UID: "pvc-uid"}
 	e := &ExecutionInventory{
-		id: "attempt", ledger: core.NewMemoryLedger[K8sKey](),
-		evidence: unknownEvidence{namespace: {Labels: map[string]string{ExecutionLabel: "attempt"}}, child: {}},
-		workload: map[string]struct{}{"work": {}}, namespaces: map[string]K8sKey{},
-		unowned: map[K8sKey]core.Event[K8sKey]{}, verified: map[K8sKey]struct{}{},
+		id: "attempt", ledger: newExecutionLedger(),
+		workload: map[string]struct{}{"work": {}},
 	}
-	e.tracking = inventory.NewTracking[K8sKey](e.tracker, e.ledger)
-	e.observe(core.Event[K8sKey]{Type: core.EventUpsert, Item: core.Item[K8sKey]{Key: child}})
-	if e.ledger.Has(child) {
+	e.observe(resourceEvent(K8sKey{}, core.EventUpsert, observation{item: core.Item[K8sKey]{Key: child}}))
+	if e.ledger.resources[child].owned {
 		t.Fatal("child claimed before namespace was observed")
 	}
-	e.observe(core.Event[K8sKey]{Type: core.EventUpsert, Item: core.Item[K8sKey]{Key: namespace}})
-	if !e.ledger.Has(child) || !e.ledger.Has(namespace) {
-		t.Fatalf("namespace did not reconcile child: %+v", e.ledger.Snapshot())
+	e.observe(resourceEvent(K8sKey{}, core.EventUpsert, observation{item: core.Item[K8sKey]{Key: namespace}, evidence: Evidence{Labels: map[string]string{kube.ExecutionLabel: "attempt"}}}))
+	if !e.ledger.resources[child].owned || !e.ledger.resources[namespace].owned {
+		t.Fatalf("namespace did not reconcile child: %+v", e.ledger.resources)
+	}
+}
+
+func TestNamespaceOwnershipPrefersLiveIdentity(t *testing.T) {
+	e := &ExecutionInventory{id: "attempt", ledger: newExecutionLedger(), workload: map[string]struct{}{"work": {}}}
+	old := K8sKey{GVK: namespaceKind, Name: "work", UID: "old-uid"}
+	replacement := K8sKey{GVK: namespaceKind, Name: "work", UID: "new-uid"}
+	child := K8sKey{Namespace: "work", Name: "disk", UID: "child-uid"}
+	scope := K8sKey{GVK: namespaceKind, Name: "work"}
+	e.observe(resourceEvent(scope, core.EventUpsert, observation{
+		item: core.Item[K8sKey]{Key: old}, evidence: Evidence{Labels: map[string]string{kube.ExecutionLabel: "attempt"}},
+	}))
+	e.observe(resourceEvent(scope, core.EventUpsert, observation{item: core.Item[K8sKey]{Key: replacement}}))
+	e.observe(resourceEvent(scope, core.EventDelete, observation{item: core.Item[K8sKey]{Key: old}}))
+	e.observe(resourceEvent(K8sKey{}, core.EventUpsert, observation{item: core.Item[K8sKey]{Key: child}}))
+	if e.ledger.resources[child].owned {
+		t.Fatal("new namespace's child attributed to the deleted namespace")
 	}
 }

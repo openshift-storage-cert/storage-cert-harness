@@ -47,6 +47,7 @@ type Tracker[K comparable] interface {
 }
 
 type Brain[K comparable] interface {
+	// Related returns only resources individually verified for cleanup attribution, even when it also returns an error.
 	Related(context.Context, K) ([]K, error)
 }
 

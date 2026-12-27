@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,15 +23,18 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/korrel8r"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	_ "github.com/openshift-storage-cert/storage-cert-harness/internal/tools/example"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 )
 
@@ -38,6 +42,12 @@ type provisionFunc func(context.Context, *core.RunCtx, *core.Bag, []core.TestReq
 
 func (f provisionFunc) Provision(ctx context.Context, run *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) error {
 	return f(ctx, run, bag, trs)
+}
+
+type teardownFunc func(context.Context, *core.RunCtx, *core.Bag) error
+
+func (f teardownFunc) Teardown(ctx context.Context, run *core.RunCtx, bag *core.Bag) error {
+	return f(ctx, run, bag)
 }
 
 type fixtureDiscovery struct{ *korrel8r.Client }
@@ -52,11 +62,68 @@ func (fixtureDiscovery) Projector() k8s.RelationshipProjector {
 
 func (fixtureDiscovery) Close(context.Context) error { return nil }
 
+func TestWatchCollectionUsesExecutionOwnership(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	gate := make(chan struct{})
+	close(gate)
+	api := newKubeFixture(t, gate)
+	const namespace, id, toolLabel = "shared", "attempt", "kube-burner.io/uuid"
+	api.publish(watch.Added, kubeObject("Namespace", "", namespace, "ns-uid", nil))
+	cfg, err := kube.Config(api.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	discovery := fixtureDiscovery{}
+	tracker := k8s.NewTracker(client, api.mapper, discovery.Projector(), kube.ExecutionLabel, toolLabel)
+	execution, err := k8s.BeginExecution(ctx, tracker, id, []string{namespace}, discovery, toolLabel, k8s.WorkloadDiscovery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer execution.Close()
+
+	harness := kubeObject("PersistentVolumeClaim", namespace, "harness", "harness-uid", nil)
+	harness.SetLabels(map[string]string{kube.ExecutionLabel: id})
+	tool := kubeObject("PersistentVolumeClaim", namespace, "tool", "tool-uid", nil)
+	tool.SetLabels(map[string]string{toolLabel: id})
+	unrelated := kubeObject("PersistentVolumeClaim", namespace, "unrelated", "unrelated-uid", nil)
+	for _, item := range []*unstructured.Unstructured{harness, tool, unrelated} {
+		api.publish(watch.Added, item)
+	}
+	if err := execution.WatchCollection(core.Resource{
+		Source: "kubernetes", APIVersion: "v1", Kind: "PersistentVolumeClaim", Namespace: namespace,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := execution.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := execution.Inventory()
+	var pending []string
+	for _, record := range snapshot.Survivors {
+		if !record.SkipCleanupWait {
+			pending = append(pending, record.Item.Key.Name)
+		}
+	}
+	if !slices.Equal(pending, []string{"harness", "tool"}) {
+		t.Fatalf("pending deletion = %v, want both labeled PVCs", pending)
+	}
+
+	api.publish(watch.Deleted, harness)
+	api.publish(watch.Deleted, tool)
+	if snapshot, err := execution.WaitClean(ctx); err != nil || len(snapshot.Gaps) != 0 {
+		t.Fatalf("unrelated PVC blocked cleanup: %+v, %v", snapshot, err)
+	}
+}
+
 func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	watchGate := make(chan struct{})
-	var releaseWatches sync.Once
 	api := newKubeFixture(t, watchGate)
 	api.missingSnapshot = true
 	work := t.TempDir()
@@ -99,7 +166,6 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 			_, _ = io.WriteString(w, "{}")
 			return
 		}
-		releaseWatches.Do(func() { close(watchGate) })
 		select {
 		case discovered <- struct{}{}:
 		default:
@@ -131,7 +197,7 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		namespace := "run-" + id
 		baseline := kubeObject("Pod", namespace, "baseline", "baseline-uid", nil)
 		baseline.SetUID(types.UID("baseline-" + id))
-		baseline.SetLabels(map[string]string{k8s.ExecutionLabel: id})
+		baseline.SetLabels(map[string]string{kube.ExecutionLabel: id})
 		api.publish(watch.Added, baseline)
 		return []string{namespace}, nil
 	}
@@ -144,7 +210,7 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		}
 		namespace := "run-" + run.ExecutionID
 		fixture.ns = kubeObject("Namespace", "", namespace, "ns-uid", nil)
-		fixture.ns.SetLabels(map[string]string{k8s.ExecutionLabel: run.ExecutionID})
+		fixture.ns.SetLabels(map[string]string{kube.ExecutionLabel: run.ExecutionID})
 		fixture.claim = kubeObject("PersistentVolumeClaim", namespace, "data", "claim-uid", map[string]any{"volumeName": "disk"})
 		fixture.pv = kubeObject("PersistentVolume", "", "disk", "pv-uid", map[string]any{
 			"claimRef": map[string]any{"namespace": namespace, "name": "data", "uid": "claim-uid"},
@@ -165,10 +231,48 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		first <- run.ExecutionID
 		return nil
 	})
+	teardownStarted := make(chan struct{})
+	tool.Teardown = teardownFunc(func(_ context.Context, run *core.RunCtx, _ *core.Bag) error {
+		if fixture.ns == nil || fixture.ns.GetName() != "run-"+run.ExecutionID {
+			return nil
+		}
+		close(teardownStarted)
+		api.publish(watch.Deleted, fixture.workload)
+		api.publish(watch.Deleted, fixture.claim)
+		api.publish(watch.Deleted, fixture.ns)
+		api.publish(watch.Deleted, fixture.pv)
+		return nil
+	})
 	registry.Register(tool)
+	offline := tool
+	offline.Name += "-offline"
+	offline.LiveCluster = nil
+	offline.Teardown = nil
+	liveWaiting := make(chan struct{})
+	offlineStarted := make(chan struct{})
+	offline.Provisioner = provisionFunc(func(ctx context.Context, run *core.RunCtx, _ *core.Bag, _ []core.TestRequirement) error {
+		if run.Resources != nil {
+			t.Error("offline tool received a cluster resource registrar")
+		}
+		select {
+		case <-liveWaiting:
+			close(offlineStarted)
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	registry.Register(offline)
 	rc := &core.RunCtx{RunID: "typed-review", WorkDir: work, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	runner := orchestrator.Runner{ProvisionDiscovery: func(context.Context, *rest.Config) (k8s.DiscoveryService, error) {
-		return fixtureDiscovery{client}, nil
+	runner := orchestrator.Runner{OpenInventory: func(ctx context.Context, path string, logger *slog.Logger) (*k8s.Cluster, error) {
+		cfg, err := kube.Config(path)
+		if err != nil {
+			return nil, err
+		}
+		cfg.QPS = 100
+		return k8s.OpenCluster(ctx, cfg, logger, func(context.Context, *rest.Config) (k8s.DiscoveryService, error) {
+			return fixtureDiscovery{client}, nil
+		})
 	}}
 	type result struct {
 		report core.Report
@@ -176,9 +280,10 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		report, err := runner.Run(ctx, config.Config{Cleanup: config.Cleanup{Timeout: 10 * time.Second}}, []core.TestRequirement{
+		report, err := runner.Run(ctx, config.Config{Concurrency: 2, Cleanup: config.Cleanup{Timeout: 10 * time.Second}}, []core.TestRequirement{
 			{ID: "EX-006", AutomationTool: tool.Name, Params: map[string]any{"sample_value": 8}},
 			{ID: "EX-001", AutomationTool: tool.Name},
+			{ID: "EX-002", AutomationTool: offline.Name},
 		}, core.Provenance{}, "2.0", rc)
 		done <- result{report, err}
 	}()
@@ -198,6 +303,20 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	select {
+	case <-api.boundaryRead:
+	case <-ctx.Done():
+		t.Fatal("no fresh boundary read:", ctx.Err())
+	}
+	select {
+	case <-discovered:
+		t.Fatal("boundary read bypassed the watch")
+	case <-teardownStarted:
+		t.Fatal("teardown started before watch observations were applied")
+	default:
+	}
+	close(watchGate)
+
+	select {
 	case <-discovered:
 	case <-ctx.Done():
 		t.Fatal("no Korrel8r request:", ctx.Err())
@@ -207,14 +326,21 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("no attachment discovery:", ctx.Err())
 	}
-	api.publish(watch.Deleted, fixture.workload)
-	api.publish(watch.Deleted, fixture.claim)
-	api.publish(watch.Deleted, fixture.ns)
-	api.publish(watch.Deleted, fixture.pv)
+	select {
+	case <-teardownStarted:
+	case <-ctx.Done():
+		t.Fatal("teardown did not proceed after discovery:", ctx.Err())
+	}
+	close(liveWaiting)
 	select {
 	case next := <-attempts:
 		t.Fatalf("%s started before the discovered attachment was deleted", next)
 	case <-time.After(250 * time.Millisecond):
+	}
+	select {
+	case <-offlineStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("offline test did not start while the live test was waiting for cleanup")
 	}
 	api.publish(watch.Deleted, fixture.attachment)
 
@@ -225,6 +351,9 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		}
 		var found bool
 		for _, cleanup := range result.report.Cleanup {
+			if cleanup.TR == "EX-002" {
+				t.Fatal("offline test produced a cluster cleanup result")
+			}
 			if cleanup.ExecutionID == id {
 				found = true
 				if cleanup.Status != core.CleanupStatusDeleted || len(cleanup.NotDeleted) != 0 || len(cleanup.Unknown) != 0 {
@@ -269,6 +398,7 @@ type kubeFixture struct {
 	config          string
 	watchGate       <-chan struct{}
 	missingSnapshot bool
+	boundaryRead    chan struct{}
 
 	mu      sync.Mutex
 	items   map[types.UID]*unstructured.Unstructured
@@ -278,7 +408,7 @@ type kubeFixture struct {
 
 func newKubeFixture(t *testing.T, watchGate <-chan struct{}) *kubeFixture {
 	t.Helper()
-	f := &kubeFixture{mapper: k8s.RESTMapper(), items: map[types.UID]*unstructured.Unstructured{}, changed: make(chan struct{}), watchGate: watchGate}
+	f := &kubeFixture{mapper: k8s.RESTMapper(), items: map[types.UID]*unstructured.Unstructured{}, changed: make(chan struct{}), watchGate: watchGate, boundaryRead: make(chan struct{}, 1)}
 	server := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(server.Close)
 	f.config = filepath.Join(t.TempDir(), "kubeconfig")
@@ -357,9 +487,15 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	labelSelector, err := labels.Parse(r.URL.Query().Get("labelSelector"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	matches := func(item *unstructured.Unstructured) bool {
 		return item.GroupVersionKind() == kind && item.GetNamespace() == namespace &&
-			(name == "" || item.GetName() == name) && selector.Matches(fields.Set{"metadata.name": item.GetName()})
+			(name == "" || item.GetName() == name) && selector.Matches(fields.Set{"metadata.name": item.GetName()}) &&
+			labelSelector.Matches(labels.Set(item.GetLabels()))
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Query().Get("watch") == "true" {
@@ -376,6 +512,12 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			items = append(items, item)
+			if item.GetUID() == "claim-uid" {
+				select {
+				case f.boundaryRead <- struct{}{}:
+				default:
+				}
+			}
 		}
 	}
 	if name != "" {

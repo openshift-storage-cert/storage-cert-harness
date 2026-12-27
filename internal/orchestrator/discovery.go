@@ -3,23 +3,21 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
-	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/rest"
 )
 
 type Runner struct {
-	ProvisionDiscovery func(context.Context, *rest.Config) (k8s.DiscoveryService, error)
+	OpenInventory func(context.Context, string, *slog.Logger) (*k8s.Cluster, error)
 }
 
 type discoverySetup struct {
-	runner  Runner
-	path    string
-	cluster *cleanupCluster
+	runner   Runner
+	path     string
+	clusters map[string]*k8s.Cluster
 }
 
 func (s *discoverySetup) SetupInfo() stages.SetupInfo {
@@ -27,40 +25,26 @@ func (s *discoverySetup) SetupInfo() stages.SetupInfo {
 }
 
 func (s *discoverySetup) Setup(ctx context.Context, rc *core.RunCtx, _ []core.TestRequirement) error {
-	if s.runner.ProvisionDiscovery == nil {
-		return fmt.Errorf("live runs require a discovery provider")
+	if s.runner.OpenInventory == nil {
+		return fmt.Errorf("live runs require an inventory opener")
 	}
-	cfg, err := kube.Config(s.path)
+	cluster, err := s.runner.OpenInventory(ctx, s.path, rc.Logger)
 	if err != nil {
 		return err
 	}
-	trackerConfig := rest.CopyConfig(cfg)
-	trackerConfig.Burst = max(trackerConfig.Burst, 64)
-	s.cluster.client, err = dynamic.NewForConfig(trackerConfig)
-	if err != nil {
-		return err
+	if cluster == nil {
+		return fmt.Errorf("inventory opener returned no cluster")
 	}
-	s.cluster.workloads, err = k8s.DiscoverWorkloadKinds(ctx, trackerConfig, rc.Logger)
-	if err != nil {
-		return err
-	}
-	service, err := s.runner.ProvisionDiscovery(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	if service == nil {
-		return fmt.Errorf("discovery provider returned no service")
-	}
-	s.cluster.discovery = service
+	s.clusters[s.path] = cluster
 	return nil
 }
 
 func (s *discoverySetup) Teardown(ctx context.Context, _ *core.RunCtx, _ []core.TestRequirement) error {
-	return s.cluster.discovery.Close(ctx)
+	return s.clusters[s.path].Close(ctx)
 }
 
 // Keep setup state local to this plan and scope failures to the affected live TRs.
-func (r Runner) discoverySetups(trs []core.TestRequirement, clusters map[string]*cleanupCluster) []scopedSetup {
+func (r Runner) discoverySetups(trs []core.TestRequirement, clusters map[string]*k8s.Cluster) []scopedSetup {
 	var setups []scopedSetup
 	index := map[string]int{}
 	for _, tr := range trs {
@@ -72,9 +56,7 @@ func (r Runner) discoverySetups(trs []core.TestRequirement, clusters map[string]
 		if !exists {
 			i = len(setups)
 			index[path] = i
-			cluster := &cleanupCluster{}
-			clusters[path] = cluster
-			provider := &discoverySetup{runner: r, path: path, cluster: cluster}
+			provider := &discoverySetup{runner: r, path: path, clusters: clusters}
 			setups = append(setups, scopedSetup{provider: provider, label: fmt.Sprintf("run/%s-%d", provider.SetupInfo().Key, i+1)})
 		}
 		setups[i].trs = append(setups[i].trs, tr)

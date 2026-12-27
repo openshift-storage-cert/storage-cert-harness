@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -113,7 +112,7 @@ func (d direct) create(ctx context.Context, k, ns, name, id string, spec map[str
 		m["namespace"] = ns
 	}
 	if id != "" {
-		m["labels"] = map[string]any{inventory.ExecutionLabel: id}
+		m["labels"] = map[string]any{kube.ExecutionLabel: id}
 	}
 	o := &obj{Object: map[string]any{"apiVersion": d.byKind[k].GroupVersion().String(), "kind": k, "metadata": m}}
 	if spec != nil {
@@ -239,6 +238,10 @@ type planRun struct {
 }
 
 func startPlan(t *testing.T, name, path, ns string) *planRun {
+	return startPlanWithCleanup(t, name, path, ns, config.Cleanup{Timeout: 4 * time.Minute})
+}
+
+func startPlanWithCleanup(t *testing.T, name, path, ns string, cleanup config.Cleanup) *planRun {
 	tag := uuid.NewString()[:8]
 	dir := t.TempDir()
 	if output := os.Getenv("TRACKER_TEST_OUTPUT"); output != "" {
@@ -266,7 +269,7 @@ func startPlan(t *testing.T, name, path, ns string) *planRun {
 	}}
 	go func() {
 		defer close(exited)
-		cfg := config.Config{Concurrency: 1, Filter: config.Filter{IDs: []string{"EX-001", "EX-002"}}, Cleanup: config.Cleanup{Timeout: 4 * time.Minute}}
+		cfg := config.Config{Concurrency: 1, Filter: config.Filter{IDs: []string{"EX-001", "EX-002"}}, Cleanup: cleanup}
 		metric := core.SLA{Metric: "latency_ms", Unit: "ms", Percentile: "p99"}
 		bar := metric
 		bar.Operator, bar.Value = "<=", ptr.To(2.0)
@@ -274,7 +277,13 @@ func startPlan(t *testing.T, name, path, ns string) *planRun {
 			{ID: "EX-001", AutomationTool: tool.Name, SLAs: []core.SLA{metric}, Bars: []core.SLA{bar}},
 			{ID: "EX-002", AutomationTool: tool.Name, Checks: []core.Check{{ID: "snapshot-restore", Kind: "capability"}}},
 		}
-		planRunner := orchestrator.Runner{ProvisionDiscovery: korrel8r.Provision}
+		planRunner := orchestrator.Runner{OpenInventory: func(ctx context.Context, path string, logger *slog.Logger) (*inventory.Cluster, error) {
+			cfg, err := kube.Config(path)
+			if err != nil {
+				return nil, err
+			}
+			return inventory.OpenCluster(ctx, cfg, logger, korrel8r.Provision)
+		}}
 		rep, e := planRunner.Run(ctx, cfg, trs, core.Provenance{}, "2.0", rc)
 		p.done <- result{rep, e}
 	}()
@@ -298,7 +307,7 @@ func (p *planRun) next(t *testing.T, tr string) attempt {
 	}
 	return attempt{}
 }
-func (p *planRun) finish(t *testing.T) {
+func (p *planRun) finish(t *testing.T) core.Report {
 	t.Helper()
 	select {
 	case r := <-p.done:
@@ -310,40 +319,24 @@ func (p *planRun) finish(t *testing.T) {
 				t.Errorf("example verdict: %+v", v)
 			}
 		}
+		return r.rep
 	case <-time.After(5 * time.Minute):
 		t.Fatal("plan timed out")
 	}
+	return core.Report{}
 }
-func (p *planRun) report(t *testing.T, a attempt, phase, status string, refs []ref) string {
+func assertCleanup(t *testing.T, report core.Report, a attempt) {
 	t.Helper()
-	file := filepath.Join(p.dir, "inventory", a.id+"-"+phase+".txt")
-	var s string
-	until(t, phase+" report", 45*time.Second, func() bool {
-		data, e := os.ReadFile(file)
-		if os.IsNotExist(e) {
-			return false
+	for _, cleanup := range report.Cleanup {
+		if cleanup.ExecutionID != a.id {
+			continue
 		}
-		check(e)
-		s = string(data)
-		return true
-	})
-	if !strings.Contains(s, "cleanup="+status+"\n") {
-		t.Fatal(s)
-	}
-	if status == "deleted" && !strings.Contains(s, " present=0 gaps=0\n") {
-		t.Fatal(s)
-	}
-	for _, r := range refs {
-		row := strings.Join([]string{r.Kind, r.Namespace, r.Name, string(r.UID)}, "\t") + "\t"
-		if phase == "finish" {
-			row += "deleted"
+		if cleanup.TR != a.tr || cleanup.Status != core.CleanupStatusDeleted || len(cleanup.NotDeleted) != 0 || len(cleanup.Unknown) != 0 {
+			t.Fatalf("unexpected cleanup result for %s: %+v", a.tr, cleanup)
 		}
-		if !strings.Contains(s, row) {
-			t.Fatalf("missing %s in\n%s", row, s)
-		}
+		return
 	}
-	t.Log(strings.Join(strings.SplitN(s, "\n", 3)[:2], " "))
-	return s
+	t.Fatalf("no cleanup result for %s (%s): %+v", a.tr, a.id, report.Cleanup)
 }
 func evidence(t *testing.T, p *planRun, f string, v any) {
 	t.Helper()
@@ -406,11 +399,54 @@ func TestHeldPV(t *testing.T) {
 			t.Fatal("live when B started", r)
 		}
 	}
-	p.report(t, a, "finish", "deleted", refs)
 	close(b.release)
-	p.finish(t)
-	p.report(t, b, "finish", "deleted", nil)
+	report := p.finish(t)
+	assertCleanup(t, report, a)
+	assertCleanup(t, report, b)
 	evidence(t, p, "assertions.json", map[string]any{"hold_seconds": duration.Seconds(), "next_tr_blocked": true, "all_expected_uids_gone_at_B": true})
+}
+
+func TestHeldPVTimeoutContinues(t *testing.T) {
+	d := newDirect(t)
+	cleanup := config.Cleanup{Timeout: 20 * time.Second, OnTimeout: config.CleanupContinue}
+	p := startPlanWithCleanup(t, "held-pv-timeout", kc, testNamespace(), cleanup)
+	a := p.next(t, "EX-001")
+	ns := d.ns(t, p.ns, a.id)
+	claim, pv := d.disk(t, ns)
+	mount(t, d, ns, claim)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := d.patchHold(ctx, pv, false); err != nil {
+			t.Error(err)
+		}
+	})
+	check(d.patchHold(t.Context(), pv, true))
+	check(d.remove(t.Context(), ns))
+	close(a.release)
+	b := p.next(t, "EX-002")
+	if d.gone(t.Context(), pv) {
+		t.Fatal("held PV disappeared before the next execution")
+	}
+	check(d.patchHold(t.Context(), pv, false))
+	close(b.release)
+	report := p.finish(t)
+	assertCleanup(t, report, b)
+	for _, result := range report.Cleanup {
+		if result.ExecutionID != a.id {
+			continue
+		}
+		if result.Status != core.CleanupStatusTimeout {
+			t.Fatalf("expected timeout for held PV: %+v", result)
+		}
+		for _, remaining := range result.NotDeleted {
+			if remaining.UID == string(pv.UID) {
+				return
+			}
+		}
+		t.Fatalf("held PV missing from cleanup report: %+v", result)
+	}
+	t.Fatalf("no cleanup result for first execution: %+v", report.Cleanup)
 }
 
 func mount(t *testing.T, d direct, ns, claim ref) ref {

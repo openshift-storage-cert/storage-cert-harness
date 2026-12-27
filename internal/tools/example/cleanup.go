@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -44,7 +43,7 @@ func provisionCleanup(ctx context.Context, rc *core.RunCtx, bag *core.Bag, kubec
 	obj.SetAPIVersion("v1")
 	obj.SetKind("Namespace")
 	obj.SetName(f.name)
-	obj.SetLabels(map[string]string{k8s.ExecutionLabel: f.id})
+	obj.SetLabels(map[string]string{kube.ExecutionLabel: f.id})
 	if _, err = ns.Create(ctx, obj, metav1.CreateOptions{}); err != nil {
 		return err
 	}
@@ -66,7 +65,7 @@ func (f cleanupFixture) remove(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if obj.GetLabels()[k8s.ExecutionLabel] != f.id {
+	if obj.GetLabels()[kube.ExecutionLabel] != f.id {
 		return fmt.Errorf("example namespace %s belongs to a different execution", f.name)
 	}
 	uid := obj.GetUID()

@@ -4,34 +4,34 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
-	"k8s.io/client-go/dynamic"
 )
 
-type cleanupCluster struct {
-	client    dynamic.Interface
-	discovery k8s.DiscoveryService
-	workloads k8s.WorkloadDiscovery
-}
+const preTeardownConfirmationTimeout = 30 * time.Minute
 
 type planCleanup struct {
 	policy          config.Cleanup
-	clusters        map[string]*cleanupCluster
-	executions      map[string]*k8s.ExecutionInventory
+	clusters        map[string]*k8s.Cluster
 	recordResources func(core.CleanupResources)
+	stopMu          sync.Mutex
 	stopped         string
 }
 
-func (p *planCleanup) close() {
-	for _, execution := range p.executions {
-		execution.Close()
+func (p *planCleanup) stopReason() string {
+	if p == nil {
+		return ""
 	}
+	p.stopMu.Lock()
+	defer p.stopMu.Unlock()
+	return p.stopped
 }
 
 func liveCluster(tr core.TestRequirement) (string, bool) {
@@ -42,31 +42,26 @@ func liveCluster(tr core.TestRequirement) (string, bool) {
 	return tool.LiveCluster(tr)
 }
 
-func (p *planCleanup) begin(ctx context.Context, kubeconfig, id string, names []string, executionLabel string) (*k8s.ExecutionInventory, error) {
-	if _, exists := p.executions[id]; exists {
-		return nil, fmt.Errorf("execution ID %q already registered", id)
-	}
-	cluster, ok := p.clusters[kubeconfig]
-	if !ok || cluster.discovery == nil {
-		return nil, fmt.Errorf("discovery was not provisioned for this cluster")
-	}
-	tracker := k8s.NewTracker(cluster.client, k8s.RESTMapper(), cluster.discovery.Projector(), k8s.ExecutionLabel, executionLabel)
-	execution, err := k8s.BeginExecution(ctx, tracker, id, names, cluster.discovery, executionLabel, cluster.workloads)
-	if err != nil {
-		return nil, err
-	}
-	if p.executions == nil {
-		p.executions = make(map[string]*k8s.ExecutionInventory)
-	}
-	p.executions[id] = execution
-	return execution, nil
+type attemptInventory interface {
+	Refresh(context.Context) error
+	WaitClean(context.Context) (inventory.CleanupResult, error)
+	Close()
 }
+
+type emptyInventory struct{}
+
+func (emptyInventory) Refresh(context.Context) error { return nil }
+func (emptyInventory) WaitClean(context.Context) (inventory.CleanupResult, error) {
+	return inventory.CleanupResult{}, nil
+}
+func (emptyInventory) Close() {}
 
 type cleanupAttempt struct {
 	rc        *core.RunCtx
 	tr        core.TestRequirement
-	execution *k8s.ExecutionInventory
+	execution attemptInventory
 	timeout   time.Duration
+	live      bool
 }
 
 func (j job) runAttempt(ctx context.Context, rc *core.RunCtx, g *grader.Grader, progress *progressTracker, limit time.Duration) ([]core.Verdict, []core.Measurement) {
@@ -74,31 +69,31 @@ func (j job) runAttempt(ctx context.Context, rc *core.RunCtx, g *grader.Grader, 
 	if err != nil {
 		return errTR(j.trs[0], err.Error()), nil
 	}
-	if attempt == nil {
-		return runJobWithTimeout(ctx, j, rc, g, progress, limit)
-	}
-
-	plan := j.cleanup
+	defer attempt.execution.Close()
 	j.beforeTeardown = func() {
-		refresh, cancel := context.WithTimeout(ctx, 30*time.Second)
+		refresh, cancel := context.WithTimeout(ctx, preTeardownConfirmationTimeout)
 		defer cancel()
-		attempt.execution.Refresh(refresh)
+		if err := attempt.execution.Refresh(refresh); err != nil && attempt.rc.Logger != nil {
+			attempt.rc.Logger.Warn("pre-teardown inventory confirmation incomplete", "test", attempt.tr.ID, "execution_id", attempt.rc.ExecutionID, "err", err)
+		}
 	}
 	vs, ms := runJobWithTimeout(ctx, j, attempt.rc, g, progress, limit)
-	_, result := attempt.finish(ctx)
-	plan.handleResult(attempt, result)
+	result := attempt.finish(ctx)
+	if attempt.live {
+		j.cleanup.handleResult(attempt, result)
+	}
 	return vs, ms
 }
 
-// Offline jobs run with the original context and no cleanup attempt.
 func (j job) prepareAttempt(ctx context.Context, rc *core.RunCtx) (*cleanupAttempt, error) {
-	if j.cleanup == nil {
-		return nil, nil
-	}
 	tr := j.trs[0]
+	attempt := &cleanupAttempt{rc: rc, tr: tr, execution: emptyInventory{}}
+	if j.cleanup == nil {
+		return attempt, nil
+	}
 	kubeconfig, live := liveCluster(tr)
 	if !live {
-		return nil, nil
+		return attempt, nil
 	}
 	rc.SetStage("inventory", j.trs)
 	tool, _ := resolveTool(tr)
@@ -115,29 +110,40 @@ func (j job) prepareAttempt(ctx context.Context, rc *core.RunCtx) (*cleanupAttem
 	if tool.ExecutionLabel != nil {
 		label = tool.ExecutionLabel(tr)
 	}
-	a := &cleanupAttempt{rc: &run, tr: tr, timeout: j.cleanup.policy.WaitTimeout()}
-	a.execution, err = j.cleanup.begin(ctx, kubeconfig, run.ExecutionID, names, label)
-	if err != nil {
-		j.cleanup.recordIncident(a, "unavailable", true, err.Error())
-		return nil, errors.New(j.cleanup.stopped)
+	attempt.rc = &run
+	attempt.timeout = j.cleanup.policy.WaitTimeout()
+	attempt.live = true
+	cluster := j.cleanup.clusters[kubeconfig]
+	if cluster == nil {
+		message := j.cleanup.recordIncident(attempt, "unavailable", true, "discovery was not provisioned for this cluster")
+		return nil, errors.New(message)
 	}
-	run.Resources = a.execution
-	return a, nil
+	execution, err := cluster.BeginExecution(ctx, run.ExecutionID, names, label)
+	if err != nil {
+		message := j.cleanup.recordIncident(attempt, "unavailable", true, err.Error())
+		return nil, errors.New(message)
+	}
+	attempt.execution = execution
+	run.Resources = execution
+	return attempt, nil
 }
 
-// The finish artifact and the report describe the same point in time.
-func (a *cleanupAttempt) finish(ctx context.Context) (k8s.Inventory, core.CleanupResources) {
+func (a *cleanupAttempt) finish(ctx context.Context) core.CleanupResources {
 	wait := ctx
 	if a.timeout > 0 {
 		var cancel context.CancelFunc
 		wait, cancel = context.WithTimeout(ctx, a.timeout)
 		defer cancel()
 	}
-	a.rc.SetStage("cleanup", []core.TestRequirement{a.tr})
-	inv, err := a.execution.WaitClean(wait)
+	if a.live {
+		a.rc.SetStage("cleanup", []core.TestRequirement{a.tr})
+	}
+	outcome, err := a.execution.WaitClean(wait)
 	result := core.CleanupResources{
 		TR: a.tr.ID, Variant: a.tr.Variant, ExecutionID: a.rc.ExecutionID,
-		Unknown: append([]string(nil), inv.Gaps...),
+		Unknown:          outcome.Gaps,
+		NotDeleted:       outcome.NotDeleted,
+		ExcludedFromWait: outcome.ExcludedFromWait,
 	}
 	switch {
 	case ctx.Err() != nil:
@@ -145,26 +151,12 @@ func (a *cleanupAttempt) finish(ctx context.Context) (k8s.Inventory, core.Cleanu
 		result.Unknown = append(result.Unknown, "Cleanup observation stopped: "+ctx.Err().Error())
 	case err != nil:
 		result.Status = core.CleanupStatusTimeout
-	case len(inv.Gaps) > 0:
+	case len(outcome.Gaps) > 0:
 		result.Status = core.CleanupStatusUnverified
 	default:
 		result.Status = core.CleanupStatusDeleted
 	}
-	for _, r := range inv.PendingDeletion() {
-		result.NotDeleted = append(result.NotDeleted, r.Resource())
-	}
-	for _, r := range inv.Survivors {
-		if r.SkipCleanupWait {
-			reason := r.CleanupWaitReason
-			if reason == "" {
-				reason = "Marked to skip cleanup wait"
-			}
-			result.ExcludedFromWait = append(result.ExcludedFromWait, core.CleanupExclusion{
-				Resource: r.Resource(), Reason: reason,
-			})
-		}
-	}
-	return inv, result
+	return result
 }
 
 func (p *planCleanup) handleResult(a *cleanupAttempt, result core.CleanupResources) {
@@ -182,11 +174,15 @@ func (p *planCleanup) handleResult(a *cleanupAttempt, result core.CleanupResourc
 	}
 }
 
-func (p *planCleanup) recordIncident(a *cleanupAttempt, status string, stop bool, detail string) {
+func (p *planCleanup) recordIncident(a *cleanupAttempt, status string, stop bool, detail string) string {
 	rc, tr := a.rc, a.tr
 	message := fmt.Sprintf("cleanup %s for %s (%s): %s", status, tr.ID, rc.ExecutionID, detail)
 	if stop {
-		p.stopped = message
+		p.stopMu.Lock()
+		if p.stopped == "" {
+			p.stopped = message
+		}
+		p.stopMu.Unlock()
 	}
 	rc.RecordIncident(core.Incident{
 		Type: "cleanup", Stage: "cleanup", TR: tr.ID, Variant: tr.Variant, Tool: tr.AutomationTool,
@@ -195,4 +191,5 @@ func (p *planCleanup) recordIncident(a *cleanupAttempt, status string, stop bool
 	if rc.Logger != nil {
 		rc.Logger.Warn(message)
 	}
+	return message
 }

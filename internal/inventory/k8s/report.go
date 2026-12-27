@@ -2,10 +2,10 @@ package k8s
 
 import (
 	"cmp"
-	"slices"
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 )
 
 type Record struct {
@@ -29,8 +29,24 @@ type Inventory struct {
 	Gaps               []string
 }
 
-func (i Inventory) PendingDeletion() []Record {
-	return slices.DeleteFunc(slices.Clone(i.Survivors), func(record Record) bool { return record.SkipCleanupWait })
+func (r Record) blocksCleanupWait() bool {
+	return !r.SkipCleanupWait
+}
+
+func (i Inventory) cleanupResult() inventory.CleanupResult {
+	result := inventory.CleanupResult{Gaps: i.Gaps}
+	for _, r := range i.Survivors {
+		if r.blocksCleanupWait() {
+			result.NotDeleted = append(result.NotDeleted, r.Resource())
+		} else {
+			reason := r.CleanupWaitReason
+			if reason == "" {
+				reason = "Marked to skip cleanup wait"
+			}
+			result.ExcludedFromWait = append(result.ExcludedFromWait, core.CleanupExclusion{Resource: r.Resource(), Reason: reason})
+		}
+	}
+	return result
 }
 
 func compareRecords(a, b Record) int {

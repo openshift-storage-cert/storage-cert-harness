@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 )
 
 type failingTracker struct{ err error }
@@ -17,11 +16,11 @@ func (emptyDiscovery) Projector() RelationshipProjector        { return nil }
 func (emptyDiscovery) Brain(EvidenceReader) core.Brain[K8sKey] { return nil }
 func (emptyDiscovery) Close(context.Context) error             { return nil }
 
-func (*failingTracker) Start(context.Context) (<-chan core.Event[K8sKey], error) { return nil, nil }
-func (t *failingTracker) TrackObject(context.Context, K8sKey) error              { return t.err }
-func (*failingTracker) TrackRule(context.Context, K8sRule) error                 { return nil }
-func (*failingTracker) Snapshot(context.Context) ([]core.Event[K8sKey], map[K8sKey]error) {
-	return nil, nil
+func (*failingTracker) Start(context.Context) (<-chan Observation, error) { return nil, nil }
+func (t *failingTracker) TrackObject(context.Context, K8sKey) error       { return t.err }
+func (*failingTracker) TrackRule(context.Context, K8sRule) error          { return nil }
+func (*failingTracker) Confirm(context.Context) confirmation {
+	return confirmation{}
 }
 
 func TestBeginExecutionRejectsNilTracker(t *testing.T) {
@@ -34,24 +33,23 @@ func TestBeginExecutionRejectsNilTracker(t *testing.T) {
 func TestTrackingGapsAndRetry(t *testing.T) {
 	key := K8sKey{Name: "volume"}
 	tracker := &failingTracker{err: errors.New("unavailable")}
-	execution := &ExecutionInventory{tracker: tracker, ledger: core.NewMemoryLedger[K8sKey]()}
-	execution.tracking = inventory.NewTracking[K8sKey](tracker, execution.ledger)
-	if execution.tracking.TrackObject(t.Context(), key) == nil || len(execution.tracking.CoverageGaps()) != 1 {
+	execution := &ExecutionInventory{tracker: tracker, ledger: newExecutionLedger()}
+	if execution.ledger.track(t.Context(), tracker, key) == nil || len(execution.ledger.gaps()) != 1 {
 		t.Fatal("tracking failure did not record a gap")
 	}
 	tracker.err = nil
-	if err := execution.tracking.TrackObject(t.Context(), key); err != nil || !execution.tracking.HasPendingLookups() {
+	if err := execution.ledger.track(t.Context(), tracker, key); err != nil || !execution.ledger.blocked() {
 		t.Fatalf("tracking retry: %v", err)
 	}
-	execution.tracking.Apply(core.Event[K8sKey]{Type: core.EventLookupDone, Key: key})
-	if execution.tracking.HasPendingLookups() || len(execution.tracking.CoverageGaps()) != 0 {
+	execution.ledger.status(core.Event[K8sKey]{Type: core.EventLookupDone, Key: key})
+	if execution.ledger.blocked() || len(execution.ledger.gaps()) != 0 {
 		t.Fatal("successful lookup did not resolve the gap")
 	}
 	item := core.Item[K8sKey]{Key: key}
-	execution.tracking.Apply(core.Event[K8sKey]{Type: core.EventUpsert, Item: item})
-	execution.tracking.Apply(core.Event[K8sKey]{Type: core.EventDelete, Item: item})
-	execution.tracking.Apply(core.Event[K8sKey]{Type: core.EventUpsert, Item: item})
-	if items := execution.ledger.Snapshot(); len(items) != 1 || items[0].State != core.StateDeleted {
-		t.Fatalf("deletion history: %+v", items)
+	execution.ledger.observe(resourceEvent(key, core.EventUpsert, observation{item: item}))
+	execution.ledger.observe(resourceEvent(key, core.EventDelete, observation{item: item}))
+	execution.ledger.observe(resourceEvent(key, core.EventUpsert, observation{item: item}))
+	if record := execution.ledger.resources[key]; !record.observed || record.item.State != core.StateDeleted {
+		t.Fatalf("deletion history: %+v", record)
 	}
 }
