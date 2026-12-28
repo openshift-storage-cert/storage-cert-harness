@@ -90,11 +90,79 @@ func drainProvision(ctx context.Context, rc *core.RunCtx, _ *core.Bag, tr core.T
 	if err != nil {
 		return err
 	}
+	start, end, err := vmRange(tr)
+	if err != nil {
+		return err
+	}
+	kc := strParamOr(tr, "kubeconfig", "")
+	if _, err := drainVMsOnTarget(ctx, kc, target, nsPrefix, start, end); err != nil {
+		return fmt.Errorf("virtbench: drain: %w", err)
+	}
 	rc.Logger.Info("virtbench: drain: cloning VMs onto target", "node", target, "args", args)
 	if err := execVirtbench(ctx, rc, manifestRequest{Directory: resultsRoot, Args: args, TR: tr}); err != nil {
 		return fmt.Errorf("virtbench: drain: clone VMs: %w", err)
 	}
+	if err := verifyDrainPlacement(ctx, kc, target, nsPrefix, start, end); err != nil {
+		return fmt.Errorf("virtbench: drain: %w", err)
+	}
 	return nil
+}
+
+func verifyDrainPlacement(ctx context.Context, kubeconfig, target, nsPrefix string, start, end int) error {
+	placed, err := drainVMsOnTarget(ctx, kubeconfig, target, nsPrefix, start, end)
+	if err != nil {
+		return err
+	}
+	if want := end - start + 1; placed != want {
+		return fmt.Errorf("%d of %d VMs are on target node %q; free capacity there or choose another target_node", placed, want, target)
+	}
+	return nil
+}
+
+// drainVMsOnTarget counts the test VMs on target and rejects others, because the drain log counts every VM on the node.
+func drainVMsOnTarget(ctx context.Context, kubeconfig, target, nsPrefix string, start, end int) (int, error) {
+	out, ok, err := runKubectl(ctx, kubeconfig, "get", "vmi", "-A", "-o", "json")
+	if err != nil {
+		return 0, fmt.Errorf("list VMs: %w", err)
+	}
+	if !ok {
+		return 0, fmt.Errorf("list VMs: %s", strings.TrimSpace(out))
+	}
+	var vmis struct {
+		Items []struct {
+			Metadata struct {
+				Namespace string `json:"namespace"`
+				Name      string `json:"name"`
+			} `json:"metadata"`
+			Status struct {
+				NodeName string `json:"nodeName"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(out), &vmis); err != nil {
+		return 0, fmt.Errorf("parse VMs: %w", err)
+	}
+	pending := make(map[string]bool, end-start+1)
+	for i := start; i <= end; i++ {
+		pending[fmt.Sprintf("%s-%d", nsPrefix, i)] = true
+	}
+	placed := 0
+	var unrelated []string
+	for _, vmi := range vmis.Items {
+		switch {
+		case vmi.Status.NodeName != target:
+		case pending[vmi.Metadata.Namespace]:
+			delete(pending, vmi.Metadata.Namespace)
+			placed++
+		default:
+			unrelated = append(unrelated, vmi.Metadata.Namespace+"/"+vmi.Metadata.Name)
+		}
+	}
+	if len(unrelated) > 0 {
+		sort.Strings(unrelated)
+		return 0, fmt.Errorf("target node %q hosts VMs outside this test (%s); move them or choose another target_node", target, strings.Join(unrelated, ", "))
+	}
+	return placed, nil
 }
 
 // --- Teardown hook -----------------------------------------------------------

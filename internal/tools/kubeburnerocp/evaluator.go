@@ -11,6 +11,27 @@ import (
 
 type virtParallelEvaluator struct{}
 
+// populationEvaluator requires the run to match the plan on each of the workload's scale params.
+type populationEvaluator struct {
+	workload    string
+	scaleParams []string
+}
+
+func (e populationEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, res core.TestResult) ([]core.Verdict, error) {
+	p, _, err := Params{Workload: e.workload, Raw: tr.Params}.normalized()
+	if err != nil {
+		return nil, err
+	}
+	expected := map[string]any{}
+	for _, key := range e.scaleParams {
+		expected[key] = p.Raw[key]
+	}
+	if err := grader.VerifyParams(expected, res.ObservedParams); err != nil {
+		return nil, err
+	}
+	return append(grader.GradeSLAs(tr, res), grader.GradeScaledChecks(tr, res)...), nil
+}
+
 func (virtParallelEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, res core.TestResult) ([]core.Verdict, error) {
 	var raw struct {
 		Lifecycle *virtParallelEvidence `json:"lifecycle"`
@@ -47,6 +68,13 @@ func (virtParallelEvaluator) Evaluate(_ context.Context, tr core.TestRequirement
 				reason = "lifecycle workload size does not match the effective plan/catalog parameters"
 			}
 		}
+	}
+	if outcome == core.OutcomeError {
+		res.Native = core.OutcomeError
+	}
+	if outcome == core.OutcomePass && !grader.HasApplicableThreshold(tr, res) {
+		outcome = core.OutcomeSkip
+		reason = grader.NoScaleBarReason
 	}
 	vs := grader.GradeSLAs(tr, res)
 	checks := grader.GradeChecks(tr, res)

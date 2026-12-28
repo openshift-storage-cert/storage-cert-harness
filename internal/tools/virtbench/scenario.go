@@ -17,11 +17,13 @@ import (
 // here; everything that is the same lives in the engine. Adding a scenario is a
 // new row in scenarios below — no engine edits (decisions/0008).
 type Scenario struct {
-	// ScaleParam names the param holding the VM population.
+	// ScaleParam names the param holding the VM population, which vms_total must match.
 	ScaleParam string
 	// DefaultScale applies only where the catalog declares no population param.
 	DefaultScale int
-	Template     vmTemplateConfig
+	// DeclaredParams are conditions the operator asserts and the tool cannot measure.
+	DeclaredParams []string
+	Template       vmTemplateConfig
 	// AutomationTool is the KB automation_tool string verbatim; it is the registry
 	// key so orchestrator's registry.Get(tr.AutomationTool) resolves this scenario.
 	AutomationTool string
@@ -85,9 +87,8 @@ type Scenario struct {
 	// a file that cannot be found — or named unambiguously — fails the
 	// execution rather than quietly dropping the metric it gates.
 	DetailFile string
-	// DetailParse turns DetailFile's bytes into extra metrics appended to the
-	// TR's result. Only called when DetailFile was collected.
-	DetailParse func(data []byte) ([]core.Metric, error)
+	// DetailParse returns metrics and the number of distinct VMs measured.
+	DetailParse func(data []byte) ([]core.Metric, int, error)
 	// DeriveMetrics computes metrics the parser can't, because they depend on TR
 	// params the parser never sees (it gets only result bytes). The default
 	// evaluator appends them before grading — single-node's max_luns_per_node is
@@ -175,7 +176,7 @@ func configureScenarios() {
 			// TR-018's gate is p99 clone provisioning; compute it from the per-VM
 			// samples (the summary carries only avg/max/min).
 			DetailFile:  DetailCloneFileName,
-			DetailParse: func(data []byte) ([]core.Metric, error) { return ClonePercentiles(data, []string{"p99"}) },
+			DetailParse: func(data []byte) ([]core.Metric, int, error) { return ClonePercentiles(data, []string{"p99"}) },
 		},
 		{
 			AutomationTool:   "virtbench vm-ops drain-nodes",
@@ -195,6 +196,7 @@ func configureScenarios() {
 			AutomationTool: "virtbench fio",
 			ProvidesTR:     "TR-STOR-002",
 			ScaleParam:     "num_vms",
+			DeclaredParams: []string{"profile"},
 			Template:       vmTemplateConfig{Param: "fio_vm_template", Embedded: fioVMTemplatePath},
 			ResultFile:     FIOFileName,
 			NSPrefix:       "fio-latency",
@@ -298,29 +300,29 @@ func (e scenarioEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, 
 			Reason:  fmt.Sprintf("run incomplete: %d of %d VMs failed", vmCount(res, "vms_failed"), vmCount(res, "vms_total")),
 		}}, nil
 	}
+	observed, err := e.sc.observedParams(tr, res)
+	if err != nil {
+		return nil, err
+	}
+	res.ObservedParams = observed
 	graded := grader.GradeSLAs(tr, res)
 	if e.sc.AutomationTool == "virtbench fio" && vmCount(res, "vms_total") > 1 {
 		for i := range graded {
+			if graded[i].Outcome == core.OutcomeError {
+				continue
+			}
 			if graded[i].Item == "sla:read_latency@p99" || graded[i].Item == "sla:write_latency@p99" {
 				graded[i].Reason = fmt.Sprintf("worst per-VM p99 across %d VMs", vmCount(res, "vms_total"))
 			}
 		}
 	}
-	var out []core.Verdict
-	out = append(out, graded...)
-	out = append(out, grader.GradeChecks(tr, res)...)
-	return out, nil
+	return append(graded, grader.GradeScaledChecks(tr, res)...), nil
 }
 
 // vmCount reads a run-level count the summary parser attaches (vms_failed /
 // vms_total), returning 0 when absent.
 func vmCount(res core.TestResult, name string) int {
-	for _, m := range res.Metrics {
-		if m.Name == name {
-			return int(m.Value)
-		}
-	}
-	return 0
+	return int(metricValue(res.Metrics, name))
 }
 
 // vmTemplateConfig describes the template owned by a workload and its custom override.
@@ -367,4 +369,21 @@ func positiveParam(tr core.TestRequirement, key string, fallback int) (int, erro
 		return 0, fmt.Errorf("%s: %s must be a positive integer", tr.ID, key)
 	}
 	return n, nil
+}
+
+func (sc Scenario) observedParams(tr core.TestRequirement, res core.TestResult) (map[string]any, error) {
+	start, end, err := vmRange(tr)
+	if err != nil {
+		return nil, err
+	}
+	observed := map[string]any{sc.ScaleParam: vmCount(res, "vms_total")}
+	if err := grader.VerifyParams(map[string]any{sc.ScaleParam: end - start + 1}, observed); err != nil {
+		return nil, fmt.Errorf("%s: workload population mismatch: %w", tr.ID, err)
+	}
+	for _, key := range sc.DeclaredParams {
+		if value, present := tr.Params[key]; present {
+			observed[key] = value
+		}
+	}
+	return observed, nil
 }

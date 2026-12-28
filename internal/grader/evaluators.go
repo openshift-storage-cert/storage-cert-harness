@@ -55,6 +55,11 @@ func gradeSLAs(tr core.TestRequirement, res core.TestResult) []core.Verdict {
 		}
 
 		bar := bars[0]
+		if err := VerifyParams(bar.When, res.ObservedParams); err != nil {
+			out = append(out, core.Verdict{TR: tr.ID, Item: item, Outcome: core.OutcomeError,
+				Reason: "threshold conditions not established: " + err.Error()})
+			continue
+		}
 		pass, incompatible := compareWithUnits(m.Value, m.Unit, bar.Operator, *bar.Value, bar.Unit)
 		if incompatible {
 			out = append(out, core.Verdict{
@@ -80,7 +85,7 @@ func gradeSLAs(tr core.TestRequirement, res core.TestResult) []core.Verdict {
 			Reason:   bar.Condition,
 		})
 	}
-	return out
+	return guardNative(out, res.Native)
 }
 
 // gradeChecks scores each check in a TR by dispatching on kind. A
@@ -112,7 +117,7 @@ func gradeChecks(tr core.TestRequirement, res core.TestResult) []core.Verdict {
 		out = append(out, core.Verdict{TR: tr.ID, Item: item, Outcome: outcome,
 			Reason: reasonWithExpectation(fmt.Sprintf("%s check", c.Kind), c.Expectation)})
 	}
-	return out
+	return guardNative(out, res.Native)
 }
 
 // measures reports whether the active tool produces this metric. A nil

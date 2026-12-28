@@ -468,7 +468,7 @@ worker node names from `oc get nodes` (nodes that will run VMs or be drained).
 | --- | --- | --- |
 | TR-VIRT-007 | `overrides.TR-VIRT-007.node` | Worker targeted for failure / recovery (FAR). |
 | TR-VIRT-007 | `overrides.TR-VIRT-007.far_config` | Keep `/far-config.json`; the partner helpers mount `FAR_CONFIG` at this path. |
-| TR-VIRT-008 | `overrides.TR-VIRT-008.target_node` | Worker to drain for evacuation test. |
+| TR-VIRT-008 | `overrides.TR-VIRT-008.target_node` | Worker to drain for evacuation test. It must host no other VMs and have room for all `num_vms`. |
 | TR-VIRT-013 | `overrides.TR-VIRT-013.node_name` | Worker used for single-node VM ceiling sweep. |
 | TR-VIRT-010 | `overrides.TR-VIRT-010` | Uncomment / set `replicas` and `snapshot_count` per certification batch size. |
 
@@ -949,7 +949,8 @@ pass does not guarantee certification pass.
 | Podman volume / mount errors | Scripts use **absolute** paths for `work/` and `report/`; run from repo root; do not substitute relative `-v` paths manually |
 
 For load-80, maintain external ~80% load for the **entire** `partner-cert-load-80`
-window. Removing load early can fail storage criteria even when the harness exits cleanly.
+window. The harness trusts the operator's plan declaration for the load profile
+and verifies the VM count using the collected FIO results.
 
 ### Packaging errors
 

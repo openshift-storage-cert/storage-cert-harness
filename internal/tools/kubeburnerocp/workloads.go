@@ -54,11 +54,12 @@ var workloadSpecs = map[string]workloadSpec{
 		sub:        "virt-migration",
 		scFlag:     "--storage-class",
 		mapResults: mapVirtMigrationResults,
+		normalize:  virtMigrationParams,
 		args: []argSpec{
 			{flag: "--iterations", param: "iterations", typ: argInt},
 			{flag: "--iteration-vms", param: "iteration_vms", typ: argInt},
 			{flag: "--data-volume-count", param: "data_volume_count", typ: argInt, optional: true},
-			{flag: "--migration-qps", param: "migration_qps", typ: argInt, optional: true},
+			{flag: "--migration-qps", param: "migration_qps", typ: argInt},
 			{flag: "--worker-node", param: "worker_node", typ: argString, optional: true},
 		},
 		prereqs:  []clustercheck.Capability{clustercheck.KubeVirt, clustercheck.CDI},

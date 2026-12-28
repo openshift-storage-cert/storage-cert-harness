@@ -84,8 +84,8 @@ func TestParseResults_VirtParallel_Golden(t *testing.T) {
 	if res.Native != core.OutcomePass {
 		t.Errorf("native=%s, want pass", res.Native)
 	}
-	if res.Checks[virtParallelCheck] != core.OutcomeSkip {
-		t.Fatalf("%s=%v, want skip for a two-VM smoke run", virtParallelCheck, res.Checks[virtParallelCheck])
+	if res.Checks[virtParallelCheck] != core.OutcomePass {
+		t.Fatalf("%s=%v, want pass", virtParallelCheck, res.Checks[virtParallelCheck])
 	}
 	want := map[string]float64{"vmiLatency_VMReady": 10}
 	got := p99s(res)
@@ -115,7 +115,6 @@ func TestParseResults_VirtParallelFailedGolden(t *testing.T) {
 	if res.Native != core.OutcomeFail {
 		t.Fatalf("failed result = native %q checks %+v", res.Native, res.Checks)
 	}
-	// Below-scale only withholds a pass; a failed lifecycle still reports fail.
 	if res.Checks[virtParallelCheck] != core.OutcomeFail {
 		t.Fatalf("%s=%v, want fail", virtParallelCheck, res.Checks[virtParallelCheck])
 	}
@@ -144,8 +143,8 @@ func TestParseResults_VirtParallelFullScaleCheck(t *testing.T) {
 		if err := json.Unmarshal(data[name], &docs); err != nil {
 			t.Fatal(err)
 		}
-		grown := make([]lifecycleSample, 0, virtParallelCheckVMs)
-		for vm := 0; vm < virtParallelCheckVMs; vm++ {
+		grown := make([]lifecycleSample, 0, 20)
+		for vm := range 20 {
 			doc := docs[0]
 			doc.VMIName = fmt.Sprintf("virt-parallel-0-%d", vm)
 			if doc.MigrationName != "" {
@@ -190,20 +189,30 @@ func TestPVCDensityCatalogGrading(t *testing.T) {
 		name               string
 		gate               float64
 		failedJob          bool
+		unverified         bool
 		wantSLA, wantCheck core.Outcome
 	}{
 		// synthetic pass/fail boundaries around the fixture's one-second latency.
-		{"pass", 2, false, core.OutcomePass, core.OutcomePass},
+		{"pass", 2, false, false, core.OutcomePass, core.OutcomePass},
 		// synthetic fail boundary.
-		{"latency failure", 0.5, false, core.OutcomeFail, core.OutcomePass},
+		{"latency failure", 0.5, false, false, core.OutcomeFail, core.OutcomePass},
 		// synthetic successful latency with failed workload.
-		{"job failure", 2, true, core.OutcomePass, core.OutcomeFail},
+		{"job failure", 2, true, false, core.OutcomeFail, core.OutcomeFail},
+		{"readiness unchecked", 2, false, true, core.OutcomeFail, core.OutcomeFail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			gate = tc.gate
 			data["jobSummary.json"] = mustRead(t, "pvc-density", "jobSummary.json")
 			if tc.failedJob {
 				data["jobSummary.json"] = mustRead(t, "pvc-density", "jobSummary-fail.json")
+			}
+			if tc.unverified {
+				var summaries []jobSummary
+				if err := json.Unmarshal(data["jobSummary.json"], &summaries); err != nil {
+					t.Fatal(err)
+				}
+				summaries[0].JobConfig.WaitWhenFinished = false
+				data["jobSummary.json"], _ = json.Marshal(summaries)
 			}
 			res, err := ParseResults(WorkloadPVCDensity, tr.ID, data)
 			if err != nil {

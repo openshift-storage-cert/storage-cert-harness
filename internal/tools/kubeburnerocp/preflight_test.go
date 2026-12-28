@@ -14,7 +14,7 @@ func TestPreflightContinuesAfterInvalidWorkload(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	trs := []core.TestRequirement{
 		{ID: "INVALID", Params: map[string]any{"workload": "unknown"}},
-		{ID: "MIGRATION", Params: map[string]any{"workload": WorkloadVirtMigration, "iterations": 1, "iteration_vms": 2}},
+		{ID: "MIGRATION", Params: map[string]any{"workload": WorkloadVirtMigration, "iterations": 1, "concurrency": 2}},
 		{ID: "PARALLEL", Params: map[string]any{"workload": WorkloadVirtParallel}},
 	}
 	got, err := (preflight{}).Check(context.Background(), &core.RunCtx{}, core.NewBag(), trs)
@@ -85,7 +85,7 @@ exit 0
 	t.Setenv("PATH", dir)
 	got, err := (preflight{}).Check(context.Background(), &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "test-sc"}}, core.NewBag(),
 		[]core.TestRequirement{{ID: "MIGRATION", Params: map[string]any{
-			"workload": WorkloadVirtMigration, "iterations": 1, "iteration_vms": 2,
+			"workload": WorkloadVirtMigration, "iterations": 1, "concurrency": 2,
 		}}})
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ exit 0
 // used to clear preflight and then fail seconds into the run, after the tool
 // had started creating cluster objects. The catalog's declared params are not
 // the ones every workload consumes — virt-migration is declared with
-// "concurrency" but driven by "iterations" and "iteration_vms" — so only the
+// "concurrency" but also needs "iterations" — so only the
 // workload spec can catch this.
 func TestPreflightRejectsMissingWorkloadParam(t *testing.T) {
 	dir := t.TempDir()
@@ -128,7 +128,7 @@ func TestPreflightRejectsMissingWorkloadParam(t *testing.T) {
 	}
 	var failed bool
 	for _, f := range got {
-		if f.Level == "error" && strings.Contains(f.Message, `missing required param "iterations"`) {
+		if f.Level == "error" && strings.Contains(f.Message, `iterations must be a positive divisor of concurrency`) {
 			failed = true
 		}
 	}

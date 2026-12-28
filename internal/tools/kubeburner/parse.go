@@ -29,21 +29,11 @@ type jobSummary struct {
 	ElapsedTime *float64 `json:"elapsedTime"`
 	Passed      bool     `json:"passed"`
 	JobConfig   struct {
-		Name string `json:"name"`
+		Name    string `json:"name"`
+		Objects []struct {
+			Replicas int `json:"replicas"`
+		} `json:"objects,omitempty"`
 	} `json:"jobConfig"`
-}
-
-// snapshotQuantile is one row of volumeSnapshotLatencyQuantilesMeasurement (quantileName "Ready" carries the percentiles).
-type snapshotQuantile struct {
-	QuantileName string  `json:"quantileName"`
-	P99          float64 `json:"P99"`
-	P95          float64 `json:"P95"`
-	P50          float64 `json:"P50"`
-	Max          float64 `json:"max"`
-	Min          float64 `json:"min"`
-	Avg          float64 `json:"avg"`
-	MetricName   string  `json:"metricName"`
-	JobName      string  `json:"jobName,omitempty"`
 }
 
 // snapshotLatency is one row of the per-snapshot volumeSnapshotLatencyMeasurement timeseries.
@@ -84,43 +74,22 @@ func parseResults(trID string, data map[string][]byte, requestedSnapshots int) (
 	if err != nil {
 		return core.TestResult{}, err
 	}
-	jobsPassed := native == core.OutcomePass
 
 	var metrics []core.Metric
 	var perSnapshot []snapshotLatency
-	var fallbackQuantiles []snapshotQuantile
 	for name, blob := range data {
-		switch {
-		case strings.Contains(name, "QuantilesMeasurement"):
-			var quants []snapshotQuantile
-			if err := json.Unmarshal(blob, &quants); err != nil {
-				return core.TestResult{}, fmt.Errorf("kube-burner: parse %s: %w", name, err)
-			}
-			for _, q := range quants {
-				if q.QuantileName != "Ready" {
-					continue
-				}
-				fallbackQuantiles = append(fallbackQuantiles, q)
-			}
-		case strings.Contains(name, "volumeSnapshotLatencyMeasurement"):
-			var rows []snapshotLatency
-			if err := json.Unmarshal(blob, &rows); err != nil {
-				return core.TestResult{}, fmt.Errorf("kube-burner: parse %s: %w", name, err)
-			}
-			perSnapshot = append(perSnapshot, rows...)
+		if !strings.Contains(name, "volumeSnapshotLatencyMeasurement") {
+			continue
 		}
+		var rows []snapshotLatency
+		if err := json.Unmarshal(blob, &rows); err != nil {
+			return core.TestResult{}, fmt.Errorf("kube-burner: parse %s: %w", name, err)
+		}
+		perSnapshot = append(perSnapshot, rows...)
 	}
 
 	if len(perSnapshot) > 0 {
 		metrics = append(metrics, snapshotReadyMetrics(perSnapshot)...)
-	} else if len(fallbackQuantiles) == 1 {
-		q := fallbackQuantiles[0]
-		metrics = append(metrics,
-			core.Metric{Name: MetricSnapshotReadyTime, Value: q.P50, Unit: "ms", Percentile: "p50"},
-			core.Metric{Name: MetricSnapshotReadyTime, Value: q.P95, Unit: "ms", Percentile: "p95"},
-			core.Metric{Name: MetricSnapshotReadyTime, Value: q.P99, Unit: "ms", Percentile: "p99"},
-			core.Metric{Name: MetricSnapshotReadyTime, Value: q.Max, Unit: "ms", Percentile: "max"},
-		)
 	}
 	if requestedSnapshots > 0 {
 		elapsed, err := snapshotBatchElapsedTime(summaries)
@@ -128,12 +97,6 @@ func parseResults(trID string, data map[string][]byte, requestedSnapshots int) (
 			return core.TestResult{}, err
 		}
 		ready := readySnapshotCount(perSnapshot)
-		if len(perSnapshot) == 0 && jobsPassed {
-			// A passing kube-burner job summary proves that all objects in
-			// the requested snapshot batches reached the configured ready
-			// state even when only aggregate quantiles were indexed.
-			ready = requestedSnapshots
-		}
 		if ready > requestedSnapshots {
 			return core.TestResult{}, fmt.Errorf("kube-burner: measured %d ready snapshots, more than %d requested", ready, requestedSnapshots)
 		}
@@ -162,11 +125,17 @@ func parseResults(trID string, data map[string][]byte, requestedSnapshots int) (
 	}
 
 	checks := map[string]core.Outcome{"jobs_passed": native}
+	observed := map[string]any{"snapshot_count": readySnapshotCount(perSnapshot)}
+	for _, summary := range summaries {
+		if summary.JobConfig.Name == "vmsnapshot-provision" && len(summary.JobConfig.Objects) == 1 {
+			observed["replicas"] = summary.JobConfig.Objects[0].Replicas
+		}
+	}
 	raw, _ := json.Marshal(map[string]any{
 		"jobSummary":  summaries,
 		"perSnapshot": perSnapshot,
 	})
-	return core.TestResult{TRID: trID, Metrics: metrics, Checks: checks, Native: native, Raw: raw}, nil
+	return core.TestResult{TRID: trID, Metrics: metrics, Checks: checks, Native: native, Raw: raw, ObservedParams: observed}, nil
 }
 
 // snapshotReadyMetrics returns kube-burner-compatible latency percentiles.
@@ -198,10 +167,11 @@ func kubeBurnerPercentile(sorted []float64, percentile float64) int {
 }
 
 func readySnapshotCount(rows []snapshotLatency) int {
-	ready := map[string]bool{}
+	type snapshotID struct{ namespace, name string }
+	ready := map[snapshotID]struct{}{}
 	for _, row := range rows {
 		if row.VSName != "" {
-			ready[row.VSName] = true
+			ready[snapshotID{row.Namespace, row.VSName}] = struct{}{}
 		}
 	}
 	return len(ready)

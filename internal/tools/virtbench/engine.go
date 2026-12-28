@@ -400,13 +400,19 @@ func (p parser) Parse(_ context.Context, _ *core.RunCtx, bag *core.Bag, logs cor
 		return nil, err
 	}
 	if p.sc.DetailParse != nil && len(res) > 0 {
-		if dd, ok := logs.Data[p.sc.DetailFile]; ok {
-			extra, err := p.sc.DetailParse(dd)
-			if err != nil {
-				return nil, err
-			}
-			res[0].Metrics = append(res[0].Metrics, extra...)
+		dd, ok := logs.Data[p.sc.DetailFile]
+		if !ok {
+			return nil, fmt.Errorf("virtbench: missing details file %s", p.sc.DetailFile)
 		}
+		extra, count, err := p.sc.DetailParse(dd)
+		if err != nil {
+			return nil, err
+		}
+		successful := vmCount(res[0], "vms_successful")
+		if res[0].Native != core.OutcomeFail && count != successful {
+			return nil, fmt.Errorf("virtbench: detailed clone samples cover %d VMs, summary reports %d successful", count, successful)
+		}
+		res[0].Metrics = append(res[0].Metrics, extra...)
 	}
 	return res, nil
 }
