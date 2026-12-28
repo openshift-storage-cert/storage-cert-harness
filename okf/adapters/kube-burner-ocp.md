@@ -58,11 +58,15 @@ Adding a workload = new `workloadSpec` entry + `testdata/` golden parse tests �
 Per TR evaluator map entry:
 
 ```
-TR-STOR-006 → grader.NativeOrGraded("native:jobs_passed", ...)
+TR-STOR-006 → populationEvaluator (pvc-density)
+TR-VIRT-004 → populationEvaluator (virt-migration)
+TR-VIRT-019 → virtParallelEvaluator
 ```
 
 - **Native outcome** — all jobs in `jobSummary.json` have `passed: true`
-- **SLA bars** — KB `sla: []` (to-be-validated); no threshold grading yet
+- **Population** — the observed count must match the plan, otherwise the TR errors
+- **SLA bars and checks** — graded when a threshold bar covers the observed scale,
+  otherwise skipped
 
 ## Plan parameters
 

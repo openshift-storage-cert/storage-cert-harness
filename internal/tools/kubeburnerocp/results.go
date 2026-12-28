@@ -14,7 +14,6 @@ const (
 	virtParallelCheck     = "parallel-lifecycle-20"
 	virtParallelMetric    = "lifecycle_completion_time"
 	virtParallelJobPrefix = "virt-parallel-"
-	virtParallelCheckVMs  = 20
 )
 
 func mapPVCDensityResults(summaries []jobSummary, data map[string][]byte, result *core.TestResult) error {
@@ -29,6 +28,10 @@ func mapPVCDensityResults(summaries []jobSummary, data map[string][]byte, result
 			outcome = core.OutcomePass
 		}
 		result.Checks[pvcBoundCheck] = outcome
+		if outcome == core.OutcomeFail {
+			result.Native = core.OutcomeFail
+		}
+		result.ObservedParams = map[string]any{"iterations": s.JobConfig.JobIterations}
 		result.Metrics = append(result.Metrics,
 			core.Metric{Name: "pvc_requested_count", Value: float64(s.JobConfig.JobIterations), Unit: "count"})
 		break
@@ -51,19 +54,51 @@ func mapPVCDensityResults(summaries []jobSummary, data map[string][]byte, result
 	return nil
 }
 
-func mapVirtMigrationResults(summaries []jobSummary, _ map[string][]byte, result *core.TestResult) error {
+func mapVirtMigrationResults(summaries []jobSummary, data map[string][]byte, result *core.TestResult) error {
 	for _, s := range summaries {
-		if s.JobConfig.Name == migrateJobName {
-			result.Metrics = append(result.Metrics,
-				core.Metric{Name: "total_migration_duration", Value: s.ElapsedTime, Unit: "s"})
-			break
+		if s.JobConfig.Name != migrateJobName {
+			continue
 		}
+		perIteration, _ := strconv.Atoi(s.WorkloadFlags["iterationVms"])
+		iterations, _ := strconv.Atoi(s.WorkloadFlags["iterations"])
+		result.Metrics = append(result.Metrics,
+			core.Metric{Name: "total_migration_duration", Value: s.ElapsedTime, Unit: "s"})
+		result.ObservedParams = map[string]any{"concurrency": s.JobConfig.QPS, "iteration_vms": perIteration, "iterations": iterations}
+		if !everyVMMigratedOnce(s, data, perIteration, iterations) && result.Native != core.OutcomeFail {
+			result.Native = core.OutcomeError
+			result.Checks["jobs_passed"] = core.OutcomeError
+		}
+		break
 	}
 	return nil
 }
 
+// everyVMMigratedOnce needs individual samples: quantiles, or a job over an empty selector, cannot prove scale.
+func everyVMMigratedOnce(s jobSummary, data map[string][]byte, perIteration, iterations int) bool {
+	expected, err := virtParallelTotal(perIteration, 0, iterations)
+	if err != nil || s.JobConfig.QPS != float64(expected) || s.JobConfig.Burst < expected {
+		return false
+	}
+	samples, err := readLifecycleSamples(data, migrateJobName, "vmimLatencyMeasurement", s.UUID)
+	if err != nil {
+		return false
+	}
+	migrations := map[string]string{}
+	for _, sample := range samples {
+		if sample.MigrationName == "" || sample.SucceededLatency == nil || *sample.SucceededLatency < 0 {
+			return false
+		}
+		vm := sample.Namespace + "/" + sample.VMIName
+		if previous, seen := migrations[vm]; seen && previous != sample.MigrationName {
+			return false
+		}
+		migrations[vm] = sample.MigrationName
+	}
+	return len(migrations) == expected
+}
+
 // mapVirtParallelResults maps the results of the virt-parallel workload to the test result.
-// It checks if the workload reached the required scale and calculates the total lifecycle duration.
+// It calculates the total lifecycle duration and verifies every VM completed the lifecycle.
 func mapVirtParallelResults(summaries []jobSummary, data map[string][]byte, result *core.TestResult) error {
 	var lifecycleSeconds float64
 	for _, s := range summaries {
@@ -75,40 +110,16 @@ func mapVirtParallelResults(summaries []jobSummary, data map[string][]byte, resu
 		result.Metrics = append(result.Metrics, core.Metric{Name: virtParallelMetric, Value: lifecycleSeconds, Unit: "s"})
 	}
 	evidence := verifyTRVirt019Lifecycle(summaries, data)
+	result.ObservedParams = map[string]any{"vms": evidence.InitialVMs}
 	if result.Native == core.OutcomeFail && evidence.Outcome == core.OutcomePass {
 		evidence.Outcome = core.OutcomeFail
 		evidence.Reason = "one or more kube-burner jobs failed"
 	}
 	result.Native = evidence.Outcome
-	// Below the check's scale a clean run proves nothing about 20 VMs, but a
-	// broken one is still worth reporting.
-	if evidence.Outcome == core.OutcomePass && !virtParallelReachesCheckScale(summaries) {
-		result.Checks[virtParallelCheck] = core.OutcomeSkip
-	} else {
-		result.Checks[virtParallelCheck] = evidence.Outcome
-	}
+	result.Checks[virtParallelCheck] = evidence.Outcome
 	result.Metrics = append(result.Metrics,
 		core.Metric{Name: "migration_expected_count", Value: float64(evidence.Expected), Unit: "count"},
 		core.Metric{Name: "migration_completed_count", Value: float64(evidence.Completed), Unit: "count"})
 	result.Raw, _ = json.Marshal(evidence)
 	return nil
-}
-
-// virtParallelReachesCheckScale determines if the virt-parallel workload reached the scale required for the check.
-func virtParallelReachesCheckScale(summaries []jobSummary) bool {
-	for _, summary := range summaries {
-		initialVMS, err := strconv.Atoi(summary.WorkloadFlags["initialVms"])
-		if err != nil {
-			continue
-		}
-		increment, _ := strconv.Atoi(summary.WorkloadFlags["increment"])
-		iterations, _ := strconv.Atoi(summary.WorkloadFlags["maxIterations"])
-		if iterations < 1 {
-			iterations = 1
-		}
-		if initialVMS+increment*(iterations-1) >= virtParallelCheckVMs {
-			return true
-		}
-	}
-	return false
 }

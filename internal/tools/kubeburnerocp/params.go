@@ -66,6 +66,28 @@ func (p Params) validate() error {
 	return nil
 }
 
+// Upstream migrates iterations * iteration_vms VMs in one job, so concurrency fixes both other flags.
+func virtMigrationParams(raw map[string]any) (map[string]any, error) {
+	concurrency, ok := core.AsInt(raw["concurrency"])
+	if !ok || concurrency <= 0 {
+		return nil, fmt.Errorf("virt-migration: concurrency must be a positive integer")
+	}
+	iterations, ok := core.AsInt(raw["iterations"])
+	if !ok || iterations <= 0 || concurrency%iterations != 0 {
+		return nil, fmt.Errorf("virt-migration: iterations must be a positive divisor of concurrency")
+	}
+	p := maps.Clone(raw)
+	for key, want := range map[string]int{"iteration_vms": concurrency / iterations, "migration_qps": concurrency} {
+		if value, present := raw[key]; present {
+			if n, ok := core.AsInt(value); !ok || n != want {
+				return nil, fmt.Errorf("virt-migration: %s must be %d for concurrency %d", key, want, concurrency)
+			}
+		}
+		p[key] = want
+	}
+	return p, nil
+}
+
 // vms sizes the first iteration; initial_vms is its upstream spelling.
 func virtParallelParams(raw map[string]any) (map[string]any, error) {
 	vms, ok := core.AsInt(raw["vms"])

@@ -11,6 +11,12 @@ import (
 type snapshotEvaluator struct{}
 
 func (snapshotEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, res core.TestResult) ([]core.Verdict, error) {
+	if res.Native == core.OutcomePass {
+		expected := map[string]any{"snapshot_count": tr.Params["snapshot_count"], "replicas": tr.Params["replicas"]}
+		if err := grader.VerifyParams(expected, res.ObservedParams); err != nil {
+			return nil, err
+		}
+	}
 	batch := core.Verdict{
 		TR:      tr.ID,
 		Item:    "native:jobs_passed",
@@ -21,15 +27,16 @@ func (snapshotEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, re
 	if batch.Outcome == "" {
 		batch.Outcome = core.OutcomeError
 	}
+	if batch.Outcome == core.OutcomePass && scenarioFor(tr.ID).SnapshotsPerVolume && !grader.HasApplicableThreshold(tr, res) {
+		batch.Outcome = core.OutcomeSkip
+		batch.Reason = grader.NoScaleBarReason
+	}
 	if len(tr.SLAs) == 0 && len(tr.Checks) == 0 {
 		return []core.Verdict{batch}, nil
 	}
 
-	// Measurability (which metrics kube-burner's volumeSnapshotLatency emits) is now
-	// data — the catalog's measured_by — so the generic grader handles skips and
-	// when-scoped bar selection (ADR-0013).
 	out := []core.Verdict{batch}
 	out = append(out, grader.GradeSLAs(tr, res)...)
-	out = append(out, grader.GradeChecks(tr, res)...)
+	out = append(out, grader.GradeScaledChecks(tr, res)...)
 	return out, nil
 }

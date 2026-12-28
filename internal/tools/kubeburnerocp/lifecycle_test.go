@@ -89,14 +89,7 @@ func TestVirtParallelMigrationEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// The fixture is a two-VM run, below the check's 20-VM scale, so a
-			// clean result is reported as skip rather than as a passing
-			// parallel-lifecycle-20.
-			wantCheck := tc.want
-			if tc.want == core.OutcomePass {
-				wantCheck = core.OutcomeSkip
-			}
-			if res.Native != tc.want || res.Checks[virtParallelCheck] != wantCheck {
+			if res.Native != tc.want || res.Checks[virtParallelCheck] != tc.want {
 				t.Fatalf("native=%s checks=%v raw=%s", res.Native, res.Checks, res.Raw)
 			}
 		})
@@ -120,7 +113,7 @@ func TestVirtParallelPassingDurationCannotMaskNoMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(vs) != 2 || vs[0].Outcome != core.OutcomePass || vs[1].Outcome != core.OutcomeFail || vs[1].Actual != "0 distinct VM migrations" {
+	if len(vs) != 2 || vs[0].Outcome != core.OutcomeFail || vs[1].Outcome != core.OutcomeFail || vs[1].Actual != "0 distinct VM migrations" {
 		t.Fatalf("passing duration hid missing migration: %+v", vs)
 	}
 }
@@ -134,7 +127,7 @@ func TestVirtParallelPlanPopulation(t *testing.T) {
 		params map[string]any
 		want   core.Outcome
 	}{
-		// A clean two-VM run is below the check's scale, hence skip, not pass.
+		// No threshold bar covers two VMs, hence skip, not pass.
 		{map[string]any{"vms": 2}, core.OutcomeSkip},
 		{map[string]any{"initial_vms": 2}, core.OutcomeError},
 		{map[string]any{"vms": 20}, core.OutcomeError},

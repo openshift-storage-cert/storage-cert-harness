@@ -111,6 +111,7 @@ func TestGradeSLAWhenScopedTwoScale(t *testing.T) {
 		{Metric: "vm_boot_time", Operator: "<=", Value: f64(36), Unit: "s", When: map[string]any{"num_vms": 20}},
 	}
 	res := core.TestResult{TRID: "TR-1", Metrics: []core.Metric{{Name: "vm_boot_time", Value: 9, Unit: "s"}}}
+	res.ObservedParams = map[string]any{"num_vms": 10}
 	// 9s at num_vms:10 fails the small-scale bar (<=6s).
 	tr10 := core.TestRequirement{ID: "TR-1", AutomationTool: tool, SLAs: descriptors, Bars: bars,
 		Params: map[string]any{"num_vms": 10}}
@@ -120,6 +121,7 @@ func TestGradeSLAWhenScopedTwoScale(t *testing.T) {
 	// The same 9s at num_vms:20 passes the large-scale bar (<=36s).
 	tr20 := tr10
 	tr20.Params = map[string]any{"num_vms": 20}
+	res.ObservedParams = map[string]any{"num_vms": 20}
 	if outcomes(g.GradeTR(context.Background(), tr20, res, nil))["sla:vm_boot_time"] != core.OutcomePass {
 		t.Error("9s at num_vms:20 should pass the large-scale bar")
 	}

@@ -20,12 +20,11 @@ import (
 // kboRun records one workload execution (one TR) so Collect/Parse can handle a
 // job that bundles several kube-burner TRs.
 type kboRun struct {
-	Iterations int // resolved plan count, checked against the PVC-density job summary
-	TRID       string
-	Workload   string
-	Subdir     string
-	RunErr     string
-	Skipped    string
+	TRID     string
+	Workload string
+	Subdir   string
+	RunErr   string
+	Skipped  string
 }
 
 type runner struct{}
@@ -55,7 +54,6 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 			continue
 		}
 		runs[i] = kboRun{TRID: tr.ID, Workload: p.Workload}
-		runs[i].Iterations, _ = core.AsInt(p.Raw["iterations"])
 		if seen[p.Workload] {
 			runs[i].Skipped = "duplicate workload in job; only the first runs (shared namespace)"
 			continue
@@ -222,18 +220,6 @@ func (parser) Parse(_ context.Context, _ *core.RunCtx, bag *core.Bag, logs core.
 		res, err := ParseResults(r.Workload, r.TRID, sub)
 		if err != nil {
 			return nil, err
-		}
-		if r.Workload == WorkloadPVCDensity {
-			matched := false
-			for _, m := range res.Metrics {
-				if m.Name == "pvc_requested_count" && r.Iterations > 0 && m.Value == float64(r.Iterations) {
-					matched = true
-				}
-			}
-			if !matched {
-				res.Checks[pvcBoundCheck] = core.OutcomeError
-				res.Native = core.OutcomeError
-			}
 		}
 		if r.RunErr != "" {
 			res.Native = core.OutcomeFail

@@ -26,17 +26,17 @@ requires the recorded iteration count to equal the resolved plan count. This
 uses the released workload's object verification/readiness result; it does not
 infer the number of successful binds from the p99 alone.
 
-Grading uses the existing `NativeOrGraded` evaluator, just like the other
-workloads. It selects applicable KB bars and performs unit conversion and
-pass/fail comparisons. There is no PVC-specific grading or verdict formatting.
+The population evaluator verifies the observed iteration count against the
+resolved plan before using the standard SLA/check grader. Threshold selection
+also requires the observed count to match `when.iterations`. Unit conversion
+and numeric comparisons remain in the generic grader. A failed workload cannot
+earn a passing latency verdict.
 
 A latency bar whose `when.iterations` does not match a reduced-scale plan remains
-report-only. To exercise grading at reduced scale, use private copies of the KB
-inputs with explicitly documented applicability and check-expectation adjustments.
-The standard grader displays the catalog check expectation unchanged, so a smoke
-catalog should describe the configured scale rather than claim the full scale.
-Record these changes with the run plan and artifacts. Never track the private
-inputs or reports, and never treat a smoke as full-scale certification.
+report-only, and `pvc-1000-bound` is skipped with it. A thresholds file with a bar
+for the planned count enables both; the check verdict then reports the observed
+count, for example `observed iterations=10`. Mismatched plan and observed counts
+produce an error. Never treat a smoke run as full-scale certification.
 
 For live verification, run `bin/harness run` with a plan, catalog, thresholds and
 backend configuration. Save `oc get pvc,pod -n pvc-density` before cleanup when

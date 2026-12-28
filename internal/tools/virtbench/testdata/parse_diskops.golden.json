@@ -28,6 +28,10 @@
         "unit": "s"
       },
       {
+        "name": "vms_total",
+        "value": 100
+      },
+      {
         "name": "ops_total",
         "value": 100
       },

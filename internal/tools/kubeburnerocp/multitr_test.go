@@ -41,7 +41,7 @@ func TestCollectParse_SingleTR(t *testing.T) {
 	writePVCJobSummary(t, dir)
 
 	bag := core.NewBag()
-	bag.Set("kbo_runs", []kboRun{{TRID: "TR-STOR-006-0", Workload: WorkloadPVCDensity, Iterations: 5, Subdir: dir}})
+	bag.Set("kbo_runs", []kboRun{{TRID: "TR-STOR-006-0", Workload: WorkloadPVCDensity, Subdir: dir}})
 
 	logs, err := (collector{}).Collect(context.Background(), rc, bag, stages.RunHandle{})
 	if err != nil {
@@ -63,7 +63,7 @@ func TestParse_DuplicateWorkloadSkipped(t *testing.T) {
 
 	bag := core.NewBag()
 	bag.Set("kbo_runs", []kboRun{
-		{TRID: "TR-STOR-006-0", Workload: WorkloadPVCDensity, Iterations: 5, Subdir: dir},
+		{TRID: "TR-STOR-006-0", Workload: WorkloadPVCDensity, Subdir: dir},
 		{TRID: "TR-STOR-006-1", Workload: WorkloadPVCDensity, Skipped: "duplicate workload in job; only the first runs (shared namespace)"},
 	})
 
@@ -89,30 +89,5 @@ func TestParse_DuplicateWorkloadSkipped(t *testing.T) {
 	}
 	if pass != 1 || skip != 1 {
 		t.Errorf("want 1 pass + 1 skip, got %d pass / %d skip", pass, skip)
-	}
-}
-
-func TestParsePVCDensityIterationCount(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		iterations int
-		want       core.Outcome
-	}{
-		{"matching", 5, core.OutcomePass},
-		{"mismatch", 6, core.OutcomeError},
-		{"missing", 0, core.OutcomeError},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			bag := core.NewBag()
-			bag.Set("kbo_runs", []kboRun{{TRID: "TR-STOR-006", Workload: WorkloadPVCDensity, Iterations: tc.iterations}})
-			logs := core.LogBundle{Data: map[string][]byte{"TR-STOR-006/jobSummary.json": mustRead(t, "pvc-density", "jobSummary.json")}}
-			results, err := (parser{}).Parse(context.Background(), nil, bag, logs)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(results) != 1 || results[0].Checks[pvcBoundCheck] != tc.want || results[0].Native != tc.want {
-				t.Fatalf("unexpected parsed result: %+v", results)
-			}
-		})
 	}
 }
