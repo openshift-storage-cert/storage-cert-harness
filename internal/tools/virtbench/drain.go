@@ -26,7 +26,6 @@ import (
 const (
 	drainNSPrefix       = "virtbench-drain"
 	drainTemplateFile   = "rhel9-vm-drain.yaml"
-	drainDefaultCount   = 10  // default VM count (a plan input)
 	drainDefaultTimeout = 600 // drain-nodes --timeout default (seconds)
 )
 
@@ -153,7 +152,7 @@ func drainCloneArgs(rc *core.RunCtx, tr core.TestRequirement, resultsRoot, templ
 	if sc == "" {
 		return nil, fmt.Errorf("virtbench: %s: storage_class required (backend or 'storage_class' param)", tr.ID)
 	}
-	start, end, err := drainVMRange(tr)
+	start, end, err := vmRange(tr)
 	if err != nil {
 		return nil, err
 	}

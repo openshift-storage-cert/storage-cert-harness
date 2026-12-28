@@ -34,9 +34,9 @@ func (virtParallelEvaluator) Evaluate(_ context.Context, tr core.TestRequirement
 			outcome = core.OutcomeError
 			reason = err.Error()
 		} else {
-			initial, _ := asInt(p["initial_vms"])
-			increment, _ := asInt(p["increment"])
-			iterations, _ := asInt(p["max_iterations"])
+			initial, _ := core.AsInt(p["initial_vms"])
+			increment, _ := core.AsInt(p["increment"])
+			iterations, _ := core.AsInt(p["max_iterations"])
 			total, totalErr := virtParallelTotal(initial, increment, iterations)
 			if totalErr != nil {
 				return nil, totalErr

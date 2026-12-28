@@ -168,10 +168,6 @@ func TestParseDiskOpsErrors(t *testing.T) {
 	}
 }
 
-func TestParseFIO(t *testing.T) {
-	goldenParse(t, ParseFIO, FIOFileName, "parse_fio.golden.json", "TR-STOR-002")
-}
-
 func TestParseFIOFleet(t *testing.T) {
 	goldenParse(t, ParseFIO, "fio_fleet.json", "parse_fio_fleet.golden.json", "TR-STOR-002")
 }
@@ -179,45 +175,35 @@ func TestParseFIOFleet(t *testing.T) {
 func TestParseFIORequiresCompletionP99(t *testing.T) {
 	for _, direction := range []string{"read", "write"} {
 		for _, missing := range []string{"clat_ns", "p99"} {
-			for _, fleet := range []bool{false, true} {
-				name := direction + "/missing-" + missing + "/raw"
-				if fleet {
-					name = direction + "/missing-" + missing + "/fleet"
+			t.Run(direction+"/missing-"+missing, func(t *testing.T) {
+				data, err := os.ReadFile(filepath.Join("testdata", FIOFileName))
+				if err != nil {
+					t.Fatal(err)
 				}
-				t.Run(name, func(t *testing.T) {
-					data, err := os.ReadFile(filepath.Join("testdata", FIOFileName))
-					if err != nil {
-						t.Fatal(err)
-					}
-					var raw map[string]any
-					if err := json.Unmarshal(data, &raw); err != nil {
-						t.Fatal(err)
-					}
-					job := raw["jobs"].([]any)[0].(map[string]any)
-					d := job[direction].(map[string]any)
-					if missing == "clat_ns" {
-						delete(d, "clat_ns")
-					} else {
-						d["clat_ns"] = map[string]any{"percentile": map[string]float64{"95.000000": 1000000}}
-					}
-					var payload any = raw
-					if fleet {
-						payload = map[string]any{
-							"summary": fioSummaryFile{TotalVMs: 1, Successful: 1},
-							"results": []any{raw},
-						}
-					}
-					data, err = json.Marshal(payload)
-					if err != nil {
-						t.Fatal(err)
-					}
-					_, err = ParseFIO(data, "TR-STOR-002")
-					want := direction + " completion latency (clat_ns): p99 percentile missing"
-					if err == nil || !strings.Contains(err.Error(), want) {
-						t.Fatalf("ParseFIO error = %v, want %q", err, want)
-					}
+				var raw map[string]any
+				if err := json.Unmarshal(data, &raw); err != nil {
+					t.Fatal(err)
+				}
+				job := raw["jobs"].([]any)[0].(map[string]any)
+				d := job[direction].(map[string]any)
+				if missing == "clat_ns" {
+					delete(d, "clat_ns")
+				} else {
+					d["clat_ns"] = map[string]any{"percentile": map[string]float64{"95.000000": 1000000}}
+				}
+				data, err = json.Marshal(map[string]any{
+					"summary": fioSummaryFile{TotalVMs: 1, Successful: 1},
+					"results": []any{raw},
 				})
-			}
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = ParseFIO(data, "TR-STOR-002")
+				want := direction + " completion latency (clat_ns): p99 percentile missing"
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("ParseFIO error = %v, want %q", err, want)
+				}
+			})
 		}
 	}
 }
@@ -259,7 +245,7 @@ func TestCollectFIOResults(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, FIOSummaryFileName), []byte(`{"total_vms":2,"successful":2,"failed":0}`), 0o644); err != nil {
 		t.Fatalf("write summary: %v", err)
 	}
-	refs, data, err := collectFIOResults(root, false)
+	refs, data, err := collectFIOResults(root)
 	if err != nil {
 		t.Fatalf("collect FIO results: %v", err)
 	}
@@ -280,7 +266,7 @@ func TestCollectFIOResults(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(singleRoot, FIOSummaryFileName), []byte(`{"total_vms":1,"successful":1,"failed":0}`), 0o644); err != nil {
 		t.Fatalf("write one-VM summary: %v", err)
 	}
-	refs, data, err = collectFIOResults(singleRoot, false)
+	refs, data, err = collectFIOResults(singleRoot)
 	if err != nil {
 		t.Fatalf("collect one-VM FIO result: %v", err)
 	}
@@ -290,26 +276,11 @@ func TestCollectFIOResults(t *testing.T) {
 	if _, err := ParseFIO(data, "TR-STOR-002"); err != nil {
 		t.Fatalf("parse collected one-VM FIO result: %v", err)
 	}
-	refs, data, err = collectFIOResults(root, true)
-	if err == nil {
-		t.Error("fleet replay: want error, got nil")
+	if err := os.Remove(filepath.Join(root, FIOSummaryFileName)); err != nil {
+		t.Fatal(err)
 	}
-	if refs != nil || data != nil {
-		t.Error("fleet replay: want no collected data")
-	}
-	replayRoot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(replayRoot, FIOFileName), raw, 0o644); err != nil {
-		t.Fatalf("write replay fixture: %v", err)
-	}
-	refs, data, err = collectFIOResults(replayRoot, true)
-	if err != nil {
-		t.Fatalf("collect replay FIO result: %v", err)
-	}
-	if len(refs) != 1 {
-		t.Errorf("replay references = %d, want 1", len(refs))
-	}
-	if _, err := ParseFIO(data, "TR-STOR-002"); err != nil {
-		t.Fatalf("parse replay FIO result: %v", err)
+	if _, _, err := collectFIOResults(root); err == nil {
+		t.Fatal("accepted raw files without a run summary")
 	}
 }
 
@@ -400,7 +371,7 @@ func TestScenarioEvaluatorNativeFail(t *testing.T) {
 
 func TestScenarioEvaluatorLabelsFIOFleetP99(t *testing.T) {
 	limit := 5.0
-	tr := core.TestRequirement{ID: "TR-STOR-002", AutomationTool: "virtbench fio", SLAStatus: core.StatusDefined, SLAs: []core.SLA{{
+	tr := core.TestRequirement{ID: "TR-STOR-002", Params: map[string]any{"num_vms": 2}, AutomationTool: "virtbench fio", SLAStatus: core.StatusDefined, SLAs: []core.SLA{{
 		Metric: "read_latency", Operator: "<=", Value: &limit, Unit: "ms", Percentile: "p99", MeasuredBy: []string{"virtbench fio"},
 	}}}
 	result := core.TestResult{TRID: tr.ID, Metrics: []core.Metric{
@@ -430,7 +401,7 @@ func TestBuildArgs(t *testing.T) {
 	tr := core.TestRequirement{
 		ID: "TR-VIRT-002",
 		Params: map[string]any{
-			"end":              100,
+			"num_vms":          100,
 			"vm-name":          "ignored", // wrong key, ensure default used
 			"vm_name":          "vb",
 			"namespace_prefix": "vbench",
@@ -463,7 +434,7 @@ func TestBuildArgs(t *testing.T) {
 // bundled template's VM name (rhel-9-vm) — otherwise virtbench's Running poll
 // never matches the VM it created and the run hangs (the live-run bug).
 func TestBuildArgsVMNameDefault(t *testing.T) {
-	tr := core.TestRequirement{ID: "TR-VIRT-001", Params: map[string]any{"storage_class": "sc"}}
+	tr := core.TestRequirement{ID: "TR-VIRT-001", Params: map[string]any{"storage_class": "sc", "num_vms": 100}}
 	got, err := datasourceCloneArgs(true, "virtbench")(&core.RunCtx{}, nil, tr, "/work/res")
 	if err != nil {
 		t.Fatalf("buildArgs: %v", err)
@@ -477,7 +448,7 @@ func TestBuildArgsVMNameDefault(t *testing.T) {
 // --boot-storm flag — a new table row, no engine change.
 func TestBuildArgsBootStorm(t *testing.T) {
 	tr := core.TestRequirement{ID: "TR-VIRT-001", Params: map[string]any{
-		"end":           100,
+		"num_vms":       100,
 		"storage_class": "ocs-storagecluster-ceph-rbd",
 	}}
 	got, err := datasourceCloneArgs(true, "virtbench")(&core.RunCtx{}, nil, tr, "/work/res")
@@ -499,7 +470,7 @@ func TestBuildArgsBootStorm(t *testing.T) {
 // (note --results-dir, not --results-folder).
 func TestBuildArgsDiskOps(t *testing.T) {
 	tr := core.TestRequirement{ID: "TR-STOR-001", Params: map[string]any{
-		"end":           50,
+		"count":         50,
 		"storage_class": "ocs-storagecluster-ceph-rbd",
 	}}
 	got, err := diskOpsArgs("disk-ops")(&core.RunCtx{}, nil, tr, "/work/res")
@@ -912,7 +883,7 @@ func TestBuildArgsRequiresStorageClass(t *testing.T) {
 }
 
 func TestBuildArgsBackendStorageClassWins(t *testing.T) {
-	tr := core.TestRequirement{ID: "TR-VIRT-002", Params: map[string]any{"storage_class": "from-param"}}
+	tr := core.TestRequirement{ID: "TR-VIRT-002", Params: map[string]any{"num_vms": 1, "storage_class": "from-param"}}
 	rc := &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "from-backend"}}
 	got, err := datasourceCloneArgs(false, "virtbench")(rc, nil, tr, "/work/res")
 	if err != nil {

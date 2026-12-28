@@ -136,7 +136,7 @@ func TestVirtParallelPlanPopulation(t *testing.T) {
 	}{
 		// A clean two-VM run is below the check's scale, hence skip, not pass.
 		{map[string]any{"vms": 2}, core.OutcomeSkip},
-		{map[string]any{"initial_vms": 2}, core.OutcomeSkip},
+		{map[string]any{"initial_vms": 2}, core.OutcomeError},
 		{map[string]any{"vms": 20}, core.OutcomeError},
 		{map[string]any{"vms": 2, "initial_vms": 3}, core.OutcomeError},
 		{map[string]any{"vms": 2, "max_iterations": 2}, core.OutcomeError},
@@ -157,7 +157,7 @@ func TestVirtParallelCatalogCountCLI(t *testing.T) {
 		t.Fatalf("catalog count not used: %v", args)
 	}
 	for _, params := range []map[string]any{
-		{"vms": 20, "initial_vms": 2}, {"vms": 2.5}, {"initial_vms": 0}, {"max_iterations": 0}, {"increment": -1},
+		{"vms": 20, "initial_vms": 2}, {"vms": 2.5}, {"initial_vms": 20}, {"vms": 20, "max_iterations": 0}, {"vms": 20, "increment": -1},
 	} {
 		if _, err := buildCLIArgs(Params{Workload: WorkloadVirtParallel, Raw: params}, "storage-class"); err == nil {
 			t.Fatalf("invalid population accepted: %v", params)

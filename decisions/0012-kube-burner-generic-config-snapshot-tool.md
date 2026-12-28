@@ -17,8 +17,8 @@ VM/snapshot templates.
 
 - Create VMs and wait for them to run, then create snapshots and wait for
   readiness. Collect kube-burner's snapshot latency measurements.
-- `replicas` is the VM count; optional `snapshot_count` is the total snapshot
-  count and defaults to `replicas`. For more snapshots than VMs, render sequential
+- `replicas` is the VM count and `snapshot_count` the total snapshot count; both
+  are required. For more snapshots than VMs, render sequential
   jobs, each creating at most one snapshot per VM and waiting before the next job.
 - Take the StorageClass from the selected backend. The threshold bundle supplies
   `snapshot_ready_time@p99`; thresholds may be committed in the clear under

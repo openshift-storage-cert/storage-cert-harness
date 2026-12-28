@@ -50,13 +50,13 @@ func provisionFailureRecoveryVMs(ctx context.Context, rc *core.RunCtx, bag *core
 
 	nsPrefix := strParamOr(tr, "namespace_prefix", "failure-recovery")
 	vmName := strParamOr(tr, "vm_name", defaultVMName)
-	start, count, err := recoveryVMRange(tr)
+	start, end, err := vmRange(tr)
 	if err != nil {
 		return err
 	}
 	createTimeout := intParam(tr, "vm_create_timeout", 300)
 
-	rc.Logger.Info("virtbench: creating VMs on target node", "node", node, "count", count, "storage_class", sc)
+	rc.Logger.Info("virtbench: creating VMs on target node", "node", node, "count", end-start+1, "storage_class", sc)
 
 	source, _, err := vmSourceTemplate(ctx, tr)
 	if err != nil {
@@ -70,7 +70,7 @@ func provisionFailureRecoveryVMs(ctx context.Context, rc *core.RunCtx, bag *core
 	values["NODE_NAME"] = node
 	values["HOSTNAME_LABEL"] = hostnameLabel
 
-	for i := start; i <= count; i++ {
+	for i := start; i <= end; i++ {
 		ns := nsPrefix + "-" + strconv.Itoa(i)
 		values["NAMESPACE"] = ns
 		rendered, err := renderVMTemplate("failure-recovery.yaml", source, values)
@@ -88,8 +88,8 @@ func provisionFailureRecoveryVMs(ctx context.Context, rc *core.RunCtx, bag *core
 		rc.Logger.Info("virtbench: VM applied", "namespace", ns, "vm", vmName)
 	}
 
-	rc.Logger.Info("virtbench: waiting for VMs to reach Running", "count", count, "timeout_s", createTimeout)
-	for i := start; i <= count; i++ {
+	rc.Logger.Info("virtbench: waiting for VMs to reach Running", "count", end-start+1, "timeout_s", createTimeout)
+	for i := start; i <= end; i++ {
 		ns := nsPrefix + "-" + strconv.Itoa(i)
 		if err := waitForVMRunning(ctx, kubeconfig, ns, vmName, createTimeout); err != nil {
 			return fmt.Errorf("virtbench: VM %s/%s not ready: %w", ns, vmName, err)
@@ -101,8 +101,8 @@ func provisionFailureRecoveryVMs(ctx context.Context, rc *core.RunCtx, bag *core
 }
 
 func failureRecoveryValidate(tr core.TestRequirement) error {
-	if count := intParam(tr, "vm_count", 3); count <= 0 {
-		return fmt.Errorf("virtbench: %s: vm_count must be greater than zero", tr.ID)
+	if _, _, err := vmRange(tr); err != nil {
+		return err
 	}
 	// Default to an active failure trigger. A monitor-only run can otherwise
 	// report already-Running VMs as recovered without observing a failure.

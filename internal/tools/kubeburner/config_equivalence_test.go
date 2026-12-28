@@ -63,13 +63,10 @@ func runConfigEquivalence(t *testing.T) {
 				batches = append(batches, obj["replicas"].(int))
 				wantName := fmt.Sprintf("vmsnapshot-snapshot-%d", i+1)
 				wantTemplate := "templates/vmsnapshot-batch.yaml"
-				if tc.Name == "legacy" {
-					wantName, wantTemplate = "vmsnapshot-snapshot", "templates/vmsnapshot.yaml"
-				}
 				if job["name"] != wantName || obj["objectTemplate"] != wantTemplate {
 					t.Fatalf("unexpected snapshot job: %v", job)
 				}
-				if tc.Name != "legacy" && obj["inputVars"].(map[string]any)["snapshotBatch"] != i+1 {
+				if obj["inputVars"].(map[string]any)["snapshotBatch"] != i+1 {
 					t.Fatalf("incorrect batch number: %v", obj)
 				}
 			}

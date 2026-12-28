@@ -3,6 +3,7 @@ package virtbench
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -16,8 +17,11 @@ import (
 // here; everything that is the same lives in the engine. Adding a scenario is a
 // new row in scenarios below — no engine edits (decisions/0008).
 type Scenario struct {
-	VMRange  func(core.TestRequirement) (int, int, error)
-	Template vmTemplateConfig
+	// ScaleParam names the param holding the VM population.
+	ScaleParam string
+	// DefaultScale applies only where the catalog declares no population param.
+	DefaultScale int
+	Template     vmTemplateConfig
 	// AutomationTool is the KB automation_tool string verbatim; it is the registry
 	// key so orchestrator's registry.Get(tr.AutomationTool) resolves this scenario.
 	AutomationTool string
@@ -67,7 +71,7 @@ type Scenario struct {
 	TolerateRunError bool
 	// Collect optionally replaces the default single-file collector for scenarios
 	// whose result consists of several files.
-	Collect func(root string, replay bool) (refs []string, data []byte, err error)
+	Collect func(root string) (refs []string, data []byte, err error)
 	// CommandCheck verifies that an installed virtbench supports the scenario before
 	// the harness starts a live run. Nil means the shared binary check is sufficient.
 	CommandCheck []string
@@ -122,7 +126,7 @@ func configureScenarios() {
 		{
 			AutomationTool: "virtbench datasource-clone",
 			ProvidesTR:     "TR-VIRT-002",
-			VMRange:        cloneVMRange,
+			ScaleParam:     "num_vms",
 			Template:       vmTemplateConfig{Embedded: singleNodeVMTemplatePath},
 			ResultFile:     SummaryFileName,
 			NSPrefix:       "virtbench",
@@ -133,7 +137,7 @@ func configureScenarios() {
 		{
 			AutomationTool: "virtbench datasource-clone --boot-storm",
 			ProvidesTR:     "TR-VIRT-001",
-			VMRange:        cloneVMRange,
+			ScaleParam:     "num_vms",
 			Template:       vmTemplateConfig{Embedded: singleNodeVMTemplatePath},
 			ResultFile:     BootStormFileName,
 			NSPrefix:       "virtbench",
@@ -143,7 +147,7 @@ func configureScenarios() {
 		{
 			AutomationTool: "virtbench disk-ops",
 			ProvidesTR:     "TR-STOR-001",
-			VMRange:        diskOpsVMRange,
+			ScaleParam:     "count",
 			Template:       vmTemplateConfig{Upstream: "disk-ops-benchmark/vm-template.yaml"},
 			ResultFile:     DiskOpsFileName,
 			NSPrefix:       "disk-ops",
@@ -159,7 +163,7 @@ func configureScenarios() {
 			// against each other (cloneAtScaleValidate). Only gate: clone_duration.
 			AutomationTool: "virtbench datasource-clone --num-disks 2",
 			ProvidesTR:     "TR-VIRT-018",
-			VMRange:        cloneAtScaleRange,
+			ScaleParam:     "iteration_clones",
 			Template:       vmTemplateConfig{Embedded: twoDiskVMTemplatePath},
 			ResultFile:     SummaryFileName,
 			NSPrefix:       "virtbench",
@@ -176,7 +180,7 @@ func configureScenarios() {
 		{
 			AutomationTool:   "virtbench vm-ops drain-nodes",
 			ProvidesTR:       "TR-VIRT-008",
-			VMRange:          drainVMRange,
+			ScaleParam:       "num_vms",
 			Template:         vmTemplateConfig{Embedded: drainVMTemplatePath},
 			ResultFile:       DrainFileName,
 			NSPrefix:         drainNSPrefix,
@@ -190,7 +194,7 @@ func configureScenarios() {
 		{
 			AutomationTool: "virtbench fio",
 			ProvidesTR:     "TR-STOR-002",
-			VMRange:        fioVMRange,
+			ScaleParam:     "num_vms",
 			Template:       vmTemplateConfig{Param: "fio_vm_template", Embedded: fioVMTemplatePath},
 			ResultFile:     FIOFileName,
 			NSPrefix:       "fio-latency",
@@ -204,7 +208,7 @@ func configureScenarios() {
 		{
 			AutomationTool: "virtbench datasource-clone --single-node",
 			ProvidesTR:     "TR-VIRT-013",
-			VMRange:        singleNodeVMRange,
+			ScaleParam:     "attempt_vms",
 			Template:       vmTemplateConfig{Embedded: singleNodeVMTemplatePath},
 			ResultFile:     SummaryFileName,
 			NSPrefix:       singleNodeNSPrefix,
@@ -222,7 +226,8 @@ func configureScenarios() {
 			// then monitor them recovering after a node failure.
 			AutomationTool: "virtbench failure-recovery",
 			ProvidesTR:     "TR-VIRT-007",
-			VMRange:        recoveryVMRange,
+			ScaleParam:     "vm_count",
+			DefaultScale:   3,
 			Template:       vmTemplateConfig{Embedded: failureRecoveryVMTemplatePath},
 			ResultFile:     FailureRecoveryFileName,
 			NSPrefix:       "failure-recovery",
@@ -318,13 +323,6 @@ func vmCount(res core.TestResult, name string) int {
 	return 0
 }
 
-func validateVMRange(tr core.TestRequirement, start, end int) (int, int, error) {
-	if start < 1 || end < start {
-		return 0, 0, fmt.Errorf("%s: invalid VM namespace range %d..%d", tr.ID, start, end)
-	}
-	return start, end, nil
-}
-
 // vmTemplateConfig describes the template owned by a workload and its custom override.
 type vmTemplateConfig struct {
 	Param    string
@@ -341,32 +339,32 @@ func scenarioFor(tr core.TestRequirement) (Scenario, bool) {
 	return Scenario{}, false
 }
 
-func cloneVMRange(tr core.TestRequirement) (int, int, error) {
-	start := intParam(tr, "start", 1)
-	end := intParam(tr, "num_vms", intParam(tr, "iteration_clones", 100))
-	return validateVMRange(tr, start, end)
+// vmRange converts a TR's population and optional start into virtbench's inclusive namespace range.
+func vmRange(tr core.TestRequirement) (start, end int, err error) {
+	sc, ok := scenarioFor(tr)
+	if !ok {
+		return 0, 0, fmt.Errorf("%s: no virtbench scenario", tr.ID)
+	}
+	if start, err = positiveParam(tr, "start", 1); err != nil {
+		return 0, 0, err
+	}
+	count, err := positiveParam(tr, sc.ScaleParam, sc.DefaultScale)
+	if err != nil {
+		return 0, 0, err
+	}
+	if count > math.MaxInt-start {
+		return 0, 0, fmt.Errorf("%s: %s is too large", tr.ID, sc.ScaleParam)
+	}
+	return start, start + count - 1, nil
 }
 
-func diskOpsVMRange(tr core.TestRequirement) (int, int, error) {
-	start := intParam(tr, "start", 1)
-	end := intParam(tr, "end", intParam(tr, "count", 100))
-	return validateVMRange(tr, start, end)
-}
-
-func cloneAtScaleRange(tr core.TestRequirement) (int, int, error) {
-	return validateVMRange(tr, intParam(tr, "start", 1), intParam(tr, "iteration_clones", 100))
-}
-
-func drainVMRange(tr core.TestRequirement) (int, int, error) {
-	start := intParam(tr, "start", 1)
-	end := intParam(tr, "end", intParam(tr, "count", drainDefaultCount))
-	return validateVMRange(tr, start, end)
-}
-
-func recoveryVMRange(tr core.TestRequirement) (int, int, error) {
-	return validateVMRange(tr, 1, intParam(tr, "vm_count", 3))
-}
-
-func singleNodeVMRange(tr core.TestRequirement) (int, int, error) {
-	return validateVMRange(tr, intParam(tr, "start", 1), intParam(tr, "attempt_vms", singleNodeDefaultCount))
+func positiveParam(tr core.TestRequirement, key string, fallback int) (int, error) {
+	n, ok := fallback, true
+	if v, present := tr.Params[key]; present {
+		n, ok = core.AsInt(v)
+	}
+	if !ok || n < 1 {
+		return 0, fmt.Errorf("%s: %s must be a positive integer", tr.ID, key)
+	}
+	return n, nil
 }

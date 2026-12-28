@@ -20,10 +20,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 )
 
-const (
-	singleNodeNSPrefix     = "virtbench-single-node"
-	singleNodeDefaultCount = 100 // TR-VIRT-013 catalog default for attempt_vms
-)
+const singleNodeNSPrefix = "virtbench-single-node"
 
 // --- BuildArgs -----------------------------------------------------------
 
@@ -39,7 +36,7 @@ func singleNodeCeilingArgs(nsPrefix string) func(rc *core.RunCtx, tr core.TestRe
 		if sc == "" {
 			return nil, fmt.Errorf("virtbench: %s: storage_class required (backend or 'storage_class' param)", tr.ID)
 		}
-		start, end, err := singleNodeVMRange(tr)
+		start, end, err := vmRange(tr)
 		if err != nil {
 			return nil, err
 		}
@@ -88,8 +85,8 @@ func singleNodeCeilingArgs(nsPrefix string) func(rc *core.RunCtx, tr core.TestRe
 // single-disk (it uses --num-disks only for labeling, never to add disks), so
 // multiple disks require a vm_template that actually defines them.
 func singleNodeCeilingValidate(tr core.TestRequirement) error {
-	if n := intParam(tr, "attempt_vms", singleNodeDefaultCount); n < 1 {
-		return fmt.Errorf("virtbench: %s: attempt_vms must be >= 1", tr.ID)
+	if _, _, err := vmRange(tr); err != nil {
+		return err
 	}
 	disks := intParam(tr, "num_disks", 1)
 	if disks < 1 {

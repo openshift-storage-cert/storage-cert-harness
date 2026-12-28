@@ -266,8 +266,7 @@ func (c collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, h 
 		return core.LogBundle{}, fmt.Errorf("virtbench: no results_root in bag")
 	}
 	if c.sc.Collect != nil {
-		replay, _ := core.GetAs[bool](bag, "replay")
-		refs, data, err := c.sc.Collect(root, replay)
+		refs, data, err := c.sc.Collect(root)
 		if err != nil {
 			return core.LogBundle{}, err
 		}
@@ -317,7 +316,7 @@ func (c collector) Collect(_ context.Context, rc *core.RunCtx, bag *core.Bag, h 
 
 // collectFIOResults keeps every per-VM raw FIO result together with Virtbench's
 // run summary, so the parser can reject an incomplete VM range.
-func collectFIOResults(root string, replay bool) ([]string, []byte, error) {
+func collectFIOResults(root string) ([]string, []byte, error) {
 	paths, err := findResults(root, FIOFileName)
 	if err != nil {
 		return nil, nil, err
@@ -330,13 +329,6 @@ func collectFIOResults(root string, replay bool) ([]string, []byte, error) {
 		}
 		results = append(results, data)
 	}
-	if replay {
-		if len(results) != 1 {
-			return nil, nil, fmt.Errorf("virtbench: replay FIO results has %d raw files, want one", len(results))
-		}
-		return paths, results[0], nil
-	}
-
 	summaryPath, err := findResult(root, FIOSummaryFileName)
 	if err != nil {
 		return nil, nil, err
@@ -482,7 +474,7 @@ func datasourceCloneArgs(bootStorm bool, nsPrefix string) func(rc *core.RunCtx, 
 		if sc == "" {
 			return nil, fmt.Errorf("virtbench: %s: storage_class required (backend or 'storage_class' param)", tr.ID)
 		}
-		start, end, err := cloneVMRange(tr)
+		start, end, err := vmRange(tr)
 		if err != nil {
 			return nil, err
 		}
@@ -527,7 +519,7 @@ func diskOpsArgs(nsPrefix string) func(rc *core.RunCtx, _ *core.Bag, tr core.Tes
 		if sc == "" {
 			return nil, fmt.Errorf("virtbench: %s: storage_class required (backend or 'storage_class' param)", tr.ID)
 		}
-		start, end, err := diskOpsVMRange(tr)
+		start, end, err := vmRange(tr)
 		if err != nil {
 			return nil, err
 		}
@@ -574,15 +566,15 @@ const (
 	fioActionRunAll        = "run-all"
 )
 
-// fioArgs builds the fixed 4 KiB random read/write profile. The plan's start/end
-// range selects one VM or a concurrent fleet; the parser grades the worst p99.
+// fioArgs builds the fixed 4 KiB random read/write profile. The plan's num_vms
+// selects one VM or a concurrent fleet; the parser grades the worst p99.
 func fioArgs(nsPrefix string) func(rc *core.RunCtx, _ *core.Bag, tr core.TestRequirement, resultsRoot string) ([]string, error) {
 	return func(rc *core.RunCtx, _ *core.Bag, tr core.TestRequirement, resultsRoot string) ([]string, error) {
 		sc := storageClass(rc, tr)
 		if sc == "" {
 			return nil, fmt.Errorf("virtbench: %s: storage_class required (backend or 'storage_class' param)", tr.ID)
 		}
-		start, end, err := fioVMRange(tr)
+		start, end, err := vmRange(tr)
 		if err != nil {
 			return nil, fmt.Errorf("virtbench: %s: %w", tr.ID, err)
 		}
@@ -593,7 +585,7 @@ func fioArgs(nsPrefix string) func(rc *core.RunCtx, _ *core.Bag, tr core.TestReq
 		if err != nil {
 			return nil, fmt.Errorf("virtbench: %s: %w", tr.ID, err)
 		}
-		if _, err := fioProfile(tr); err != nil {
+		if err := validateFIOProfile(tr); err != nil {
 			return nil, fmt.Errorf("virtbench: %s: %w", tr.ID, err)
 		}
 		if rw := strParamOr(tr, "fio_rw", "randrw"); rw != "randrw" {
@@ -652,23 +644,11 @@ func fioArgs(nsPrefix string) func(rc *core.RunCtx, _ *core.Bag, tr core.TestReq
 	}
 }
 
-// fioVMRange converts KB num_vms to Virtbench's inclusive VM index range.
-func fioVMRange(tr core.TestRequirement) (start, end int, err error) {
-	count := intParam(tr, "num_vms", 0)
-	if count < 1 {
-		return 0, 0, fmt.Errorf("num_vms must be >= 1")
+func validateFIOProfile(tr core.TestRequirement) error {
+	if profile := strParamOr(tr, "profile", ""); profile != "" && profile != "load-80" {
+		return fmt.Errorf("profile must be load-80 when set")
 	}
-	return 1, count, nil
-}
-
-func fioProfile(tr core.TestRequirement) (string, error) {
-	profile := strParamOr(tr, "profile", "")
-	switch profile {
-	case "", "load-80":
-		return profile, nil
-	default:
-		return "", fmt.Errorf("profile must be load-80 when set")
-	}
+	return nil
 }
 
 // runFIO delegates FIO execution and collection to Virtbench while retaining harness cleanup and grading.
@@ -752,10 +732,10 @@ func fioCollectionSettings(tr core.TestRequirement) (retries, delay int, err err
 }
 
 func fioValidate(tr core.TestRequirement) error {
-	if _, _, err := fioVMRange(tr); err != nil {
+	if _, _, err := vmRange(tr); err != nil {
 		return err
 	}
-	if _, err := fioProfile(tr); err != nil {
+	if err := validateFIOProfile(tr); err != nil {
 		return err
 	}
 	_, err := fioTemplate(tr)

@@ -53,10 +53,10 @@ func resolveLocalDataSources(tr core.TestRequirement, refs []cloneSource) ([]clo
 
 func vmTargetNamespaces(tr core.TestRequirement) ([]string, error) {
 	sc, ok := scenarioFor(tr)
-	if !ok || sc.VMRange == nil {
+	if !ok {
 		return nil, fmt.Errorf("cannot resolve local DataSource namespace for %s; specify sourceRef.namespace in the template", tr.ID)
 	}
-	start, end, err := sc.VMRange(tr)
+	start, end, err := vmRange(tr)
 	if err != nil {
 		return nil, err
 	}

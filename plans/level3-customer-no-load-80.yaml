@@ -24,8 +24,6 @@ overrides:
     # Replace with the node to drain. This is required by the virtbench adapter.
     target_node: "<TARGET_NODE_TO_DRAIN>"
     num_vms: 50
-    start: 1
-    end: 50
   TR-VIRT-010: {}
   # Required: choose the customer batch size for snapshot creation.
   # replicas: <NUMBER_OF_VM_REPLICAS>

@@ -20,8 +20,7 @@ const (
 	MetricSnapshotSuccessRate         = "snapshot_success_rate"
 	MetricSnapshotsPerVolume          = "snapshots_per_volume"
 
-	legacySnapshotJobName = "vmsnapshot-snapshot"
-	snapshotJobPrefix     = legacySnapshotJobName + "-"
+	snapshotJobPrefix = "vmsnapshot-snapshot-"
 )
 
 // jobSummary is one row of kube-burner's jobSummary.json.
@@ -78,17 +77,9 @@ func parseJobSummaries(data map[string][]byte) ([]jobSummary, core.Outcome, erro
 	return summaries, native, nil
 }
 
-// ParseResults normalizes a kube-burner result set.
-func ParseResults(trID string, data map[string][]byte) (core.TestResult, error) {
-	return parseResults(trID, data, 0)
-}
-
-// parseResults normalizes configured snapshot metrics.
+// parseResults normalizes a snapshot run's job summaries and individual ready latencies.
 func parseResults(trID string, data map[string][]byte, requestedSnapshots int) (core.TestResult, error) {
-	return parseResultsWithScenario(trID, data, requestedSnapshots, scenarioFor(trID))
-}
-
-func parseResultsWithScenario(trID string, data map[string][]byte, requestedSnapshots int, scenario snapshotScenario) (core.TestResult, error) {
+	scenario := scenarioFor(trID)
 	summaries, native, err := parseJobSummaries(data)
 	if err != nil {
 		return core.TestResult{}, err
@@ -220,7 +211,7 @@ func snapshotBatchElapsedTime(summaries []jobSummary) (float64, error) {
 	var elapsed float64
 	var batches int
 	for _, summary := range summaries {
-		if isSnapshotJob(summary.JobConfig.Name) {
+		if strings.HasPrefix(summary.JobConfig.Name, snapshotJobPrefix) {
 			if summary.ElapsedTime == nil {
 				return 0, fmt.Errorf("kube-burner: jobSummary for %q has no elapsedTime", summary.JobConfig.Name)
 			}
@@ -232,10 +223,6 @@ func snapshotBatchElapsedTime(summaries []jobSummary) (float64, error) {
 		return 0, fmt.Errorf("kube-burner: missing snapshot jobSummary")
 	}
 	return elapsed, nil
-}
-
-func isSnapshotJob(name string) bool {
-	return name == legacySnapshotJobName || strings.HasPrefix(name, snapshotJobPrefix)
 }
 
 func snapshotBatchActual(res core.TestResult) string {

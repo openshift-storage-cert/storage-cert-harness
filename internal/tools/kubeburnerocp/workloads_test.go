@@ -60,7 +60,7 @@ func TestBuildCLIArgsMissingStorageClass(t *testing.T) {
 func TestBuildCLIArgsVirtParallelDefaults(t *testing.T) {
 	p := Params{
 		Workload: WorkloadVirtParallel,
-		Raw:      map[string]any{"workload": WorkloadVirtParallel},
+		Raw:      map[string]any{"workload": WorkloadVirtParallel, "vms": 5},
 	}
 	args, err := buildCLIArgs(p, "trident-sc")
 	if err != nil {
@@ -79,7 +79,7 @@ func TestBuildCLIArgsVirtParallelDefaults(t *testing.T) {
 
 func TestBuildCLIArgsVirtParallelSkipFlags(t *testing.T) {
 	for _, flag := range []string{"skip_migration_job", "skip_snapshot_job", "skip_resize_job", "skip_restart_job"} {
-		p := Params{Workload: WorkloadVirtParallel, Raw: map[string]any{"workload": WorkloadVirtParallel, flag: true}}
+		p := Params{Workload: WorkloadVirtParallel, Raw: map[string]any{"workload": WorkloadVirtParallel, "vms": 5, flag: true}}
 		if _, err := buildCLIArgs(p, "trident-sc"); err == nil {
 			t.Fatalf("%s must not allow a partial certification lifecycle", flag)
 		}

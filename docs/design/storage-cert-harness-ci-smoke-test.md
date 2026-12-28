@@ -706,7 +706,7 @@ only after re-benchmark on edge-112 and update §6.3 timing table.
 | TR-VIRT-004 | `concurrency`        | `1`                                                   | Single variant only in CI (no `variants:` block)           |
 | TR-VIRT-004 | `iteration_vms`      | `1`                                                   | One VM migration pass                                      |
 | TR-VIRT-004 | `migration_qps`      | `1`                                                   |                                                            |
-| TR-VIRT-008 | `start` / `end`      | `1` / `3`                                             | Three drain iterations                                     |
+| TR-VIRT-008 | `num_vms`            | `3`                                                   | Three VMs to evacuate                                      |
 | TR-VIRT-008 | `target_node`        | CI worker node name                                   | Must exist in cluster                                      |
 | TR-VIRT-008 | `namespace_prefix`   | `harness-smoke-drain`                                 | Cleanup prefix                                             |
 | TR-VIRT-010 | `replicas`           | `3`                                                   |                                                            |

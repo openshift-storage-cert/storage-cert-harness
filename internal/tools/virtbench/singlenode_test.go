@@ -61,6 +61,7 @@ func tr013Bars() []core.SLA {
 func singleNodeEvaluator() scenarioEvaluator {
 	return scenarioEvaluator{sc: Scenario{
 		AutomationTool: "virtbench datasource-clone --single-node",
+		ScaleParam:     "attempt_vms",
 		DeriveMetrics:  singleNodeLunMetric,
 	}}
 }
@@ -75,10 +76,11 @@ func TestSingleNodeCeilingComputesLuns(t *testing.T) {
 		AutomationTool: "virtbench datasource-clone --single-node",
 		SLAs:           tr013SLAs(),
 		Bars:           tr013Bars(),
-		Params:         map[string]any{"num_disks": 2},
+		Params:         map[string]any{"attempt_vms": 100, "num_disks": 2},
 	}
 	res := core.TestResult{TRID: tr.ID, Native: core.OutcomePass, Metrics: []core.Metric{
 		{Name: "max_vms_per_node", Value: 62, Unit: "count"},
+		{Name: "vms_total", Value: 100},
 	}}
 
 	verdicts, err := singleNodeEvaluator().Evaluate(context.Background(), tr, res)
@@ -112,9 +114,11 @@ func TestSingleNodeCeilingBelowThresholdFails(t *testing.T) {
 		AutomationTool: "virtbench datasource-clone --single-node",
 		SLAs:           tr013SLAs(),
 		Bars:           tr013Bars(),
+		Params:         map[string]any{"attempt_vms": 100},
 	}
 	res := core.TestResult{TRID: tr.ID, Native: core.OutcomePass, Metrics: []core.Metric{
 		{Name: "max_vms_per_node", Value: 3, Unit: "count"},
+		{Name: "vms_total", Value: 100},
 	}}
 
 	verdicts, err := singleNodeEvaluator().Evaluate(context.Background(), tr, res)
@@ -222,6 +226,7 @@ func TestSingleNodeCeilingArgsIncludesTemplate(t *testing.T) {
 			"storage_class": "sc",
 			"vm_template":   tmpl,
 			"num_disks":     2,
+			"attempt_vms":   10,
 		},
 	}
 	args, err := singleNodeCeilingArgs(singleNodeNSPrefix)(&core.RunCtx{}, tr, root)
@@ -268,6 +273,7 @@ func TestSingleNodeCeilingValidate(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			tc.params["attempt_vms"] = 10
 			err := singleNodeCeilingValidate(core.TestRequirement{ID: "TR-VIRT-013", Params: tc.params})
 			if tc.wantErr && err == nil {
 				t.Errorf("expected error, got nil")

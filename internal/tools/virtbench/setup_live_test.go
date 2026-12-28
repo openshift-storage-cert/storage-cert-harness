@@ -36,7 +36,7 @@ func TestSSHHelperAfterNodeDrain(t *testing.T) {
 	rc := &core.RunCtx{RunID: filepath.Base(root), WorkDir: root, Logger: slog.Default()}
 	t.Logf("artifacts: %s", root)
 	trs := []core.TestRequirement{
-		{ID: "TR-VIRT-008", Params: map[string]any{"storage_class": storage, "start": 1, "end": 1, "namespace_prefix": "ssh-recovery-drain"}},
+		{ID: "TR-VIRT-008", Params: map[string]any{"storage_class": storage, "num_vms": 1, "namespace_prefix": "ssh-recovery-drain"}},
 		{ID: "TR-VIRT-018", Params: map[string]any{"storage_class": storage, "iteration_clones": 1, "namespace_prefix": "ssh-recovery-clone"}},
 		{ID: "TR-VIRT-001", Params: map[string]any{"storage_class": storage, "num_vms": 1, "namespace_prefix": "ssh-recovery-boot"}},
 	}

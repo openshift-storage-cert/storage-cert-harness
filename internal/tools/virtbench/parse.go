@@ -58,7 +58,7 @@ type fioRawFile struct {
 }
 
 // fioCollectedResults is the live-run bundle: one raw FIO result for every VM
-// plus Virtbench's run-level counts. Replay keeps accepting one raw result.
+// plus Virtbench's run-level counts.
 type fioCollectedResults struct {
 	Summary json.RawMessage   `json:"summary"`
 	Results []json.RawMessage `json:"results"`
@@ -94,13 +94,6 @@ func ParseFIO(data []byte, trID string) ([]core.TestResult, error) {
 	if err := json.Unmarshal(data, &collected); err != nil {
 		return nil, fmt.Errorf("virtbench: parse fio: %w", err)
 	}
-	if len(collected.Results) > 0 {
-		return parseCollectedFIO(collected, data, trID)
-	}
-	return parseFIORaw(data, trID)
-}
-
-func parseCollectedFIO(collected fioCollectedResults, raw []byte, trID string) ([]core.TestResult, error) {
 	var summary fioSummaryFile
 	if err := json.Unmarshal(collected.Summary, &summary); err != nil {
 		return nil, fmt.Errorf("virtbench: parse fio summary: %w", err)
@@ -113,7 +106,7 @@ func parseCollectedFIO(collected fioCollectedResults, raw []byte, trID string) (
 	}
 	metrics := fioRunMetrics(summary)
 	if summary.Failed > 0 {
-		return []core.TestResult{{TRID: trID, Metrics: metrics, Native: core.OutcomeFail, Raw: json.RawMessage(raw)}}, nil
+		return []core.TestResult{{TRID: trID, Metrics: metrics, Native: core.OutcomeFail, Raw: json.RawMessage(data)}}, nil
 	}
 	if len(collected.Results) != summary.TotalVMs {
 		return nil, fmt.Errorf("virtbench: fio collected %d VM results, want %d", len(collected.Results), summary.TotalVMs)
@@ -148,34 +141,7 @@ func parseCollectedFIO(collected fioCollectedResults, raw []byte, trID string) (
 		core.Metric{Name: "read_iops", Value: readIOPS, Unit: "IOPS"},
 		core.Metric{Name: "write_iops", Value: writeIOPS, Unit: "IOPS"},
 	)
-	return []core.TestResult{{TRID: trID, Metrics: metrics, Native: core.OutcomePass, Raw: json.RawMessage(raw)}}, nil
-}
-
-func parseFIORaw(data []byte, trID string) ([]core.TestResult, error) {
-	job, err := fioJobFromRaw(data)
-	if err != nil {
-		return nil, err
-	}
-	readP99, err := fioP99(job.Read.ClatNS.Percentile)
-	if err != nil {
-		return nil, fmt.Errorf("virtbench: read completion latency (clat_ns): %w", err)
-	}
-	writeP99, err := fioP99(job.Write.ClatNS.Percentile)
-	if err != nil {
-		return nil, fmt.Errorf("virtbench: write completion latency (clat_ns): %w", err)
-	}
-
-	return []core.TestResult{{
-		TRID: trID,
-		Metrics: []core.Metric{
-			{Name: "read_latency", Value: readP99 / 1e6, Unit: "ms", Percentile: "p99"},
-			{Name: "write_latency", Value: writeP99 / 1e6, Unit: "ms", Percentile: "p99"},
-			{Name: "read_iops", Value: job.Read.IOPS, Unit: "IOPS"},
-			{Name: "write_iops", Value: job.Write.IOPS, Unit: "IOPS"},
-		},
-		Native: core.OutcomePass,
-		Raw:    json.RawMessage(data),
-	}}, nil
+	return []core.TestResult{{TRID: trID, Metrics: metrics, Native: core.OutcomePass, Raw: json.RawMessage(data)}}, nil
 }
 
 func fioJobFromRaw(data []byte) (fioJob, error) {
