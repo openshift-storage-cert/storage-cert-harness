@@ -226,9 +226,11 @@ func TestIncompleteStorageProfileLogsErrorAndRetainsCleanup(t *testing.T) {
 	}
 	bag := core.NewBag()
 	bag.Set("snapshot_selection", clustercheck.SnapshotSelection{StorageClass: "backend", SnapshotClass: "nondefault"})
+	tr := core.TestRequirement{ID: "TR-VIRT-010"}
+	bag.Set(executionKey, snapshotExecution{trID: tr.ID, cli: filepath.Join(dir, "oc")})
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
-	err := (provisioner{}).Provision(ctx, rc, bag, nil)
+	err := (provisioner{}).Provision(ctx, rc, bag, []core.TestRequirement{tr})
 	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "prepare snapshot storage:") {
 		t.Fatalf("provisioning error lost diagnostic context: %v", err)
 	}

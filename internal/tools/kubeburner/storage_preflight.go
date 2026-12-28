@@ -9,8 +9,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/manifest"
 )
 
-func workloadStoragePreflight(ctx context.Context, tr core.TestRequirement, storageClass string) []core.Finding {
-	p := resolveParams([]core.TestRequirement{tr})
+func workloadStoragePreflight(ctx context.Context, tr core.TestRequirement, p Params, storageClass string) []core.Finding {
 	source, err := templates.ReadFile(scenarioFor(tr.ID).TemplateDir + "/vm.yaml")
 	if err != nil {
 		return []core.Finding{{Level: core.FindingLevelError, Message: fmt.Sprintf("%s storage template: %v", tr.ID, err)}}

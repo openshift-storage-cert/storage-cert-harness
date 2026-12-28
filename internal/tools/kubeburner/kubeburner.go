@@ -18,7 +18,7 @@ func init() {
 		ResultParser: parser{},
 		Teardown:     teardown{},
 		Evaluators: map[string]stages.Evaluator{
-			"TR-VIRT-010": snapshotEvaluator{},
+			"TR-VIRT-010": virt010Evaluator{},
 			"TR-VIRT-027": snapshotEvaluator{},
 		},
 		ParallelSafe:      false,

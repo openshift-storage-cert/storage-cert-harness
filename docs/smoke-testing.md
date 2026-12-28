@@ -34,6 +34,9 @@ upstream GitHub live smoke when operators enable it.
 `fio_collect_*` retries). **TR-VIRT-007** (HA node failure) and **TR-VIRT-008**
 (node drain) stay excluded by design.
 
+TR-VIRT-010 uses three VMs and two snapshots per VM. Its six-sample p99 is
+graded against the smoke threshold but is not a certification-scale estimate.
+
 ---
 
 ## Prerequisites

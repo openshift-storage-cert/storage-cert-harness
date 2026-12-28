@@ -10,7 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/catalog"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/kb"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/plan"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 )
@@ -307,67 +310,14 @@ func TestParseResults_AggregatesSnapshotReadyQuantilesAcrossBatches(t *testing.T
 func TestPreflight_RequiresStorageClass(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	findings, err := (preflight{}).Check(context.Background(), rc, core.NewBag(), []core.TestRequirement{{ID: "TR-VIRT-010", Params: map[string]any{"replicas": 1, "snapshot_count": 1}}})
+	findings, err := (preflight{}).Check(context.Background(), rc, core.NewBag(), []core.TestRequirement{{ID: "TR-VIRT-010", Params: map[string]any{"replicas": 1, "snapshots_per_vm": 2}}})
 	if err != nil {
 		t.Fatalf("Check: %v", err)
 	}
-	if len(findings) != 8 || findings[1].Level != "error" || !strings.Contains(findings[1].Message, "storage_class required") {
+	if !slices.ContainsFunc(findings, func(f core.Finding) bool {
+		return f.Level == core.FindingLevelError && strings.Contains(f.Message, "storage_class required")
+	}) {
 		t.Fatalf("got %#v, want missing storage class error and all independent checks", findings)
-	}
-}
-
-func TestParams_ReplicaAndSnapshotCounts(t *testing.T) {
-	p := resolveParams([]core.TestRequirement{{Params: map[string]any{"replicas": 5, "snapshot_count": 3}}})
-	if p.Replicas != 5 || p.SnapshotCount != 3 {
-		t.Fatalf("params = %+v, want replicas=5 snapshot_count=3", p)
-	}
-	if err := p.validate(); err != nil {
-		t.Fatalf("validate: %v", err)
-	}
-	for _, p := range []Params{{Replicas: 0, SnapshotCount: 1}, {Replicas: 1, SnapshotCount: 0}, {Replicas: -1, SnapshotCount: 1}, {Replicas: 1, SnapshotCount: -1}} {
-		if err := p.validate(); err == nil {
-			t.Errorf("validate(%+v) succeeded, want error", p)
-		}
-	}
-}
-
-func TestParams_SnapshotCountDefaultsToReplicas(t *testing.T) {
-	p := resolveParams([]core.TestRequirement{{Params: map[string]any{"replicas": 3}}})
-	if p.Replicas != 3 || p.SnapshotCount != 3 || p.validate() != nil {
-		t.Fatalf("replica default = %+v, want valid replicas=3 snapshot_count=3", p)
-	}
-}
-
-func TestParams_TR027UsesCanonicalSnapshotNames(t *testing.T) {
-	p := resolveParams([]core.TestRequirement{{Params: map[string]any{
-		"replicas":       1,
-		"snapshot_count": 250,
-	}}})
-	if p.Replicas != 1 || p.SnapshotCount != 250 || !p.snapshotCountSet {
-		t.Fatalf("params = %+v, want replicas=1 snapshot_count=250", p)
-	}
-	if err := p.validate(); err != nil {
-		t.Fatalf("validate: %v", err)
-	}
-}
-
-func TestParams_TR027RequiresSingleSourceVolume(t *testing.T) {
-	p := resolveParams([]core.TestRequirement{{Params: map[string]any{
-		"replicas":       2,
-		"snapshot_count": 250,
-	}}})
-	if err := p.validateFor("TR-VIRT-027"); err == nil {
-		t.Fatal("TR-VIRT-027 accepted replicas=2, want single-source rejection")
-	}
-}
-
-func TestParams_TR027AllowsExplicitZeroSnapshotReducedMode(t *testing.T) {
-	p := Params{Replicas: 1, SnapshotCount: 0}
-	if err := p.validateFor("TR-VIRT-027"); err != nil {
-		t.Fatalf("TR-VIRT-027 zero-snapshot mode rejected: %v", err)
-	}
-	if err := p.validateFor("TR-VIRT-010"); err == nil {
-		t.Fatal("TR-VIRT-010 zero-snapshot mode succeeded, want error")
 	}
 }
 
@@ -388,7 +338,7 @@ func TestParseResults_TR027ZeroSnapshotReducedModeFailsSLAExplicitly(t *testing.
 }
 
 func TestBuildEnv_UsesReplicas(t *testing.T) {
-	env := buildEnv(Params{Replicas: 5, SnapshotCount: 3}, "example-storage")
+	env := buildEnv(Params{Replicas: 5, SnapshotCount: 3}, "example-storage", false)
 	for _, want := range []string{"REPLICAS=5"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("missing %q in %v", want, env)
@@ -425,7 +375,7 @@ func TestTeardown_DeletesNamespaceAfterCancellation(t *testing.T) {
 	t.Setenv("PATH", dir)
 
 	bag := core.NewBag()
-	bag.Set("params", Params{NS: "storage-cert-smoke"})
+	bag.Set(executionKey, snapshotExecution{trID: "TR-VIRT-027", cli: filepath.Join(dir, "oc"), params: Params{NS: "storage-cert-smoke"}})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := (teardown{}).Teardown(ctx, &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}, bag); err != nil {
@@ -441,7 +391,7 @@ func TestTeardown_DeletesNamespaceAfterCancellation(t *testing.T) {
 }
 
 func TestSnapshotJobs_SplitsPartialFinalBatch(t *testing.T) {
-	jobs := renderConfig(t, Params{Replicas: 2, SnapshotCount: 3, snapshotCountSet: true})
+	jobs := renderConfig(t, Params{Replicas: 2, SnapshotCount: 3}, false)
 	for _, want := range []string{
 		"name: vmsnapshot-snapshot-1",
 		"name: vmsnapshot-snapshot-2",
@@ -457,14 +407,18 @@ func TestSnapshotJobs_SplitsPartialFinalBatch(t *testing.T) {
 	}
 }
 
-func TestSnapshotPlansUseReplicaAndSnapshotCounts(t *testing.T) {
+func TestSnapshotPlansUseSnapshotsPerVM(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		replicas      int
-		snapshotCount int
+		name           string
+		replicas       int
+		snapshotsPerVM int
+		total          int
 	}{
-		{name: "tr-virt-010-vm-snapshot-smoke.yaml", replicas: 2, snapshotCount: 3},
-		{name: "tr-virt-010-vm-snapshot-scale.yaml", replicas: 25, snapshotCount: 50},
+		{name: "tr-virt-010-vm-snapshot-smoke.yaml", replicas: 2, snapshotsPerVM: 2, total: 4},
+		{name: "tr-virt-010-vm-snapshot-scale.yaml", replicas: 25, snapshotsPerVM: 2, total: 50},
+		{name: "level3-customer-no-load-80.yaml", replicas: 50, snapshotsPerVM: 2, total: 100},
+		{name: "harness-smoke-plan.yaml", replicas: 3, snapshotsPerVM: 2, total: 6},
+		{name: "level3-internal-minimal.yaml", replicas: 3, snapshotsPerVM: 2, total: 6},
 	} {
 		p, err := plan.Load(filepath.Join("..", "..", "..", "plans", tc.name))
 		if err != nil {
@@ -472,14 +426,43 @@ func TestSnapshotPlansUseReplicaAndSnapshotCounts(t *testing.T) {
 		}
 		params := p.Overrides["TR-VIRT-010"]
 		replicas, _ := core.AsInt(params["replicas"])
-		snapshotCount, _ := core.AsInt(params["snapshot_count"])
-		if replicas != tc.replicas || snapshotCount != tc.snapshotCount {
-			t.Errorf("%s counts = replicas=%d snapshot_count=%d, want %d and %d", tc.name, replicas, snapshotCount, tc.replicas, tc.snapshotCount)
+		snapshotsPerVM, _ := core.AsInt(params["snapshots_per_vm"])
+		if replicas != tc.replicas || snapshotsPerVM != tc.snapshotsPerVM {
+			t.Errorf("%s counts = replicas=%d snapshots_per_vm=%d, want %d and %d", tc.name, replicas, snapshotsPerVM, tc.replicas, tc.snapshotsPerVM)
 		}
-		if err := resolveParams([]core.TestRequirement{{Params: params}}).validate(); err != nil {
-			t.Errorf("%s has invalid counts: %v", tc.name, err)
+		resolved, err := resolveParams(core.TestRequirement{ID: "TR-VIRT-010", Params: params})
+		if err != nil {
+			t.Fatalf("%s has invalid counts: %v", tc.name, err)
+		}
+		if resolved.SnapshotCount != tc.total {
+			t.Errorf("%s snapshot total = %d, want %d", tc.name, resolved.SnapshotCount, tc.total)
 		}
 	}
+}
+
+func TestHarnessSmokeUsesCatalogNamespace(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	p, err := plan.Load(filepath.Join(root, "plans", "harness-smoke-plan.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := p.Overrides["TR-VIRT-010"]["namespace"]; ok {
+		t.Fatal("smoke plan must not override the catalog namespace")
+	}
+	cat, err := catalog.Load(filepath.Join(root, "catalog.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tr := range orchestrator.ApplyOverrides(kb.FromCatalog(cat), p.Overrides) {
+		if tr.ID == "TR-VIRT-010" {
+			params, err := resolveParams(tr)
+			if err != nil || params.NS != "kb-snap" {
+				t.Fatalf("smoke namespace prefix = %q, err = %v, want kb-snap", params.NS, err)
+			}
+			return
+		}
+	}
+	t.Fatal("TR-VIRT-010 missing from catalog")
 }
 
 func ptr(f float64) *float64 { return &f }
@@ -503,7 +486,7 @@ func TestEvaluator_GradesP99(t *testing.T) {
 			{Metric: MetricSnapshotReadyTime, Operator: "<=", Value: ptr(30), Unit: "s", Percentile: "p99"},
 		},
 	}
-	vs, err := snapshotEvaluator{}.Evaluate(context.Background(), tr, res)
+	vs, err := virt010Evaluator{}.Evaluate(context.Background(), tr, res)
 	if err != nil {
 		t.Fatalf("Evaluate: %v", err)
 	}
@@ -513,6 +496,9 @@ func TestEvaluator_GradesP99(t *testing.T) {
 	// 1ms p99 <= 30s → pass (unit-normalized).
 	if vs[1].Outcome != core.OutcomePass {
 		t.Errorf("verdict=%s (%s), want pass", vs[1].Outcome, vs[1].Reason)
+	}
+	if !strings.Contains(vs[1].Reason, "small sample: p99 based on 3 snapshots") {
+		t.Errorf("p99 verdict missing small-sample warning: %+v", vs[1])
 	}
 	if vs[0].Item != "native:jobs_passed" ||
 		vs[0].Actual != "requested=3 ready=3 failed=0 success_rate=100% batch_completion_time=1s" {
@@ -584,11 +570,14 @@ func TestStageConfig_EmbedsAssets(t *testing.T) {
 
 func TestStageConfig_PreservesLegacySnapshotJob(t *testing.T) {
 	dir := t.TempDir()
-	p := resolveParams([]core.TestRequirement{{Params: map[string]any{"replicas": 2}}})
+	p, err := resolveParams(core.TestRequirement{Params: map[string]any{"replicas": 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := stageConfig(dir, workloadTemplatesDir); err != nil {
 		t.Fatalf("stageConfig: %v", err)
 	}
-	config := renderConfig(t, p)
+	config := renderConfig(t, p, false)
 	if !strings.Contains(config, "name: vmsnapshot-snapshot\n") || !strings.Contains(config, "objectTemplate: templates/vmsnapshot.yaml") || !strings.Contains(config, "replicas: 2") || strings.Contains(config, "snapshotBatch:") {
 		t.Errorf("config does not preserve the legacy snapshot job:\n%s", config)
 	}

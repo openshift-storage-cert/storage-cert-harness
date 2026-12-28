@@ -14,14 +14,14 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/manifest"
 )
 
-func renderConfig(t *testing.T, p Params) string {
+func renderConfig(t *testing.T, p Params, ownsNamespace bool) string {
 	t.Helper()
 	asset, err := templates.ReadFile(workloadTemplatesDir + "/config.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	values := map[string]any{}
-	for _, entry := range buildEnv(p, "fast") {
+	for _, entry := range buildEnv(p, "fast", ownsNamespace) {
 		key, value, _ := strings.Cut(entry, "=")
 		values[key] = value
 	}
@@ -37,7 +37,10 @@ func renderConfig(t *testing.T, p Params) string {
 }
 
 func TestResolveParamsUsesKBCanonicalDiskSize(t *testing.T) {
-	p := resolveParams([]core.TestRequirement{{Params: map[string]any{"disk_size": "2Gi"}}})
+	p, err := resolveParams(core.TestRequirement{Params: map[string]any{"replicas": 1, "disk_size": "2Gi"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if p.DiskSize != "2Gi" {
 		t.Fatalf("disk size = %q, want KB value", p.DiskSize)
 	}
@@ -47,8 +50,41 @@ func TestResolveParamsUsesKBCanonicalDiskSize(t *testing.T) {
 }
 
 func TestBuildEnvSetsUsePopulator(t *testing.T) {
-	if got := strings.Join(buildEnv(Params{UsePopulator: false}, "example-storage"), "\n"); !strings.Contains(got, "USE_POPULATOR=false") {
+	if got := strings.Join(buildEnv(Params{UsePopulator: false}, "example-storage", false), "\n"); !strings.Contains(got, "USE_POPULATOR=false") {
 		t.Fatalf("environment does not select legacy CDI imports: %s", got)
+	}
+}
+
+func TestTR010SnapshotBatchesKeepTheOwnedNamespace(t *testing.T) {
+	tr := core.TestRequirement{ID: "TR-VIRT-010", Params: map[string]any{
+		"replicas": 5, "snapshots_per_vm": 5, "namespace": "kb-snap-run",
+	}}
+	p, err := resolveParams(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := manifest.Documents([]byte(renderConfig(t, p, true)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gc := docs[0]["global"].(map[string]any)["gc"]; gc != false {
+		t.Fatalf("global gc = %v, want false", gc)
+	}
+	jobs := docs[0]["jobs"].([]any)
+	if len(jobs) != 6 {
+		t.Fatalf("got %d jobs, want one VM job and five snapshot batches", len(jobs))
+	}
+	for i, entry := range jobs {
+		job := entry.(map[string]any)
+		if job["namespace"] != p.NS || job["cleanup"] != false || job["gc"] != false || job["waitWhenFinished"] != true {
+			t.Fatalf("job %d must keep the shared run namespace until adapter teardown: %+v", i, job)
+		}
+		if i > 0 {
+			obj := job["objects"].([]any)[0].(map[string]any)
+			if obj["replicas"] != 5 || obj["inputVars"].(map[string]any)["snapshotBatch"] != i {
+				t.Fatalf("batch %d = %+v, want five VMs", i, job)
+			}
+		}
 	}
 }
 
@@ -129,9 +165,12 @@ func TestLargeSnapshotEnvironmentStartsProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := resolveParams([]core.TestRequirement{{Params: map[string]any{"replicas": 1, "snapshot_count": 1250}}})
+	p, err := resolveParams(core.TestRequirement{Params: map[string]any{"replicas": 1, "snapshot_count": 1250}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestLargeSnapshotEnvironmentStartsProcess$")
-	cmd.Env = append(os.Environ(), buildEnv(p, "fast")...)
+	cmd.Env = append(os.Environ(), buildEnv(p, "fast", false)...)
 	cmd.Env = append(cmd.Env, childFlag+"=1")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("large snapshot workload could not start: %v\n%s", err, output)

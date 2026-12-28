@@ -15,7 +15,7 @@ select:
 overrides:
   TR-VIRT-010:
     replicas: 25
-    snapshot_count: 50
+    snapshots_per_vm: 2
     namespace: sc-vs-scale
     vm_image: quay.io/kubevirt/cirros-container-disk-demo:latest
     disk_size: 2Gi

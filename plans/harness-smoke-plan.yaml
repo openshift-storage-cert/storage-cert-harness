@@ -42,8 +42,7 @@ overrides:
     migration_qps: 1
   TR-VIRT-010:
     replicas: 3
-    snapshot_count: 3
-    namespace: harness-smoke-snap
+    snapshots_per_vm: 2
     max_wait: 15m
   TR-VIRT-013:
     attempt_vms: 3

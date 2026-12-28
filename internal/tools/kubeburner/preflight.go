@@ -2,131 +2,77 @@ package kubeburner
 
 import (
 	"context"
-	"fmt"
-	"os"
 	"strings"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 )
-
-// trCheckFuncs maps TR IDs to their specific check functions.
-var trCheckFuncs = map[string]func(context.Context, core.TestRequirement, *core.RunCtx, string) []core.Finding{
-	"TR-VIRT-010": checksForVirt010,
-	"TR-VIRT-027": checksForVirt027,
-}
 
 type preflight struct{}
 
 func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) ([]core.Finding, error) {
 	cli := clustercheck.KubeCLI()
-	var findings []core.Finding
-
-	// Tool-level checks (all TRs need these)
-	findings = append(findings, commonChecks(ctx, rc, cli, trs)...)
-
-	// Determine which TRs need snapshots (for snapshot resolution later)
+	findings := commonChecks(ctx, rc, cli, trs)
 	var snapshotTRs []string
 	for _, tr := range trs {
-		params := resolveParams([]core.TestRequirement{tr})
+		params, err := resolveParams(tr)
+		params.UsePopulator = useCDIPopulator(rc)
+		findings = append(findings, checkWorkload(ctx, rc, cli, tr, params, err)...)
+		if err != nil {
+			continue
+		}
 		if params.SnapshotCount > 0 {
 			snapshotTRs = append(snapshotTRs, tr.ID)
 		}
-	}
-
-	// Per-TR checks: param validation + storage prereqs for all TRs
-	for _, tr := range trs {
-		params := resolveParams([]core.TestRequirement{tr})
-
-		// Parameter validation (all TRs)
-		if err := params.validateFor(tr.ID); err != nil {
-			findings = append(findings, core.Finding{
-				Level:     core.FindingLevelError,
-				Message:   tr.ID + " parameters: " + err.Error(),
-				BlocksTRs: []string{tr.ID},
-			})
-		} else {
-			findings = append(findings, core.Finding{
-				Level:   core.FindingLevelInfo,
-				Message: tr.ID + " parameters valid",
-			})
-		}
-
-		// Storage preflight (all TRs)
-		if rc.Backend != nil && rc.Backend.StorageClass != "" {
-			storageFindings := workloadStoragePreflight(ctx, tr, rc.Backend.StorageClass)
-			for i := range storageFindings {
-				if storageFindings[i].Level == "error" {
-					storageFindings[i].BlocksTRs = []string{tr.ID}
-				}
-			}
-			findings = append(findings, storageFindings...)
-		}
-
-		// TR-specific checks (if any)
-		if checkFunc, exists := trCheckFuncs[tr.ID]; exists {
-			findings = append(findings, checkFunc(ctx, tr, rc, cli)...)
+		if len(trs) == 1 {
+			bag.Set(executionKey, snapshotExecution{trID: tr.ID, params: params, cli: cli})
 		}
 	}
-
-	// Resolve parameters and store in Bag for later stages
-	p := resolveParams(trs)
-
-	// Extract UsePopulator from cached populator check finding
-	if popFinding, ok := rc.CheckResults().Load("populator:cdi.kubevirt.io/VolumeImportSource"); ok {
-		finding := popFinding.(core.Finding)
-		// If check succeeded (info level) and message says populator is registered (not "not registered")
-		p.UsePopulator = finding.Level == core.FindingLevelInfo && !strings.Contains(finding.Message, "not registered") && strings.Contains(finding.Message, "registered")
+	if rc.Backend != nil && rc.Backend.StorageClass != "" && len(snapshotTRs) > 0 {
+		findings = append(findings, checkSnapshotSelection(ctx, rc, bag, snapshotTRs))
 	}
-
-	bag.Set("params", p)
-
-	// Snapshot class resolution if any TR needs snapshots
-	sc := ""
-	if rc.Backend != nil {
-		sc = rc.Backend.StorageClass
-	}
-	if sc != "" && len(snapshotTRs) > 0 {
-		selection, err := clustercheck.ResolveSnapshot(ctx, sc, rc.Backend.SnapshotClass, "", true)
-		if err != nil {
-			findings = append(findings, core.Finding{
-				Level:     core.FindingLevelError,
-				Message:   err.Error(),
-				BlocksTRs: snapshotTRs,
-			})
-		} else {
-			bag.Set("snapshot_selection", selection)
-			findings = append(findings, selection.Finding())
-		}
-	}
-
 	return findings, nil
 }
 
-type provisioner struct{}
-
-func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
-	if selection, ok := core.GetAs[clustercheck.SnapshotSelection](bag, "snapshot_selection"); ok && rc.Backend != nil && rc.Backend.SnapshotClass != "" {
-		// Pin the resolved class for the whole run through a private profile.
-		created, err := prepareVMStorage(ctx, selection)
-		bag.Set("snapshot_storage_class", created)
-		if err != nil {
-			if rc.Logger != nil {
-				rc.Logger.Error("kube-burner: storage setup failed", "storage_class", selection.StorageClass, "storage_profile", created, "err", err)
+func checkWorkload(ctx context.Context, rc *core.RunCtx, cli string, tr core.TestRequirement, params Params, paramErr error) []core.Finding {
+	var findings []core.Finding
+	if paramErr != nil {
+		findings = append(findings, core.Finding{
+			Level: core.FindingLevelError, Message: tr.ID + " parameters: " + paramErr.Error(), BlocksTRs: []string{tr.ID},
+		})
+	} else {
+		findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: tr.ID + " parameters valid"})
+	}
+	// Keep storage checks independent of parameter validity.
+	if rc.Backend != nil && rc.Backend.StorageClass != "" {
+		storageFindings := workloadStoragePreflight(ctx, tr, params, rc.Backend.StorageClass)
+		for i := range storageFindings {
+			if storageFindings[i].Level == core.FindingLevelError {
+				storageFindings[i].BlocksTRs = []string{tr.ID}
 			}
-			return fmt.Errorf("prepare snapshot storage: %w", err)
 		}
+		findings = append(findings, storageFindings...)
 	}
-	dir := rc.WorkDir
-	if dir == "" {
-		dir = os.TempDir()
+	if check := scenarioFor(tr.ID).Preflight; paramErr == nil && check != nil {
+		findings = append(findings, check(ctx, tr, rc, cli, params)...)
 	}
-	resultsDir := strings.TrimRight(dir, "/") + "/" + resultsSubdir
-	if err := safefs.MkdirAll(resultsDir, 0o755); err != nil {
-		return fmt.Errorf("kube-burner: results dir: %w", err)
+	return findings
+}
+
+func useCDIPopulator(rc *core.RunCtx) bool {
+	cached, ok := rc.CheckResults().Load("populator:cdi.kubevirt.io/VolumeImportSource")
+	if !ok {
+		return true
 	}
-	bag.Set("results_dir", resultsDir)
-	rc.Logger.Info("kube-burner: provisioned results dir", "dir", resultsDir)
-	return nil
+	finding := cached.(core.Finding)
+	return finding.Level == core.FindingLevelInfo && !strings.Contains(finding.Message, "not registered") && strings.Contains(finding.Message, "registered")
+}
+
+func checkSnapshotSelection(ctx context.Context, rc *core.RunCtx, bag *core.Bag, snapshotTRs []string) core.Finding {
+	selection, err := clustercheck.ResolveSnapshot(ctx, rc.Backend.StorageClass, rc.Backend.SnapshotClass, "", true)
+	if err != nil {
+		return core.Finding{Level: core.FindingLevelError, Message: err.Error(), BlocksTRs: snapshotTRs}
+	}
+	bag.Set("snapshot_selection", selection)
+	return selection.Finding()
 }
