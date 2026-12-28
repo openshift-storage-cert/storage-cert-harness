@@ -85,7 +85,7 @@ func TestNativeObjectTemplatesRender(t *testing.T) {
 		"Replica": 2, "snapshotBatch": 3, "usePopulator": "true",
 		"storageClass": "fast", "diskSize": "2Gi", "vmImage": "quay.io/example/disk:latest",
 	}
-	for _, name := range []string{"vm.yaml", "vmsnapshot.yaml", "vmsnapshot-batch.yaml"} {
+	for _, name := range []string{"vm.yaml", "vmsnapshot-batch.yaml"} {
 		source, err := templates.ReadFile(workloadTemplatesDir + "/" + name)
 		if err != nil {
 			t.Fatal(err)

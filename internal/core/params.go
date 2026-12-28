@@ -2,7 +2,7 @@ package core
 
 import "strconv"
 
-// AsString, AsInt, and AsBool coerce a loosely-typed Params value to a concrete type.
+// AsString, AsInt, and AsBool coerce a loosely-typed Params value to a concrete type without losing information.
 func AsString(v any) (string, bool) {
 	switch t := v.(type) {
 	case string:
@@ -19,9 +19,11 @@ func AsInt(v any) (int, bool) {
 	case int:
 		return t, true
 	case int64:
-		return int(t), true
+		n := int(t)
+		return n, int64(n) == t
 	case float64:
-		return int(t), true
+		n := int(t)
+		return n, float64(n) == t
 	case string:
 		n, err := strconv.Atoi(t)
 		return n, err == nil

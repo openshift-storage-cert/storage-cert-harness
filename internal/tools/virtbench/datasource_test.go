@@ -39,12 +39,13 @@ func TestDataSourceAppliedAtEveryCLIProvisioningBoundary(t *testing.T) {
 	}
 	for _, id := range []string{"TR-VIRT-001", "TR-VIRT-002", "TR-VIRT-013", "TR-VIRT-018", "TR-STOR-001", "TR-STOR-002", "TR-VIRT-008"} {
 		t.Run(id, func(t *testing.T) {
-			tr := core.TestRequirement{ID: id, Params: map[string]any{"datasource_name": "selected", "datasource_namespace": "images", "storage_class": "fast", "num_vms": 1, "fio_bs": "4k", "target_node": "worker-a"}}
+			tr := core.TestRequirement{ID: id, Params: map[string]any{"datasource_name": "selected", "datasource_namespace": "images", "storage_class": "fast", "fio_bs": "4k", "target_node": "worker-a"}}
 			root := t.TempDir()
 			sc, ok := scenarioFor(tr)
 			if !ok {
 				t.Fatal("missing scenario")
 			}
+			tr.Params[sc.ScaleParam] = 1
 			var args []string
 			var err error
 			if id == "TR-VIRT-008" {

@@ -37,7 +37,7 @@ func cloneAtScaleArgs(nsPrefix string) func(rc *core.RunCtx, tr core.TestRequire
 			return nil, fmt.Errorf("virtbench: %s: storage_class required (backend or 'storage_class' param)", tr.ID)
 		}
 		disks := intParam(tr, "num_disks", cloneAtScaleDefaultDisks)
-		start, end, err := cloneAtScaleRange(tr)
+		start, end, err := vmRange(tr)
 		if err != nil {
 			return nil, err
 		}

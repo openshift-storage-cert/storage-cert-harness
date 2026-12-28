@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
 
 type argType int
@@ -35,6 +36,7 @@ type workloadSpec struct {
 	prereqs    []clustercheck.Capability
 	hostBins   []string
 	mapResults resultMapper
+	normalize  func(map[string]any) (map[string]any, error)
 }
 
 var workloadSpecs = map[string]workloadSpec{
@@ -66,6 +68,7 @@ var workloadSpecs = map[string]workloadSpec{
 		sub:        "virt-parallel",
 		scFlag:     "--storage-class",
 		mapResults: mapVirtParallelResults,
+		normalize:  virtParallelParams,
 		args: []argSpec{
 			{flag: "--initial-vms", param: "initial_vms", typ: argInt, optional: true},
 			{flag: "--increment", param: "increment", typ: argInt, optional: true},
@@ -99,16 +102,9 @@ var globalArgs = []argSpec{
 // (a missing required param fails; a type mismatch fails), plus shared global
 // flags and the backend storage class.
 func buildCLIArgs(p Params, storageClass string) ([]string, error) {
-	spec, ok := workloadSpecs[p.Workload]
-	if !ok {
-		return nil, fmt.Errorf("kube-burner-ocp: unknown workload %q", p.Workload)
-	}
-	if p.Workload == WorkloadVirtParallel {
-		raw, err := virtParallelParams(p.Raw)
-		if err != nil {
-			return nil, err
-		}
-		p.Raw = raw
+	p, spec, err := p.normalized()
+	if err != nil {
+		return nil, err
 	}
 	args := []string{spec.sub}
 	for _, set := range [][]argSpec{spec.args, globalArgs} {
@@ -142,19 +138,19 @@ func renderArg(raw map[string]any, a argSpec) ([]string, error) {
 	}
 	switch a.typ {
 	case argInt:
-		n, ok := asInt(v)
+		n, ok := core.AsInt(v)
 		if !ok {
 			return nil, fmt.Errorf("kube-burner-ocp: param %q must be an integer", a.param)
 		}
 		return []string{a.flag, strconv.Itoa(n)}, nil
 	case argBool:
-		b, ok := asBool(v)
+		b, ok := core.AsBool(v)
 		if !ok {
 			return nil, fmt.Errorf("kube-burner-ocp: param %q must be a boolean", a.param)
 		}
 		return []string{a.flag + "=" + strconv.FormatBool(b)}, nil
 	default:
-		s, ok := asString(v)
+		s, ok := core.AsString(v)
 		if !ok || s == "" {
 			return nil, fmt.Errorf("kube-burner-ocp: param %q must be a non-empty string", a.param)
 		}

@@ -18,7 +18,7 @@ via [virt-parallel](../workloads/virt-parallel.md).
 
 | Param | Value | Notes |
 |-------|-------|-------|
-| `initial_vms` | 5 | starting VM count |
+| `vms` | 5 | starting VM count |
 | `increment` | 5 | VMs added per iteration |
 | `data_volume_count` | 9 | DataVolumes per VM |
 | `vm_image` | `quay.io/containerdisks/fedora:41` | |

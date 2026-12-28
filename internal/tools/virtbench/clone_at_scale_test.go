@@ -44,9 +44,10 @@ func TestCloneAtScaleArgsUsesPlanTemplate(t *testing.T) {
 	root := t.TempDir()
 	tmpl := writeTemplate(t, t.TempDir(), 3)
 	tr := core.TestRequirement{ID: "TR-VIRT-018", Params: map[string]any{
-		"storage_class": "sc",
-		"vm_template":   tmpl,
-		"num_disks":     3,
+		"storage_class":    "sc",
+		"iteration_clones": 5,
+		"vm_template":      tmpl,
+		"num_disks":        3,
 	}}
 	args, err := cloneAtScaleArgs("virtbench")(&core.RunCtx{}, tr, root)
 	if err != nil {
@@ -89,7 +90,7 @@ func findTemplateAndDisks(t *testing.T, args []string) (template, disks string) 
 // built-in default template really does define two DataVolumes.
 func TestCloneAtScaleArgsStagedTemplateHasTwoDataVolumes(t *testing.T) {
 	root := t.TempDir()
-	tr := core.TestRequirement{ID: "TR-VIRT-018", Params: map[string]any{"storage_class": "sc"}}
+	tr := core.TestRequirement{ID: "TR-VIRT-018", Params: map[string]any{"storage_class": "sc", "iteration_clones": 5}}
 	args, err := cloneAtScaleArgs("virtbench")(&core.RunCtx{}, tr, root)
 	if err != nil {
 		t.Fatalf("cloneAtScaleArgs: %v", err)

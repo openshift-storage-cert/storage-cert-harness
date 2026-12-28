@@ -129,11 +129,11 @@ func TestTemplateLocalDataSourcePreflight(t *testing.T) {
 		name, namespace, selection string
 		wantNamespaces             []string
 	}{
-		{name: "omitted", wantNamespaces: []string{"my-tests-2", "my-tests-3"}},
-		{name: "empty", namespace: `namespace: ""`, wantNamespaces: []string{"my-tests-2", "my-tests-3"}},
+		{name: "omitted", wantNamespaces: []string{"my-tests-2", "my-tests-3", "my-tests-4"}},
+		{name: "empty", namespace: `namespace: ""`, wantNamespaces: []string{"my-tests-2", "my-tests-3", "my-tests-4"}},
 		{name: "qualified template", namespace: "namespace: custom-images", wantNamespaces: []string{"custom-images"}},
-		{name: "unqualified override ignored by fixed template", selection: "fedora-local", wantNamespaces: []string{"my-tests-2", "my-tests-3"}},
-		{name: "qualified override ignored by fixed template", selection: "other-images/fedora-local", wantNamespaces: []string{"my-tests-2", "my-tests-3"}},
+		{name: "unqualified override ignored by fixed template", selection: "fedora-local", wantNamespaces: []string{"my-tests-2", "my-tests-3", "my-tests-4"}},
+		{name: "qualified override ignored by fixed template", selection: "other-images/fedora-local", wantNamespaces: []string{"my-tests-2", "my-tests-3", "my-tests-4"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -161,7 +161,7 @@ esac
 			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 				t.Fatal(err)
 			}
-			tr := core.TestRequirement{ID: "TR-VIRT-002", Params: map[string]any{"vm_template": path, "namespace_prefix": "my-tests", "start": 2, "iteration_clones": 3}}
+			tr := core.TestRequirement{ID: "TR-VIRT-002", Params: map[string]any{"vm_template": path, "namespace_prefix": "my-tests", "start": 2, "num_vms": 3}}
 			tr.Params["datasource"] = tt.selection
 			refs, err := datasourcePreflight(context.Background(), &core.RunCtx{}, tr)
 			if err != nil {

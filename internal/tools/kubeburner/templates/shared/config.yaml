@@ -29,10 +29,9 @@ jobs:
 
 {{ $replicas := .REPLICAS | int }}
 {{ $count := .SNAPSHOT_COUNT | int }}
-{{ $legacy := eq .LEGACY_SNAPSHOT_JOB "true" }}
 {{ range $start := untilStep 0 $count $replicas }}
 {{ $batch := add 1 (div $start $replicas) }}
-  - name: {{ if $legacy }}vmsnapshot-snapshot{{ else }}vmsnapshot-snapshot-{{ $batch }}{{ end }}
+  - name: vmsnapshot-snapshot-{{ $batch }}
     jobType: create
     jobIterations: 1
     qps: {{ $.QPS }}
@@ -42,12 +41,10 @@ jobs:
     waitWhenFinished: true
     maxWaitTimeout: {{ $.MAX_WAIT }}
     objects:
-      - objectTemplate: {{ if $legacy }}templates/vmsnapshot.yaml{{ else }}templates/vmsnapshot-batch.yaml{{ end }}
+      - objectTemplate: templates/vmsnapshot-batch.yaml
         replicas: {{ min $replicas (sub $count $start) }}
-        {{ if not $legacy }}
         inputVars:
           snapshotBatch: {{ $batch }}
-        {{ end }}
         wait: true
         waitOptions:
           customStatusPaths:

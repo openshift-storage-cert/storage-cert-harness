@@ -21,7 +21,7 @@ Implemented in `kube-burner-ocp/pkg/workloads/virt-parallel.go` as cobra subcomm
 | Flag | Harness default | Harness plan param |
 |------|---------|-------------------|
 | `--storage-class` | (cluster default) | from `--backend` / plan `backend:` |
-| `--initial-vms` | `5` | `initial_vms` (optional); catalog `vms` takes precedence and must match if both are set |
+| `--initial-vms` | none | `vms` (required); `initial_vms` is optional and must match it |
 | `--increment` | `0` | `increment` (optional) |
 | `--data-volume-count` | `9` | `data_volume_count` (optional) |
 | `--max-iterations` | `1` | `max_iterations` (optional) |

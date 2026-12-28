@@ -55,7 +55,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 			continue
 		}
 		runs[i] = kboRun{TRID: tr.ID, Workload: p.Workload}
-		runs[i].Iterations, _ = asInt(p.Raw["iterations"])
+		runs[i].Iterations, _ = core.AsInt(p.Raw["iterations"])
 		if seen[p.Workload] {
 			runs[i].Skipped = "duplicate workload in job; only the first runs (shared namespace)"
 			continue

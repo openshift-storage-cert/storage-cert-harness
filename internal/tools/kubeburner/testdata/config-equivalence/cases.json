@@ -1,5 +1,4 @@
 [
-  {"name": "legacy", "params": {"replicas": 5}, "batches": [5]},
   {"name": "explicit-equal", "params": {"replicas": 5, "snapshot_count": 5}, "batches": [5]},
   {"name": "partial", "params": {"replicas": 10, "snapshot_count": 25}, "batches": [10, 10, 5]},
   {"name": "fewer-than-vms", "params": {"replicas": 5, "snapshot_count": 3}, "batches": [3]},

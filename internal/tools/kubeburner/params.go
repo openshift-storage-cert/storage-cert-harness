@@ -51,8 +51,6 @@ type Params struct {
 	MaxWait       string
 	NS            string
 	UsePopulator  bool
-
-	snapshotCountSet bool
 }
 
 func resolveParams(trs []core.TestRequirement) Params {
@@ -64,12 +62,8 @@ func resolveParams(trs []core.TestRequirement) Params {
 	if n, ok := core.AsInt(raw["replicas"]); ok {
 		p.Replicas = n
 	}
-	_, p.snapshotCountSet = raw["snapshot_count"]
 	if n, ok := core.AsInt(raw["snapshot_count"]); ok {
 		p.SnapshotCount = n
-	}
-	if !p.snapshotCountSet {
-		p.SnapshotCount = p.Replicas
 	}
 	if s, ok := core.AsString(raw["disk_size"]); ok && s != "" {
 		p.DiskSize = s
@@ -115,7 +109,6 @@ func buildEnv(p Params, storageClass string) []string {
 	return []string{
 		"REPLICAS=" + strconv.Itoa(p.Replicas),
 		"SNAPSHOT_COUNT=" + strconv.Itoa(p.SnapshotCount),
-		"LEGACY_SNAPSHOT_JOB=" + strconv.FormatBool(!p.snapshotCountSet && p.SnapshotCount == p.Replicas),
 		"VM_IMAGE=" + p.VMImage,
 		"DISK_SIZE=" + p.DiskSize,
 		"STORAGE_CLASS=" + storageClass,

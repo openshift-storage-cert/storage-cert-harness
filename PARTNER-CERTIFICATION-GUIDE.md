@@ -483,8 +483,6 @@ overrides:
   TR-VIRT-008:
     target_node: worker-1.example.com
     num_vms: 50
-    start: 1
-    end: 50
   TR-VIRT-013:
     node_name: worker-3.example.com
   TR-VIRT-010:

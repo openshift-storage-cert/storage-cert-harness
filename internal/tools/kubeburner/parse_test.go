@@ -176,7 +176,7 @@ func TestEvaluator_NativeFailureFailsBatchVerdict(t *testing.T) {
 }
 
 func TestParseResults_MissingJobSummary(t *testing.T) {
-	if _, err := ParseResults("TR-VIRT-010", map[string][]byte{}); err == nil {
+	if _, err := parseResults("TR-VIRT-010", map[string][]byte{}, 1); err == nil {
 		t.Fatal("expected error on missing jobSummary.json")
 	}
 }
@@ -331,19 +331,12 @@ func TestParams_ReplicaAndSnapshotCounts(t *testing.T) {
 	}
 }
 
-func TestParams_SnapshotCountDefaultsToReplicas(t *testing.T) {
-	p := resolveParams([]core.TestRequirement{{Params: map[string]any{"replicas": 3}}})
-	if p.Replicas != 3 || p.SnapshotCount != 3 || p.validate() != nil {
-		t.Fatalf("replica default = %+v, want valid replicas=3 snapshot_count=3", p)
-	}
-}
-
 func TestParams_TR027UsesCanonicalSnapshotNames(t *testing.T) {
 	p := resolveParams([]core.TestRequirement{{Params: map[string]any{
 		"replicas":       1,
 		"snapshot_count": 250,
 	}}})
-	if p.Replicas != 1 || p.SnapshotCount != 250 || !p.snapshotCountSet {
+	if p.Replicas != 1 || p.SnapshotCount != 250 {
 		t.Fatalf("params = %+v, want replicas=1 snapshot_count=250", p)
 	}
 	if err := p.validate(); err != nil {
@@ -441,7 +434,7 @@ func TestTeardown_DeletesNamespaceAfterCancellation(t *testing.T) {
 }
 
 func TestSnapshotJobs_SplitsPartialFinalBatch(t *testing.T) {
-	jobs := renderConfig(t, Params{Replicas: 2, SnapshotCount: 3, snapshotCountSet: true})
+	jobs := renderConfig(t, Params{Replicas: 2, SnapshotCount: 3})
 	for _, want := range []string{
 		"name: vmsnapshot-snapshot-1",
 		"name: vmsnapshot-snapshot-2",
@@ -561,7 +554,7 @@ func TestStageConfig_EmbedsAssets(t *testing.T) {
 	if _, err := stageConfig(dir, workloadTemplatesDir); err != nil {
 		t.Fatalf("stageConfig: %v", err)
 	}
-	for _, f := range []string{"config.yaml", "templates/vm.yaml", "templates/vmsnapshot.yaml", "templates/vmsnapshot-batch.yaml"} {
+	for _, f := range []string{"config.yaml", "templates/vm.yaml", "templates/vmsnapshot-batch.yaml"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("missing embedded asset %s: %v", f, err)
 		}
@@ -579,24 +572,5 @@ func TestStageConfig_EmbedsAssets(t *testing.T) {
 	}
 	if !strings.Contains(string(template), "name: vmsnap-{{.snapshotBatch}}-{{.Replica}}") || !strings.Contains(string(template), "name: vm-{{.Replica}}") {
 		t.Errorf("snapshot template does not use unique batch names and matching VM names:\n%s", template)
-	}
-}
-
-func TestStageConfig_PreservesLegacySnapshotJob(t *testing.T) {
-	dir := t.TempDir()
-	p := resolveParams([]core.TestRequirement{{Params: map[string]any{"replicas": 2}}})
-	if _, err := stageConfig(dir, workloadTemplatesDir); err != nil {
-		t.Fatalf("stageConfig: %v", err)
-	}
-	config := renderConfig(t, p)
-	if !strings.Contains(config, "name: vmsnapshot-snapshot\n") || !strings.Contains(config, "objectTemplate: templates/vmsnapshot.yaml") || !strings.Contains(config, "replicas: 2") || strings.Contains(config, "snapshotBatch:") {
-		t.Errorf("config does not preserve the legacy snapshot job:\n%s", config)
-	}
-	template, err := os.ReadFile(filepath.Join(dir, "templates", "vmsnapshot.yaml"))
-	if err != nil {
-		t.Fatalf("read snapshot template: %v", err)
-	}
-	if !strings.Contains(string(template), "name: vmsnap-{{.Replica}}") || strings.Contains(string(template), "snapshotBatch") {
-		t.Errorf("template does not preserve legacy snapshot names:\n%s", template)
 	}
 }
