@@ -1,8 +1,6 @@
 package virtbench
 
 import (
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -156,7 +154,7 @@ esac
 		"datasource_name": "recovery-image", "datasource_namespace": "chosen", "storage_class": "fast", "vm_template": source,
 		"node": "worker-a", "node_hostname_label": "worker-a", "namespace_prefix": "recovery", "vm_count": 2,
 	}}
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{}
 	if err := provisionFailureRecoveryVMs(t.Context(), rc, core.NewBag(), []core.TestRequirement{tr}); err != nil {
 		t.Fatal(err)
 	}

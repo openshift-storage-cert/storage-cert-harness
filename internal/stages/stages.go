@@ -70,6 +70,7 @@ type Evaluator interface {
 // tool into the harness. See decisions/0003.
 type ToolIntegration struct {
 	Name                string
+	LogName             string // Stable tool name in logs. Defaults to Name.
 	Image               string
 	Provides            []string // TR ids this integration can run
 	SensitiveParameters []string // Explicit parameter names that must be redacted in reports.

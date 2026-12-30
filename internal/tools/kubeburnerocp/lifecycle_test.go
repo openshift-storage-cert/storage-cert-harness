@@ -3,8 +3,6 @@ package kubeburnerocp
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -221,7 +219,7 @@ func TestCollectVirtParallelProgressiveIterations(t *testing.T) {
 					}
 				}
 			}
-			rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+			rc := &core.RunCtx{}
 			bag := core.NewBag()
 			bag.Set("kbo_runs", []kboRun{{TRID: "TR-VIRT-019", Workload: WorkloadVirtParallel, Subdir: dir}})
 			logs, err := (collector{}).Collect(context.Background(), rc, bag, stages.RunHandle{})
@@ -318,7 +316,7 @@ func TestRunnerRetryDoesNotCollectPreviousEvidence(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	bag := core.NewBag()
 	bag.Set("results_dir", t.TempDir())
-	rc := &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "test-sc"}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{Backend: &core.ResolvedBackend{StorageClass: "test-sc"}}
 	trs := []core.TestRequirement{{ID: "TR-VIRT-019", Params: map[string]any{"workload": WorkloadVirtParallel, "vms": 2}}}
 	if _, err := (runner{}).Run(context.Background(), rc, bag, trs); err != nil {
 		t.Fatal(err)
