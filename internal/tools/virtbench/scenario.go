@@ -238,7 +238,7 @@ func configureScenarios() {
 // setupGroup is the shared-setup group key every virtbench scenario belongs to.
 // Its provider (sshPodSetup, setup.go) creates and cleans up the shared helper;
 // individual provisioners recheck it in case a previous scenario evicted it.
-const setupGroup = "virtbench"
+const setupGroup = binary
 
 const vmPasswordParamName = "vm_password"
 

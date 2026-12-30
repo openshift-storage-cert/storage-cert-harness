@@ -3,15 +3,18 @@ package main
 import (
 	"bytes"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestNewLoggerToMirrorsHarnessMessages(t *testing.T) {
+func TestRunLoggerMirrorsHarnessMessages(t *testing.T) {
 	var terminal, runLog bytes.Buffer
-	logger := newLoggerTo(false, "run", &runLog, &terminal)
+	var failure runLogFailure
+	fileHandler := runLogHandler{Handler: newLogHandler(false, &runLog), failure: &failure}
+	logger := newCommandLogger("run", slog.NewMultiHandler(fileHandler, newLogHandler(false, &terminal)))
 	logger.Info("message", "component", "test")
 	if _, err := logger.Stream("stdout").Write([]byte("level=info msg=\"job started\"\n")); err != nil {
 		t.Fatal(err)
@@ -19,6 +22,9 @@ func TestNewLoggerToMirrorsHarnessMessages(t *testing.T) {
 
 	if !bytes.Equal(terminal.Bytes(), runLog.Bytes()) {
 		t.Fatalf("terminal and run.log differ: terminal=%q run.log=%q", terminal.String(), runLog.String())
+	}
+	if err := failure.Err(); err != nil {
+		t.Fatalf("unexpected run.log error: %v", err)
 	}
 	for _, field := range []string{"level=INFO", "source=logging_test.go:", "logger=harness.run", "msg=message", "component=test"} {
 		if !strings.Contains(runLog.String(), field) {
@@ -48,10 +54,16 @@ func TestRunLogSavesErrorWhenTerminalWriteFails(t *testing.T) {
 	}
 }
 
-func TestLoggerWritesToTerminalWhenFileWriteFails(t *testing.T) {
+func TestRunLoggerRecordsFileWriteErrorAndStillWritesToTerminal(t *testing.T) {
 	var terminal bytes.Buffer
+	var failure runLogFailure
 	writeErr := errors.New("log file write failed")
-	newLoggerTo(false, "run", failedLogWriter{writeErr}, &terminal).Error("catalog missing")
+	fileHandler := runLogHandler{Handler: newLogHandler(false, failedLogWriter{writeErr}), failure: &failure}
+	logger := newCommandLogger("run", slog.NewMultiHandler(fileHandler, newLogHandler(false, &terminal)))
+	logger.WithValues("run_id", "test-run").Logger.WithGroup("details").Error("catalog missing", "path", "catalog.json")
+	if !errors.Is(failure.Err(), writeErr) {
+		t.Fatalf("file handler recorded %v, want %v", failure.Err(), writeErr)
+	}
 	if !strings.Contains(terminal.String(), "catalog missing") {
 		t.Fatalf("terminal did not receive the record: %s", terminal.String())
 	}

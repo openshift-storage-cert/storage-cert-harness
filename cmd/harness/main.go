@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -35,6 +36,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/report"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/thresholds"
 
 	// Tool integrations — add a line here to compile in a new tool.
@@ -46,6 +48,7 @@ import (
 
 const (
 	runIDLayout         = "20060102-150405"
+	runLogName          = "run.log"
 	reportFileMode      = 0o600
 	reportJSONName      = "report.json"
 	reportMarkdownName  = "report.md"
@@ -74,7 +77,7 @@ func (e loggedRunError) Unwrap() error { return e.error }
 
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
-		Use:           "harness",
+		Use:           logging.HarnessName,
 		Short:         "Storage certification test harness",
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -83,12 +86,16 @@ func newRootCmd() *cobra.Command {
 	return root
 }
 
-func newLoggerTo(verbose bool, command string, outputs ...io.Writer) logging.Logger {
+func newLoggerTo(verbose bool, command string, output io.Writer) logging.Logger {
+	return newCommandLogger(command, newLogHandler(verbose, output))
+}
+
+func newLogHandler(verbose bool, output io.Writer) slog.Handler {
 	lvl := slog.LevelInfo
 	if verbose {
 		lvl = slog.LevelDebug
 	}
-	opts := &slog.HandlerOptions{
+	return slog.NewTextHandler(output, &slog.HandlerOptions{
 		Level:     lvl,
 		AddSource: true,
 		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
@@ -102,16 +109,54 @@ func newLoggerTo(verbose bool, command string, outputs ...io.Writer) logging.Log
 			}
 			return attr
 		},
-	}
-	handlers := make([]slog.Handler, 0, len(outputs))
-	for _, output := range outputs {
-		handlers = append(handlers, slog.NewTextHandler(output, opts))
-	}
-	log := logging.New(slog.New(slog.NewMultiHandler(handlers...))).WithName("harness")
-	if command != "harness" {
+	})
+}
+
+func newCommandLogger(command string, handler slog.Handler) logging.Logger {
+	log := logging.New(slog.New(handler)).WithName(logging.HarnessName)
+	if command != logging.HarnessName {
 		log = log.WithName(command)
 	}
 	return log
+}
+
+type runLogFailure struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (f *runLogFailure) Err() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.err
+}
+
+// runLogHandler retains the first file write error across all derived loggers.
+type runLogHandler struct {
+	slog.Handler
+	failure *runLogFailure
+}
+
+func (h runLogHandler) Handle(ctx context.Context, record slog.Record) error {
+	err := h.Handler.Handle(ctx, record)
+	if err != nil {
+		h.failure.mu.Lock()
+		if h.failure.err == nil {
+			h.failure.err = err
+		}
+		h.failure.mu.Unlock()
+	}
+	return err
+}
+
+func (h runLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	h.Handler = h.Handler.WithAttrs(attrs)
+	return h
+}
+
+func (h runLogHandler) WithGroup(name string) slog.Handler {
+	h.Handler = h.Handler.WithGroup(name)
+	return h
 }
 
 func newVersionCmd() *cobra.Command {
@@ -252,7 +297,7 @@ func newPreflightCmd() *cobra.Command {
 					results.add("SKIP", tool, "no preflight checks implemented")
 					continue
 				}
-				checkLog := orchestrator.ToolLogger(logger, ti, ts).WithValues("stage", "preflight")
+				checkLog := orchestrator.ToolLogger(logger, ti, ts).WithValues(logging.FieldStage, stages.StagePreflight)
 				checkCtx := logging.NewContext(cmd.Context(), checkLog)
 				findings, err := ti.Preflight.Check(checkCtx, rc, core.NewBag(), ts)
 				for _, f := range findings {
@@ -313,34 +358,42 @@ func newRunCmd() *cobra.Command {
 		Use:   "run",
 		Short: "Run selected certification tests and emit a report",
 		RunE: func(cmd *cobra.Command, _ []string) (runErr error) {
-			terminal := cmd.ErrOrStderr()
-			outputs := []io.Writer{terminal}
+			terminalHandler := newLogHandler(verbose, cmd.ErrOrStderr())
+			handler := terminalHandler
 			var logFile *os.File
+			var logFailure runLogFailure
 			if outputDir != "" {
 				root, err := safefs.OpenRootDir(outputDir, 0o755)
 				if err != nil {
 					return err
 				}
-				f, err := root.OpenFile("run.log", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+				f, err := root.OpenFile(runLogName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, reportFileMode)
 				if err != nil {
 					_ = root.Close()
 					return err
 				}
 				defer func() { _ = root.Close() }()
 				logFile = f
-				outputs = []io.Writer{logFile, terminal}
+				fileHandler := runLogHandler{Handler: newLogHandler(verbose, logFile), failure: &logFailure}
+				handler = slog.NewMultiHandler(fileHandler, terminalHandler)
 			}
 			runID := time.Now().UTC().Format(runIDLayout)
-			commandLog := newLoggerTo(verbose, cmd.Name(), outputs...)
-			logger := commandLog.WithValues("run_id", runID)
+			commandLog := newCommandLogger(cmd.Name(), handler)
+			logger := commandLog.WithValues(logging.FieldRunID, runID)
 			defer func() {
 				if runErr != nil {
 					logger.Error("error", "err", runErr)
 				}
 				if logFile != nil {
+					terminalLog := newCommandLogger(cmd.Name(), terminalHandler).WithValues(logging.FieldRunID, runID)
+					if err := logFailure.Err(); err != nil {
+						logErr := fmt.Errorf("write run log %q: %w", logFile.Name(), err)
+						terminalLog.Error("could not save complete run log", "err", logErr)
+						runErr = errors.Join(runErr, logErr)
+					}
 					if err := logFile.Close(); err != nil {
 						logErr := fmt.Errorf("close run log %q: %w", logFile.Name(), err)
-						newLoggerTo(verbose, cmd.Name(), terminal).Error("could not close run log", "run_id", runID, "err", logErr)
+						terminalLog.Error("could not close run log", "err", logErr)
 						runErr = errors.Join(runErr, logErr)
 					}
 				}
@@ -648,7 +701,7 @@ func newAttestCmd() *cobra.Command {
 			if outputDir == "" {
 				outputDir = filepath.Dir(reportPath)
 			}
-			logger := newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).WithValues("run_id", rep.RunID)
+			logger := newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).WithValues(logging.FieldRunID, rep.RunID)
 			if err := writeReportFiles(outputDir, rep, attestations, logger.Logger); err != nil {
 				return err
 			}

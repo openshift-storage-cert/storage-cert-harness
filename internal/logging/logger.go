@@ -7,6 +7,20 @@ import (
 	"log/slog"
 )
 
+const (
+	HarnessName = "harness"
+
+	FieldLogger           = "logger"
+	FieldRunID            = "run_id"
+	FieldStage            = "stage"
+	FieldTool             = "tool"
+	FieldIntegration      = "integration"
+	FieldTR               = "tr"
+	FieldVariant          = "variant"
+	FieldTestRequirements = "test_requirements"
+	FieldSetup            = "setup"
+)
+
 type Logger struct {
 	*slog.Logger
 	base *slog.Logger
@@ -27,7 +41,7 @@ func (l Logger) WithName(name string) Logger {
 // WithRootName replaces the logger name while preserving its fields and output.
 func (l Logger) WithRootName(name string) Logger {
 	l.name = name
-	l.Logger = l.base.With("logger", name)
+	l.Logger = l.base.With(FieldLogger, name)
 	return l
 }
 

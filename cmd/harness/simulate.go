@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/report"
 )
 
@@ -32,7 +33,7 @@ func newSimulateReportCmd() *cobra.Command {
 			}
 			for name, rep := range scenarios {
 				dir := filepath.Join(outputDir, name)
-				logger := newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).WithValues("run_id", rep.RunID)
+				logger := newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).WithValues(logging.FieldRunID, rep.RunID)
 				if err := writeReportFiles(dir, rep, nil, logger.Logger); err != nil {
 					return fmt.Errorf("write %s: %w", name, err)
 				}

@@ -135,8 +135,11 @@ per TR execution, with outcome details and explicitly supplied plan/variant
 parameters; catalog defaults are omitted. Failed checks and tool results are
 distinguished from SLA failures in the row details. The harness writes
 structured text logs to stderr and mirrors those records to `run.log`.
-Adapter records use `logger=harness.run.<tool>.<stage>` for the stages
+During a run, adapter records use `logger=harness.run.<tool>.<stage>` for the stages
 `preflight`, `provision`, `run`, `collect`, `parse`, and `teardown`.
+Shared setup and teardown use `logger=harness.run.<setup-key>.<stage>` with
+`setup=<scope>/<setup-key>`. The Virtbench SSH helper uses `setup=group/virtbench`.
+Standalone preflight uses `logger=harness.preflight.<tool>` with `stage=preflight`.
 Records include the emitting source location and carry the run ID, TR, and
 variant where applicable. Each line from a tool's stdout or stderr gets its own
 record with a `tool_output` field and a `stream` label. Lines longer than

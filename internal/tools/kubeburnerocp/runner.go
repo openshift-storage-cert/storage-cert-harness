@@ -81,7 +81,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 		}
 		runLog := log.WithValues("workload", p.Workload)
 		if len(trs) > 1 {
-			runLog = runLog.WithValues("tr", tr.ID)
+			runLog = runLog.WithValues(logging.FieldTR, tr.ID)
 		}
 		runCtx := logging.NewContext(ctx, runLog)
 		cmd, err := buildRunCmd(runCtx, args, resultsDir, filepath.Base(subdir))
@@ -152,7 +152,7 @@ func (collector) Collect(ctx context.Context, _ *core.RunCtx, bag *core.Bag, _ s
 		}
 		runLog := log
 		if len(runs) > 1 {
-			runLog = runLog.WithValues("tr", r.TRID)
+			runLog = runLog.WithValues(logging.FieldTR, r.TRID)
 		}
 		if r.Subdir == "" && r.RunErr != "" {
 			runLog.Warn("run produced no result directory", "err", r.RunErr)

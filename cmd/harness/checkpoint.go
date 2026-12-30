@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/report"
 )
 
@@ -138,7 +139,7 @@ func newRecoverCmd() *cobra.Command {
 			if outputDir == "" {
 				outputDir = filepath.Dir(reportPath)
 			}
-			logger := newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).WithValues("run_id", rep.RunID)
+			logger := newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).WithValues(logging.FieldRunID, rep.RunID)
 			if err := writeReportFiles(outputDir, rep, nil, logger.Logger); err != nil {
 				return err
 			}

@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 )
 
 // progressTracker reports plan execution progress at the Test Requirement
@@ -227,9 +228,9 @@ func progressLabels(keys []core.ExecutionKey) []string {
 func (p *progressTracker) executionLogger(tr core.TestRequirement) *slog.Logger {
 	logger := p.logger.With(executionLogFields(tr)...)
 	if integration, ok := ResolveTool(tr); ok {
-		logger = logger.With("tool", toolLogName(integration))
+		logger = logger.With(logging.FieldTool, toolLogName(integration))
 	} else if tr.AutomationTool != "" {
-		logger = logger.With("tool", tr.AutomationTool)
+		logger = logger.With(logging.FieldTool, tr.AutomationTool)
 	}
 	return logger
 }

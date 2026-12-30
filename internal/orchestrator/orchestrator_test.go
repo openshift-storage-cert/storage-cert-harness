@@ -72,7 +72,8 @@ type recSetup struct {
 
 func (s recSetup) SetupInfo() stages.SetupInfo { return stages.SetupInfo{Scope: s.scope, Key: s.key} }
 
-func (s recSetup) Setup(_ context.Context, _ *core.RunCtx, trs []core.TestRequirement) error {
+func (s recSetup) Setup(ctx context.Context, _ *core.RunCtx, trs []core.TestRequirement) error {
+	logging.FromContext(ctx).Info("setup probe")
 	var ids []string
 	for _, tr := range trs {
 		ids = append(ids, tr.ID)
@@ -85,7 +86,8 @@ func (s recSetup) Setup(_ context.Context, _ *core.RunCtx, trs []core.TestRequir
 	return nil
 }
 
-func (s recSetup) Teardown(_ context.Context, _ *core.RunCtx, _ []core.TestRequirement) error {
+func (s recSetup) Teardown(ctx context.Context, _ *core.RunCtx, _ []core.TestRequirement) error {
+	logging.FromContext(ctx).Info("teardown probe")
 	s.rec.add(fmt.Sprintf("teardown:%s/%s", s.scope, s.key))
 	return nil
 }
@@ -108,8 +110,10 @@ func TestScopedSetupOrderingAndFailure(t *testing.T) {
 		{ID: "b", AutomationTool: "t2"},
 		{ID: "c", AutomationTool: "t3"},
 	}
-	rc := &core.RunCtx{}
-	report, err := Run(context.Background(), config.Config{}, trs, core.Provenance{}, "2.0", rc)
+	var output strings.Builder
+	ctx := logging.NewContext(t.Context(), logging.New(slog.New(slog.NewTextHandler(&output, nil))))
+	rc := &core.RunCtx{RunID: "scoped-run"}
+	report, err := Run(ctx, config.Config{}, trs, core.Provenance{}, "2.0", rc)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -153,6 +157,31 @@ func TestScopedSetupOrderingAndFailure(t *testing.T) {
 	}
 	if cOutcome != core.OutcomeError {
 		t.Errorf("TR c should be error after group setup failure, got %q", cOutcome)
+	}
+	for _, want := range []struct {
+		name  string
+		setup string
+		stage string
+	}{
+		{"harness.run.r.setup", "run/r", "setup"},
+		{"harness.run.gA.setup", "group/gA", "setup"},
+		{"harness.run.gB.setup", "group/gB", "setup"},
+		{"harness.run.gA.teardown", "group/gA", "teardown"},
+		{"harness.run.r.teardown", "run/r", "teardown"},
+	} {
+		found := false
+		for _, line := range strings.Split(output.String(), "\n") {
+			if strings.Contains(line, " logger="+want.name+" ") &&
+				strings.Contains(line, " setup="+want.setup+" ") &&
+				strings.Contains(line, " run_id=scoped-run ") &&
+				strings.HasSuffix(line, " stage="+want.stage) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("missing shared %s record for %s\n%s", want.stage, want.setup, output.String())
+		}
 	}
 }
 
@@ -201,11 +230,12 @@ func (p storageFindingProbe) Check(context.Context, *core.RunCtx, *core.Bag, []c
 
 func TestRunResolvedScopesStageAndProgressLogs(t *testing.T) {
 	const tool = "log-scope-probe"
-	registry.Register(stages.ToolIntegration{Name: tool, Preflight: storageFindingProbe{level: core.FindingLevelError}})
+	const integration = tool + "-scenario"
+	registry.Register(stages.ToolIntegration{Name: integration, LogName: tool, Preflight: storageFindingProbe{level: core.FindingLevelError}})
 	var output strings.Builder
 	log := logging.New(slog.New(slog.NewTextHandler(&output, nil))).WithName("caller").WithValues("request", "probe")
 	ctx := logging.NewContext(t.Context(), log)
-	tr := core.TestRequirement{ID: "TR-LOG", AutomationTool: tool, Variant: "small"}
+	tr := core.TestRequirement{ID: "TR-LOG", AutomationTool: integration, Variant: "small"}
 	rc := &core.RunCtx{RunID: "run-1", WorkDir: t.TempDir()}
 	if _, err := RunResolved(ctx, config.Config{}, []core.TestRequirement{tr}, core.Provenance{}, "2.0", rc); err != nil {
 		t.Fatal(err)
@@ -220,11 +250,21 @@ func TestRunResolvedScopesStageAndProgressLogs(t *testing.T) {
 		if !strings.Contains(line, " tr=TR-LOG") {
 			continue
 		}
-		if !strings.Contains(line, " variant=small") || !strings.Contains(line, " tool="+tool) {
+		if !strings.Contains(line, " variant=small") || !strings.Contains(line, " tool="+tool+" ") {
 			t.Fatalf("execution fields missing from %s", line)
 		}
-		stage = stage || strings.Contains(line, "logger=harness.run."+tool+".preflight")
-		progress = progress || strings.Contains(line, `msg="test progress"`)
+		if strings.Contains(line, "logger=harness.run."+tool+".preflight") {
+			stage = true
+			if !strings.Contains(line, " integration="+integration+" ") {
+				t.Fatalf("integration field missing from stage record: %s", line)
+			}
+		}
+		if strings.Contains(line, `msg="test progress"`) {
+			progress = true
+			if strings.Contains(line, " integration=") {
+				t.Fatalf("unexpected integration field in progress record: %s", line)
+			}
+		}
 	}
 	if !stage || !progress {
 		t.Fatalf("missing stage or progress logs: %s", output.String())

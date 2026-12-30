@@ -6,6 +6,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"fmt"
@@ -26,6 +27,8 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/report"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
+
+const runLoggerName = logging.HarnessName + "." + stages.StageRun
 
 // job is one unit of scheduling: all selected TRs for a single automation tool.
 type job struct {
@@ -49,7 +52,7 @@ func Run(ctx context.Context, cfg config.Config, trs []core.TestRequirement, pro
 
 // RunResolved executes a selection that has already been expanded and parameterized.
 func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestRequirement, prov core.Provenance, schemaVersion string, rc *core.RunCtx) (core.Report, error) {
-	log := logging.FromContext(ctx).WithRootName("harness.run").WithValues("run_id", rc.RunID)
+	log := logging.FromContext(ctx).WithRootName(runLoggerName).WithValues(logging.FieldRunID, rc.RunID)
 	ctx = logging.NewContext(ctx, log)
 	progress := newProgressTracker(log.Logger, selected)
 	// Initialize the shared preflight cache before scheduling concurrent jobs.
@@ -248,10 +251,10 @@ func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestReq
 	setups := activeSetups(scorable)
 	var ranSetups []scopedSetup
 	for _, s := range setups {
-		rc.SetStage("setup:"+s.label, s.trs)
-		setupCtx := logging.NewContext(ctx, log.WithValues("setup", s.label, "stage", "setup"))
+		rc.SetStage(stages.StageSetup+":"+s.label(), s.trs)
+		setupCtx := logging.NewContext(ctx, s.logger(log, stages.StageSetup))
 		if err := s.provider.Setup(setupCtx, rc, s.trs); err != nil {
-			verdicts = append(verdicts, errTRs(s.trs, "setup ["+s.label+"]: "+err.Error())...)
+			verdicts = append(verdicts, errTRs(s.trs, "setup ["+s.label()+"]: "+err.Error())...)
 			for _, tr := range s.trs {
 				if ctx.Err() != nil {
 					progress.abort(tr, core.OutcomeError)
@@ -268,7 +271,7 @@ func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestReq
 	defer func() {
 		for i := len(ranSetups) - 1; i >= 0; i-- {
 			s := ranSetups[i]
-			cleanupLog := log.WithValues("setup", s.label, "stage", "teardown")
+			cleanupLog := s.logger(log, stages.StageTeardown)
 			cleanupCtx := logging.NewContext(ctx, cleanupLog)
 			if err := s.provider.Teardown(cleanupCtx, rc, s.trs); err != nil {
 				cleanupLog.Warn("shared setup teardown failed", "err", err)
@@ -517,12 +520,19 @@ func applyOverrides(trs []core.TestRequirement, overrides map[string]map[string]
 	return out
 }
 
-// scopedSetup is one SetupProvider to run, with the TR subset it applies to and a
-// human label for diagnostics.
+// scopedSetup contains the provider identity and the TRs it serves.
 type scopedSetup struct {
 	provider stages.SetupProvider
-	label    string
+	info     stages.SetupInfo
 	trs      []core.TestRequirement
+}
+
+func (s scopedSetup) label() string {
+	return string(s.info.Scope) + "/" + s.info.Key
+}
+
+func (s scopedSetup) logger(log logging.Logger, stage string) logging.Logger {
+	return log.WithName(s.info.Key).WithName(stage).WithValues(logging.FieldSetup, s.label(), logging.FieldStage, stage)
 }
 
 // activeSetups returns the setup providers to run, ordered run-scope first then
@@ -535,7 +545,7 @@ func activeSetups(scorable []core.TestRequirement) []scopedSetup {
 	}
 	var out []scopedSetup
 	for _, p := range registry.RunSetupProviders() {
-		out = append(out, scopedSetup{provider: p, label: "run/" + p.SetupInfo().Key, trs: scorable})
+		out = append(out, scopedSetup{provider: p, info: p.SetupInfo(), trs: scorable})
 	}
 	groupTRs := map[string][]core.TestRequirement{}
 	var order []string
@@ -557,7 +567,7 @@ func activeSetups(scorable []core.TestRequirement) []scopedSetup {
 		if !ok {
 			continue
 		}
-		out = append(out, scopedSetup{provider: p, label: "group/" + gkey, trs: groupTRs[gkey]})
+		out = append(out, scopedSetup{provider: p, info: p.SetupInfo(), trs: groupTRs[gkey]})
 	}
 	return out
 }
@@ -698,9 +708,9 @@ func runJob(ctx context.Context, j job, rc *core.RunCtx, g *grader.Grader) (verd
 // ToolLogger names the integration and attaches the executions it is handling.
 func ToolLogger(log logging.Logger, integration stages.ToolIntegration, trs []core.TestRequirement) logging.Logger {
 	tool := toolLogName(integration)
-	attrs := []any{"tool", tool}
+	attrs := []any{logging.FieldTool, tool}
 	if integration.Name != tool {
-		attrs = append(attrs, "integration", integration.Name)
+		attrs = append(attrs, logging.FieldIntegration, integration.Name)
 	}
 	if len(trs) == 1 {
 		attrs = append(attrs, executionLogFields(trs[0])...)
@@ -709,24 +719,21 @@ func ToolLogger(log logging.Logger, integration stages.ToolIntegration, trs []co
 		for _, tr := range trs {
 			labels = append(labels, core.ExecutionLabel(tr.ID, tr.Variant))
 		}
-		attrs = append(attrs, "test_requirements", labels)
+		attrs = append(attrs, logging.FieldTestRequirements, labels)
 	}
 	return log.WithName(tool).WithValues(attrs...)
 }
 
 func executionLogFields(tr core.TestRequirement) []any {
-	fields := []any{"tr", tr.ID}
+	fields := []any{logging.FieldTR, tr.ID}
 	if tr.Variant != "" {
-		fields = append(fields, "variant", tr.Variant)
+		fields = append(fields, logging.FieldVariant, tr.Variant)
 	}
 	return fields
 }
 
 func toolLogName(integration stages.ToolIntegration) string {
-	if integration.LogName != "" {
-		return integration.LogName
-	}
-	return integration.Name
+	return cmp.Or(integration.LogName, integration.Name)
 }
 
 func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader.Grader, progress *progressTracker, timeout time.Duration) (verdicts []core.Verdict, measurements []core.Measurement) {
@@ -752,13 +759,13 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	log := logging.FromContext(ctx)
 	stageContext := func(stage string) context.Context {
 		rc.SetStage(stage, j.trs)
-		stageLog := ToolLogger(log, ti, j.trs).WithName(stage).WithValues("stage", stage)
+		stageLog := ToolLogger(log, ti, j.trs).WithName(stage).WithValues(logging.FieldStage, stage)
 		return logging.NewContext(ctx, stageLog)
 	}
 
 	if ti.Teardown != nil {
 		defer func() {
-			teardownCtx := stageContext("teardown")
+			teardownCtx := stageContext(stages.StageTeardown)
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(teardownCtx), 5*time.Minute)
 			defer cleanupCancel()
 			if err := ti.Teardown.Teardown(cleanupCtx, rc, bag); err != nil {
@@ -777,7 +784,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}()
 
 	if ti.Preflight != nil {
-		preflightCtx := stageContext("preflight")
+		preflightCtx := stageContext(stages.StagePreflight)
 		preflightLog := logging.FromContext(preflightCtx)
 		findings, err := ti.Preflight.Check(preflightCtx, rc, bag, j.trs)
 		if err != nil {
@@ -832,7 +839,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		}
 	}
 	if ti.Provisioner != nil {
-		if err := ti.Provisioner.Provision(stageContext("provision"), rc, bag, j.trs); err != nil {
+		if err := ti.Provisioner.Provision(stageContext(stages.StageProvision), rc, bag, j.trs); err != nil {
 			verdicts = append(verdicts, errTRs(j.trs, "provision: "+err.Error())...)
 			return verdicts, nil
 		}
@@ -843,7 +850,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}
 	var handle stages.RunHandle
 	if ti.Runner != nil {
-		h, err := ti.Runner.Run(stageContext("run"), rc, bag, j.trs)
+		h, err := ti.Runner.Run(stageContext(stages.StageRun), rc, bag, j.trs)
 		if err != nil {
 			verdicts = append(verdicts, errTRs(j.trs, "run: "+err.Error())...)
 			return verdicts, nil
@@ -856,7 +863,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}
 	var logs core.LogBundle
 	if ti.LogCollector != nil {
-		lb, err := ti.LogCollector.Collect(stageContext("collect"), rc, bag, handle)
+		lb, err := ti.LogCollector.Collect(stageContext(stages.StageCollect), rc, bag, handle)
 		if err != nil {
 			return errTRs(j.trs, "collect: "+err.Error()), nil
 		}
@@ -881,7 +888,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}
 	var results []core.TestResult
 	if ti.ResultParser != nil {
-		rs, err := ti.ResultParser.Parse(stageContext("parse"), rc, bag, logs)
+		rs, err := ti.ResultParser.Parse(stageContext(stages.StageParse), rc, bag, logs)
 		if err != nil {
 			return errTRs(j.trs, "parse: "+err.Error()), nil
 		}

@@ -14,6 +14,17 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 )
 
+// Stage names identify pipeline phases in execution records and logs.
+const (
+	StageSetup     = "setup"
+	StagePreflight = "preflight"
+	StageProvision = "provision"
+	StageRun       = "run"
+	StageCollect   = "collect"
+	StageParse     = "parse"
+	StageTeardown  = "teardown"
+)
+
 // RunHandle identifies an in-flight or completed run of a tool, so a
 // LogCollector knows what to collect.
 type RunHandle struct {
