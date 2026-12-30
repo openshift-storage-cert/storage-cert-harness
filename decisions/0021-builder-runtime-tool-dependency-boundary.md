@@ -1,6 +1,6 @@
 # 0021. Builder-owned runtime tool dependencies
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-24
 - **Tracking:** ECOPROJECT-5533
 
@@ -43,3 +43,7 @@ The harness repository retains image-content validation and provides a small
 label extraction script for release and troubleshooting evidence. Developer
 smoke scripts may still require host `jq` for their own cluster-lease JSON
 operations; that is separate from the partner runtime dependency.
+
+> **Accepted 2026-12-28:** shipped in harness v0.1.111 — digest-pinned `BUILD_IMAGE` (`ci/config/images.env`) and `ci/scripts/image-contents-check.sh`. Status
+> aligned with practice during the 2026-12 documentation revival; the decision
+> text is unchanged.

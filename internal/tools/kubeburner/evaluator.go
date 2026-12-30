@@ -7,7 +7,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
 )
 
-// snapshotEvaluator scores TR-VIRT-010: it emits the kube-burner native batch verdict, then defers SLA/check scoring to the generic grader (measured_by + when-scoped bars, ADR-0013). See decisions/0012.
+// snapshotEvaluator scores TR-VIRT-010: it emits the kube-burner native batch verdict, then defers SLA/check scoring to the generic grader (measured_by + when-scoped bars, ADR-0023). See decisions/0012.
 type snapshotEvaluator struct{}
 
 func (snapshotEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, res core.TestResult) ([]core.Verdict, error) {
@@ -27,7 +27,7 @@ func (snapshotEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, re
 
 	// Measurability (which metrics kube-burner's volumeSnapshotLatency emits) is now
 	// data — the catalog's measured_by — so the generic grader handles skips and
-	// when-scoped bar selection (ADR-0013).
+	// when-scoped bar selection (ADR-0023).
 	out := []core.Verdict{batch}
 	out = append(out, grader.GradeSLAs(tr, res)...)
 	out = append(out, grader.GradeChecks(tr, res)...)

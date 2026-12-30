@@ -467,7 +467,7 @@ func ResumeExecutionsWithOptions(selected []core.TestRequirement, prior core.Rep
 
 // missingRequiredParams returns the names of a TR's required params that have no
 // resolved value (no catalog default and no plan override). Sorted for a stable
-// message. See decisions/0013.
+// message. See decisions/0023.
 func missingRequiredParams(tr core.TestRequirement) []string {
 	var missing []string
 	for name, spec := range tr.ParamSpec {

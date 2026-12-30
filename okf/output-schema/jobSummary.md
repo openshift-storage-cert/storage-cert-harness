@@ -4,7 +4,7 @@ title: jobSummary.json
 description: >-
   kube-burner-ocp per-job summary array — native pass/fail and workload metadata.
 tags: [json, jobSummary, native-outcome]
-timestamp: 2026-08-26T12:00:00Z
+timestamp: 2026-12-28T00:00:00Z
 ---
 
 # jobSummary.json
@@ -15,7 +15,7 @@ Primary **native outcome** source. Harness `parseJobSummaries`:
 
 - Missing or empty → **fail**
 - Any row with `passed: false` → native **fail**
-- All rows `passed: true` → native **pass**
+- All rows `passed: true` **and** `executionErrors` empty → native **pass**
 
 Also stored in `TestResult.Checks["jobs_passed"]` and `TestResult.Raw`.
 
@@ -47,6 +47,7 @@ JSON **array** of job summary objects.
 | `gc` | `false` | Garbage collection flag |
 | `verifyObjects` | `true` | Verify created objects |
 | `waitWhenFinished` | `true` | Wait for completion |
+| `errorOnVerify` | `true` | Verify failures fail the job — required by the `pvc-1000-bound` check |
 
 ### workloadFlags (pvc-density example)
 
@@ -56,7 +57,7 @@ JSON **array** of job summary objects.
   "containerImage": "gcr.io/google_containers/pause:3.1",
   "iterations": "5",
   "metricsProfile": "[metrics.yml]",
-  "storageClassName": "ontap-san"
+  "storageClassName": "example-sc"
 }
 ```
 

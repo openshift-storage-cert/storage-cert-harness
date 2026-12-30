@@ -1,9 +1,9 @@
 ---
 type: index
 title: Playbooks
-description: Runnable operator steps for kube-burner-ocp workloads.
-tags: [playbook, TR-STOR-006, TR-VIRT-013, live]
-timestamp: 2026-08-26T15:00:00Z
+description: Runnable operator steps for harness certification runs.
+tags: [playbook, TR-STOR-006, live]
+timestamp: 2026-12-28T00:00:00Z
 ---
 
 # Playbooks
@@ -11,4 +11,9 @@ timestamp: 2026-08-26T15:00:00Z
 | Playbook | Purpose |
 |----------|---------|
 | [Run live pvc-density](run-live-pvc-density.md) | TR-STOR-006 live on OpenShift |
-| [Run live virt-density](run-live-virt-density.md) | TR-VIRT-013 live on OpenShift + KubeVirt |
+
+Other entry points: the shipped plans and their `make run-<name>` shortcuts
+([plans](../plans/index.md)), partner certification targets
+(`make partner-preflight`, `make partner-cert-load-80`,
+`make partner-cert-no-load-80`), and the internal smoke
+(`make run-harness-smoke`).

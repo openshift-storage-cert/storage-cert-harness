@@ -6,7 +6,7 @@ description: >-
   latency and capacity under high PVC counts.
 tags: [openshift-virt, odf, storage, pvc, provisioning, density, kube-burner, partner-level-3]
 resource: TR-STOR-006
-timestamp: 2026-08-26T12:00:00Z
+timestamp: 2026-12-28T00:00:00Z
 ---
 
 # TR-STOR-006: PVC Density and Provisioning
@@ -16,28 +16,25 @@ timestamp: 2026-08-26T12:00:00Z
 High-density PVC provisioning via the upstream
 [pvc-density](../workloads/pvc-density.md) workload. Creates pods with
 PersistentVolumeClaims using a configurable storage class and claim size
-(default **256Mi**). Measures provisioner throughput, PVC bind latency, and
+(catalog default **1Gi**). Measures provisioner throughput, PVC bind latency, and
 system stability under bulk volume creation — independent of VM workloads.
 
 | Field | Value |
 |-------|-------|
 | Partner level | 3 |
-| Verified | unverified |
+| Verified | accepted |
 | Automation tool | [kube-burner-ocp](../adapters/kube-burner-ocp.md) |
-| SLA status | to-be-validated (`sla: []` in KB) |
-| Checks status | to-be-validated |
+| SLA status | defined — `pvc_bind_latency` p99 ≤ 30 s when `iterations = 1000` |
+| Checks status | defined — `pvc-1000-bound` (suite) |
 
-## Target SLA (draft)
+## Grading gates
 
-Key metrics under evaluation (not yet gated in harness):
-
-- PVC bind time (P99)
-- Provisioner throughput (PVCs/minute)
-- Pod-ready latency with PVC mounts
-- Storage class controller queue depth
-
-Acceptable latency limits are **to-be-validated**. Complements TR-STOR-001
-(PVC binding attach time &lt;15s at lower scale).
+SLA `pvc_bind_latency@p99 ≤ 30 s` applies when `iterations: 1000`; check
+`pvc-1000-bound` requires all requested PVCs to reach Bound (job passed, no
+execution errors, `jobIterations > 0`, `waitWhenFinished`, `verifyObjects`,
+`errorOnVerify`). A run below the bar's scope skips the SLA and is **not
+certifiable**. Mapped metrics: `pvc_bind_latency` (Bound p99),
+`pvc_requested_count`.
 
 ## Risk & failure modes
 
@@ -48,11 +45,11 @@ Acceptable latency limits are **to-be-validated**. Complements TR-STOR-001
 
 ## Harness integration
 
-- Catalog entry: `automation_tool: kube-burner-ocp`, `sla_count: 0`
+- Catalog entry: `automation_tool: kube-burner-ocp pvc-density`, `sla_count: 1`, `checks_count: 1`
+- Params: `workload` (default `pvc-density`), `iterations` (required, default 1000), `claim_size` (default `1Gi`)
 - Plan param `workload: pvc-density` selects the subcommand
-- Native grading: all kube-burner jobs `passed` ([jobs_passed](../output-schema/harness-parsed-metrics.md))
-- Example plans: [tr-stor-006-pvc-density](../plans/tr-stor-006-pvc-density.md) (20 iter),
-  [smoke](../plans/tr-stor-006-pvc-density-smoke.md) (5 iter)
+- Grading via `NativeOrGraded("native:jobs_passed", …)` — the TR has SLAs and checks, so grading always takes the graded path: report items are `sla:pvc_bind_latency@p99` and `check:pvc-1000-bound` (no `native:` item is emitted). The parser also maps `pvc_requested_count` (see [parsed metrics](../output-schema/harness-parsed-metrics.md))
+- Example plans: [full scale](../plans/tr-stor-006-pvc-density.md), [smoke](../plans/tr-stor-006-pvc-density-smoke.md)
 
 ## Related
 

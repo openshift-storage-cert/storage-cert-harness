@@ -8,7 +8,7 @@ import (
 )
 
 // gradeSLAs scores each catalog SLA descriptor of a TR against the thresholds
-// bars, fully generically (ADR-0013). For each descriptor:
+// bars, fully generically (ADR-0023). For each descriptor:
 //
 //  1. active tool ∉ measured_by      → skip ("tool cannot measure metric").
 //  2. select the bar whose when ⊆ run params; >1 candidate is a data error.
@@ -218,7 +218,7 @@ func reasonWithExpectation(prefix, expectation string) string {
 	return prefix + ": " + expectation
 }
 
-// GradeSLAs and GradeChecks expose the built-in ADR-0013 scoring rules so a
+// GradeSLAs and GradeChecks expose the built-in ADR-0023 scoring rules so a
 // tool's custom stages.Evaluator can reuse them (e.g. after emitting a native
 // batch verdict) instead of re-implementing scoring, unit normalization, or the
 // measured_by / when-scoped bar selection.

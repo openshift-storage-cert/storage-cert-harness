@@ -1,6 +1,6 @@
 # 0020. Checkup JUnit verdict profile
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-15
 
 ## Context
@@ -34,3 +34,7 @@ This refines the reporting choices in [ADR 0014](0014-report-model-environment-a
 The Harness produces an additional report and maintains a versioned profile.
 Future incompatible profile changes require a new version; the adapter and
 consumer integration tests are separate work.
+
+> **Accepted 2026-12-28:** shipped in harness v0.1.111 — `report.junit.flat.xml` (Checkup JUnit profile v1) is emitted beside the grouped report. Status
+> aligned with practice during the 2026-12 documentation revival; the decision
+> text is unchanged.

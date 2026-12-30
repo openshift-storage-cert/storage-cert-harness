@@ -4,7 +4,7 @@ title: Latency quantile measurements
 description: >-
   kube-burner-ocp *QuantilesMeasurement JSON files for PVC and pod phase latencies.
 tags: [json, latency, quantiles, p99, p95, p50]
-timestamp: 2026-08-26T12:00:00Z
+timestamp: 2026-12-28T00:00:00Z
 ---
 
 # Latency Quantile Measurements
@@ -17,7 +17,9 @@ timestamp: 2026-08-26T12:00:00Z
 | `podLatencyQuantilesMeasurement-pvc-density.json` | `podLatency` |
 
 Harness Collect walks the results tree and loads any file named `jobSummary.json`
-or containing `Quantiles` in the filename.
+or containing `Quantiles` in the filename. For virt-parallel runs it also
+collects the `vmiLatencyMeasurement-*` / `vmimLatencyMeasurement-*` lifecycle
+evidence files (see [virt-parallel](../workloads/virt-parallel.md)).
 
 ## Row shape
 
@@ -43,7 +45,8 @@ JSON **array** of quantile rows:
 | `Lost` | Lost phase (usually 0) |
 | `Resize` | Resize phase (usually 0) |
 
-**Key SLA candidate:** `Bound` P99 (golden fixture: **1000 ms** — obfuscated example).
+**Graded metric:** `Bound` P99 — mapped to `pvc_bind_latency` (bar ≤ 30 s at
+1000 iterations).
 
 ## podLatency quantileName values
 
@@ -56,7 +59,7 @@ JSON **array** of quantile rows:
 | `ContainersReady` | Containers ready |
 | `Ready` | Pod ready |
 
-**Key SLA candidate:** `Ready` P99 (golden fixture: **1000 ms** — obfuscated example).
+`Ready` P99 is diagnostic — not mapped to any catalog metric.
 
 ## Harness metric naming
 
@@ -67,6 +70,12 @@ JSON **array** of quantile rows:
 - `podLatencyQuantilesMeasurement` + `Ready` → `podLatency_Ready`
 
 Each becomes three `core.Metric` rows (p50, p95, p99) with `Unit: "ms"`.
+
+Repeated quantile rows across jobs/iterations are reduced to the **maximum**
+per metric+percentile (`worstLatencyMetrics`) — a conservative SLA input,
+not a percentile recomputed over the combined population. Malformed arrays
+can leave required metrics missing; they are graded as skip/error
+downstream, never a silent pass.
 
 ## Links
 

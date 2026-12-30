@@ -16,7 +16,7 @@ const SupportedSchemaVersion = "2.0"
 
 // TR is one catalog per-TR record: publishable metadata plus the self-describing
 // run/grade descriptors (params, sla metric descriptors, checks) — but never a
-// numeric bar. See decisions/0006 and 0013.
+// numeric bar. See decisions/0006 and 0023.
 type TR struct {
 	ID             string                    `json:"id"`
 	Title          string                    `json:"title"`
@@ -31,7 +31,7 @@ type TR struct {
 	ChecksCount    int                       `json:"checks_count,omitempty"`
 	Params         map[string]core.ParamSpec `json:"params,omitempty"`
 	SLA            []core.SLA                `json:"sla,omitempty"`    // metric descriptors (no value/operator)
-	Checks         []core.Check              `json:"checks,omitempty"` // full check descriptors (ADR-0013)
+	Checks         []core.Check              `json:"checks,omitempty"` // full check descriptors (ADR-0023)
 }
 
 // Doc is the top-level catalog.json document.
@@ -75,7 +75,7 @@ func (d *Doc) Validate() error {
 			return fmt.Errorf("duplicate test requirement id %q", tr.ID)
 		}
 		seen[tr.ID] = true
-		// Invariant (ADR-0013): the catalog is publishable — it must never carry a
+		// Invariant (ADR-0023): the catalog is publishable — it must never carry a
 		// numeric bar. Bars live only in thresholds.json.
 		for j, s := range tr.SLA {
 			if s.Value != nil || s.Operator != "" {

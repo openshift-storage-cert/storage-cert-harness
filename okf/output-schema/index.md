@@ -3,15 +3,18 @@ type: index
 title: Output Schema
 description: Index of kube-burner-ocp raw JSON artifacts and harness-parsed metrics.
 tags: [output, schema, metrics, json]
-timestamp: 2026-08-26T12:00:00Z
+timestamp: 2026-12-28T00:00:00Z
 ---
 
 # Output Schema
 
 ## Raw kube-burner-ocp artifacts
 
-Collected from `{results_dir}/{TR-ID}/` (files matching `jobSummary.json` or
-`*Quantiles*`):
+Collected from each run's unique per-attempt subdirectory (not a
+deterministic `{TR-ID}/` layout): `jobSummary.json`, any `*Quantiles*` file,
+plus the virt-parallel lifecycle evidence files `vmiLatencyMeasurement-*` /
+`vmimLatencyMeasurement-*` (see [virt-parallel](../workloads/virt-parallel.md)).
+Per-TR file attribution is kept via `LogBundle.RefsByTR`.
 
 | File | Concept |
 |------|---------|
@@ -23,5 +26,10 @@ Collected from `{results_dir}/{TR-ID}/` (files matching `jobSummary.json` or
 | Concept | Description |
 |---------|-------------|
 | [harness-parsed-metrics](harness-parsed-metrics.md) | `core.TestResult` from `ParseResults` |
+
+## Reports
+
+The run emits `report.json`, `report.md`, `report.junit.xml`,
+`report.junit.flat.xml` (Checkup profile v1) and `report.html`.
 
 Flow: Collect → Parse → Grader ([kube-burner-ocp adapter](../adapters/kube-burner-ocp.md)).

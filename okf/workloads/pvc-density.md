@@ -6,7 +6,7 @@ description: >-
   provisioning density and measure bind and pod-ready latencies.
 tags: [pvc, density, provisioning, kube-burner-ocp]
 resource: kube-burner-ocp/pkg/workloads/pvc-density.go
-timestamp: 2026-08-26T12:00:00Z
+timestamp: 2026-12-28T00:00:00Z
 ---
 
 # pvc-density Workload
@@ -26,6 +26,10 @@ Implemented in `kube-burner-ocp/pkg/workloads/pvc-density.go` as cobra subcomman
 | `--container-image` | `gcr.io/google_containers/pause:3.1` | `container_image` (optional) |
 | `--metrics-profile` | `metrics.yml` | (not exposed in harness yet) |
 
+The `Default` column shows **upstream** CLI defaults; the harness **catalog**
+defaults differ — `iterations: 1000` (required) and `claim_size: 1Gi` resolve
+from the catalog when a plan omits them.
+
 Harness also appends `--local-indexing` and optional globals: `--qps`, `--burst`,
 `--gc`, `--timeout`.
 
@@ -37,7 +41,8 @@ Harness also appends `--local-indexing` and optional globals: `--qps`, `--burst`
 4. Records latency quantiles for PVC phases and pod conditions
 5. Optional cleanup (`cleanup: true` in job config)
 
-Job type: `create`. Typical harness smoke: **5** iterations; full plan: **20**.
+Job type: `create`. Typical harness smoke: **3** iterations; certification
+scale: **1000**.
 
 ## Metrics emitted
 
@@ -46,6 +51,11 @@ Written to the run results directory (collected by harness):
 - [jobSummary.json](../output-schema/jobSummary.md)
 - [pvcLatencyQuantilesMeasurement-pvc-density.json](../output-schema/latency-quantiles.md)
 - [podLatencyQuantilesMeasurement-pvc-density.json](../output-schema/latency-quantiles.md)
+
+The harness maps `pvc_bind_latency`@p99 (Bound) and `pvc_requested_count`,
+and emits the `pvc-1000-bound` check; repeated quantile rows are reduced to
+the max per metric+percentile (see
+[parsed metrics](../output-schema/harness-parsed-metrics.md)).
 
 ## Harness mapping
 
@@ -56,12 +66,17 @@ pvc-density --iterations N --claim-size SIZE [--container-image IMG] \
   --local-indexing --storage-class-name SC
 ```
 
+Required params (`iterations`, `claim_size`) resolve from catalog defaults
+(1000 / 1Gi) when the plan omits them.
+
 ## Certification context
 
 Primary workload for [TR-STOR-006](../test-requirements/TR-STOR-006.md) via
-[kube-burner-ocp adapter](../adapters/kube-burner-ocp.md).
+[kube-burner-ocp adapter](../adapters/kube-burner-ocp.md). Gate summary:
+`pvc_bind_latency@p99 ≤ 30 s` when `iterations: 1000`, plus the
+`pvc-1000-bound` check.
 
-## Example workloadFlags (from golden fixture)
+## Example workloadFlags (golden-fixture data, not a recommended configuration)
 
 ```json
 {
@@ -69,6 +84,6 @@ Primary workload for [TR-STOR-006](../test-requirements/TR-STOR-006.md) via
   "containerImage": "gcr.io/google_containers/pause:3.1",
   "iterations": "5",
   "metricsProfile": "[metrics.yml]",
-  "storageClassName": "ontap-san"
+  "storageClassName": "example-sc"
 }
 ```

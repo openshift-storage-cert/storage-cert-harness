@@ -51,3 +51,15 @@ ADR-0007's execution/CSV follow-ups remain; shared setup is addressed by ADR-000
 Related: [ADR-0003](0003-harness-architecture-ports-and-adapters.md),
 [ADR-0007](0007-virtbench-local-exec-and-replay.md),
 [ADR-0009](0009-scoped-setup-run-group-individual.md).
+
+## Implementation note (2026-12-28)
+
+The optional `Applicable(sla)` hook no longer exists. Measurability is data:
+catalog descriptors carry `measured_by`, and the generic grader skips criteria
+the tool does not measure (see
+[ADR-0023](0023-kb-contract-descriptors-bars-param-specs.md)). The scenario
+table today also supports hooks introduced after this record: `Validate`,
+`DeriveMetrics`, `TolerateRunError`, `ProvisionVMs`, and
+`DetailFile`/`DetailParse` for per-VM detail parsing
+(`internal/tools/virtbench/scenario.go`). Unit normalization is unchanged and
+matches this record (`internal/grader/units.go`).

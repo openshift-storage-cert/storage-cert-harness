@@ -6,7 +6,7 @@ description: >-
   restart, snapshot, migrate, delete) at progressive scale with DataVolumes.
 tags: [vm, lifecycle, parallel, progressive, kube-burner-ocp, kubevirt, cdi]
 resource: kube-burner-ocp/pkg/workloads/virt-parallel.go
-timestamp: 2026-09-03T00:00:00Z
+timestamp: 2026-12-28T00:00:00Z
 ---
 
 # virt-parallel Workload
@@ -18,23 +18,30 @@ Implemented in `kube-burner-ocp/pkg/workloads/virt-parallel.go` as cobra subcomm
 
 ## CLI flags
 
-| Flag | Harness default | Harness plan param |
-|------|---------|-------------------|
-| `--storage-class` | (cluster default) | from `--backend` / plan `backend:` |
-| `--initial-vms` | `5` | `initial_vms` (optional); catalog `vms` takes precedence and must match if both are set |
-| `--increment` | `0` | `increment` (optional) |
-| `--data-volume-count` | `9` | `data_volume_count` (optional) |
-| `--max-iterations` | `1` | `max_iterations` (optional) |
-| `--vm-image` | `quay.io/containerdisks/fedora:41` | `vm_image` (optional) |
-| `--vm-cpu` | `1` | `vm_cpu` (optional) |
-| `--vm-memory` | `512Mi` | `vm_memory` (optional) |
-| `--namespace` | `virt-parallel` | `namespace` (optional) |
-| `--min-vol-size` | `0` | `min_vol_size` (optional) |
-| `--min-vol-inc-size` | `0` | `min_vol_inc_size` (optional) |
-| `--skip-migration-job` | `false` | `skip_migration_job` (optional) |
-| `--skip-resize-job` | `false` | `skip_resize_job` (optional) |
-| `--skip-restart-job` | `false` | `skip_restart_job` (optional) |
-| `--skip-snapshot-job` | `false` | `skip_snapshot_job` (optional) |
+| Flag | Default | Source | Harness plan param |
+|------|---------|--------|--------------------|
+| `--storage-class` | (cluster default) | — | from `--backend` / plan `backend:` |
+| `--initial-vms` | `5` | harness normalization | `initial_vms` (optional); catalog `vms` takes precedence and must match if both are set |
+| `--increment` | `0` | harness normalization | `increment` (optional) |
+| `--data-volume-count` | `9` | upstream | `data_volume_count` (optional) |
+| `--max-iterations` | `1` | harness normalization | `max_iterations` (optional) |
+| `--vm-image` | `quay.io/containerdisks/fedora:41` | upstream | `vm_image` (optional) |
+| `--vm-cpu` | `1` | upstream | `vm_cpu` (optional) |
+| `--vm-memory` | `512Mi` | upstream | `vm_memory` (optional) |
+| `--namespace` | `virt-parallel` | upstream | `namespace` (optional) |
+| `--min-vol-size` | `0` | upstream | `min_vol_size` (optional) |
+| `--min-vol-inc-size` | `0` | upstream | `min_vol_inc_size` (optional) |
+| `--skip-migration-job` | `false` | upstream | `skip_migration_job` (optional) |
+| `--skip-resize-job` | `false` | upstream | `skip_resize_job` (optional) |
+| `--skip-restart-job` | `false` | upstream | `skip_restart_job` (optional) |
+| `--skip-snapshot-job` | `false` | upstream | `skip_snapshot_job` (optional) |
+
+Normalization rules (`params.go`): catalog `vms` **pins** `initial_vms` —
+they must match when both are set, and `vms` wins; unset `max_iterations`
+defaults to 1 and must be an explicit **positive** integer (0 rejected —
+"run until failure" is impossible); every `skip_*_job` param must be absent
+or `false`. Upstream defaults are passed through only when the plan sets the
+param.
 
 Harness also appends `--local-indexing` and optional globals: `--qps`, `--burst`,
 `--gc`, `--timeout`.
@@ -64,9 +71,13 @@ absent or `false`. In particular, skipping migration cannot certify this test.
 
 ## Output files
 
-Collected recursively from the current invocation’s unique run directory. Preserve
-relative directories and every iteration’s summaries and individual measurements
-when assembling a replay archive; quantiles alone cannot prove migration coverage.
+Collected recursively from the current invocation's unique run directory —
+each attempt gets a unique run subdirectory. Collect picks up the
+`vmiLatencyMeasurement-*` / `vmimLatencyMeasurement-*` files and attributes
+every file per TR (`LogBundle.RefsByTR`), so a multi-TR job cannot mix
+evidence. Preserve relative directories and every iteration's summaries and
+individual measurements when assembling a replay archive; quantiles alone
+cannot prove migration coverage.
 
 | File | Measurement |
 |------|------------|
@@ -89,6 +100,12 @@ runs retain created/migrated counts and stage outcomes in `lifecycle` diagnostic
 Repeated latency quantiles are reduced to the maximum value per metric and
 percentile across iterations for conservative, deterministic SLA grading; this
 is not a percentile recomputed over the combined population.
+
+## Grading
+
+Expected distinct migrations = Σ(i=0..N-1)(initial_vms + i·increment);
+evidence must match the effective plan params or the verdict is `error`.
+See [parsed metrics](../output-schema/harness-parsed-metrics.md).
 
 Complete-population migration requires kube-burner-ocp v1.13.0 or later, which
 includes the upstream change in
