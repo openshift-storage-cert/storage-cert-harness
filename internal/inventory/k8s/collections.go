@@ -47,10 +47,11 @@ func DiscoverWorkloadKinds(ctx context.Context, cfg *rest.Config, logger *slog.L
 				path = []string{"api", gv.Version}
 			}
 			request, cancel := context.WithTimeout(ctx, 15*time.Second)
-			data, err := client.Get().AbsPath(path...).Do(request).Raw()
+			response := client.Get().AbsPath(path...).Do(request)
 			cancel()
-			group.err = err
-			if err == nil {
+			group.err = response.Error()
+			if group.err == nil {
+				data, _ := response.Raw()
 				group.resources = &metav1.APIResourceList{}
 				group.err = json.Unmarshal(data, group.resources)
 				if group.err == nil && group.resources.GroupVersion != gv.String() {

@@ -19,14 +19,31 @@ type discoveryPass struct {
 	attachmentErr error
 }
 
+// attachmentsFor buckets VolumeAttachment candidates by PV name. Registered
+// attachments come from the name-filtered stream's evidence; the LIST
+// fallback covers enumeration cases that cannot compute a name (RWX
+// multi-attach) — one LIST per pass, bounded by the client budget.
 func (b *discoveryPass) attachmentsFor(ctx context.Context, pv string) ([]*unstructured.Unstructured, error) {
 	b.index.Do(func() {
+		b.attachments = make(map[string][]*unstructured.Unstructured)
+		for _, evidence := range b.evidence.FindEvidence(attachmentKind, "", "") {
+			if evidence.Deleted || evidence.Relationship == nil {
+				continue
+			}
+			item := evidence.Relationship
+			name, _, _ := unstructured.NestedString(item.Object, "spec", "source", "persistentVolumeName")
+			if name != "" && item.GroupVersionKind() == attachmentKind {
+				b.attachments[name] = append(b.attachments[name], item)
+			}
+		}
+		if len(b.attachments) > 0 {
+			return // registered targets answer from evidence
+		}
 		items, err := b.objects.ListObjects(ctx, attachmentKind, "")
 		if err != nil {
 			b.attachmentErr = err
 			return
 		}
-		b.attachments = make(map[string][]*unstructured.Unstructured)
 		for _, item := range items {
 			name, _, _ := unstructured.NestedString(item.Object, "spec", "source", "persistentVolumeName")
 			if name != "" && item.GroupVersionKind() == attachmentKind {
@@ -115,6 +132,17 @@ func (b *discoveryPass) attachment(ctx context.Context, pv *unstructured.Unstruc
 }
 
 func (b *discoveryPass) namedAttachment(ctx context.Context, name, pv, driver, node string) (*unstructured.Unstructured, error) {
+	// Prefer the admit-all stream's evidence over a per-pass GET: a live,
+	// matching attachment record answers directly, and only its absence
+	// falls through to the API.
+	for _, evidence := range b.evidence.FindEvidence(attachmentKind, "", name) {
+		if evidence.Baseline || evidence.Deleted || evidence.Relationship == nil {
+			continue
+		}
+		if matchesAttachment(evidence.Relationship, pv, driver, node) && evidence.Relationship.GetName() == name {
+			return evidence.Relationship, nil
+		}
+	}
 	item, found, err := b.objects.GetObject(ctx, k8s.K8sKey{GVK: attachmentKind, Name: name})
 	if err != nil {
 		return nil, fmt.Errorf("get VolumeAttachment %s: %w", name, err)
@@ -140,6 +168,11 @@ func matchesAttachment(item *unstructured.Unstructured, pv, driver, node string)
 }
 
 func (b *Brain) attachmentOptional(ctx context.Context, driver string) (bool, error) {
+	// Driver attach-required policy is effectively constant: retain one
+	// fetch per driver name instead of one GET per pod per discovery pass.
+	if optional, ok := b.driverOptionality[driver]; ok {
+		return optional, nil
+	}
 	item, found, err := b.objects.GetObject(ctx, k8s.K8sKey{GVK: driverKind, Name: driver})
 	if err != nil || !found {
 		return false, err
@@ -148,5 +181,9 @@ func (b *Brain) attachmentOptional(ctx context.Context, driver string) (bool, er
 		return false, fmt.Errorf("unverified CSI driver %s", driver)
 	}
 	required, found, err := unstructured.NestedBool(item.Object, "spec", "attachRequired")
-	return found && !required, err
+	optional := found && !required
+	if err == nil {
+		b.driverOptionality[driver] = optional
+	}
+	return optional, err
 }

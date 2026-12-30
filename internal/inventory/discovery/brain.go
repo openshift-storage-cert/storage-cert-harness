@@ -10,11 +10,20 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 type Brain struct {
 	evidence k8s.EvidenceReader
 	objects  k8s.ObjectReader
+	// fetchedPodSpecs retains the spec of each pod fetched during this
+	// attempt, at most once per UID: the scheduling fields discovery reads
+	// (node, mounted claims) never change while a pod lives, and a deleted
+	// pod's absence is permanent. A nil entry means "confirmed gone".
+	fetchedPodSpecs map[types.UID]*unstructured.Unstructured
+	// driverOptionality retains each CSIDriver's attach-required policy,
+	// fetched at most once per driver name.
+	driverOptionality map[string]bool
 }
 
 type Factory struct{}
@@ -28,7 +37,11 @@ func (Factory) Brain(evidence k8s.EvidenceReader, objects k8s.ObjectReader) k8s.
 }
 
 func NewBrain(evidence k8s.EvidenceReader, objects k8s.ObjectReader) *Brain {
-	return &Brain{evidence: evidence, objects: objects}
+	return &Brain{
+		evidence: evidence, objects: objects,
+		fetchedPodSpecs:   map[types.UID]*unstructured.Unstructured{},
+		driverOptionality: map[string]bool{},
+	}
 }
 
 func (b *Brain) Pass() core.Brain[k8s.K8sKey] {
@@ -48,22 +61,50 @@ type relation struct {
 }
 
 func (b *discoveryPass) Related(ctx context.Context, key k8s.K8sKey) ([]k8s.K8sKey, error) {
+	// Terminal cluster-scoped targets: liveness via re-GET (no stream, no
+	// evidence requirement). Already confirmed gone → skip the GET.
+	if terminalTargetKinds[key.GVK] {
+		if evidence, ok := b.evidence.Evidence(key); ok && evidence.Deleted {
+			return nil, nil
+		}
+		_, found, err := b.objects.GetObject(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, core.ErrTargetGone
+		}
+		return nil, nil // alive; terminal targets have no outgoing relations
+	}
 	switch key.GVK {
 	case claimKind, snapshotKind, classKind, podKind:
 	default:
 		return nil, nil
 	}
 	evidence, ok := b.evidence.Evidence(key)
-	if !ok || evidence.Relationship == nil || key.UID == "" ||
-		evidence.Relationship.GetUID() != key.UID || evidence.Relationship.GetName() != key.Name ||
-		evidence.Relationship.GetNamespace() != key.Namespace || evidence.Relationship.GroupVersionKind() != key.GVK {
+	if !ok || key.UID == "" {
 		return nil, fmt.Errorf("no matching discovery evidence for %s/%s", key.Namespace, key.Name)
 	}
 	if evidence.Baseline {
 		return nil, nil
 	}
 	if key.GVK == podKind {
-		return b.podTargets(ctx, key, evidence.Relationship)
+		// A metadata-only pod watch cannot carry spec; fetch it lazily.
+		object, err := b.podObject(ctx, key, evidence)
+		if err != nil {
+			return nil, err
+		}
+		if object == nil {
+			return nil, nil
+		}
+		return b.podTargets(ctx, key, object)
+	}
+	if key.GVK != classKind && (evidence.Relationship == nil ||
+		evidence.Relationship.GetUID() != key.UID || evidence.Relationship.GetName() != key.Name ||
+		evidence.Relationship.GetNamespace() != key.Namespace || evidence.Relationship.GroupVersionKind() != key.GVK) {
+		// StorageClass streams metadata only; its relation is built from the
+		// registered identity, so no relationship payload is required.
+		return nil, fmt.Errorf("no matching discovery evidence for %s/%s", key.Namespace, key.Name)
 	}
 	bound, err := b.bound(ctx, key, evidence, false)
 	if err != nil || bound == nil {
@@ -78,6 +119,18 @@ func (b *Brain) bound(ctx context.Context, key k8s.K8sKey, evidence k8s.Evidence
 	r := relationFor(key, evidence.Relationship)
 	if r.name == "" {
 		return nil, nil
+	}
+	// Prefer the target's stream evidence over a live GET: full-object
+	// streams already hold the verified projection, and per-pass GETs for
+	// every relation would drown the client rate limiter at scale. Metadata-
+	// only kinds (no relationship payload) still need the GET.
+	for _, candidate := range b.evidence.FindEvidence(r.kind, "", r.name) {
+		if candidate.Baseline || candidate.Deleted || candidate.Relationship == nil {
+			continue
+		}
+		if matchesTarget(key, r, candidate.Relationship, requireUID || evidence.Deleted) {
+			return candidate.Relationship, nil
+		}
 	}
 	target, found, err := b.objects.GetObject(ctx, k8s.K8sKey{GVK: r.kind, Name: r.name})
 	if err != nil || !found {
@@ -124,10 +177,59 @@ var (
 	podKind        = schema.GroupVersionKind{Version: "v1", Kind: "Pod"}
 	attachmentKind = schema.GroupVersionKind{Group: "storage.k8s.io", Version: "v1", Kind: "VolumeAttachment"}
 	driverKind     = attachmentKind.GroupVersion().WithKind("CSIDriver")
+	pvKind         = schema.GroupVersionKind{Version: "v1", Kind: "PersistentVolume"}
+	vscKind        = schema.GroupVersionKind{Group: "snapshot.storage.k8s.io", Version: "v1", Kind: "VolumeSnapshotContent"}
+	profileKind    = schema.GroupVersionKind{Group: "cdi.kubevirt.io", Version: "v1beta1", Kind: "StorageProfile"}
 )
+
+// terminalTargetKinds are cluster-scoped kinds with no outgoing relations
+// and no watch stream: the discovery pass owns their lifecycle via a
+// periodic re-GET. A 404 is confirmed absence (core.ErrTargetGone).
+var terminalTargetKinds = map[schema.GroupVersionKind]bool{
+	pvKind:         true,
+	attachmentKind: true,
+	vscKind:        true,
+	profileKind:    true,
+}
 
 func relatedKey(item *unstructured.Unstructured) k8s.K8sKey {
 	return k8s.K8sKey{GVK: item.GroupVersionKind(), Namespace: item.GetNamespace(), Name: item.GetName(), UID: item.GetUID()}
+}
+
+// podObject returns the spec fields a metadata-only pod watch cannot carry,
+// fetching at most once per UID: status churn spins the resourceVersion
+// while nodeName and claim references almost never change. A pod that is
+// already deleted has no claims left to establish; that is terminal, not an
+// error — blocking cleanup on it would never converge.
+func (b *Brain) podObject(ctx context.Context, key k8s.K8sKey, evidence k8s.Evidence) (*unstructured.Unstructured, error) {
+	if relationship := evidence.Relationship; relationship != nil && relationship.GetUID() == key.UID && relationship.GetName() == key.Name {
+		if _, found, _ := unstructured.NestedFieldNoCopy(relationship.Object, "spec", "volumes"); found {
+			return relationship, nil
+		}
+	}
+	if cached, ok := b.fetchedPodSpecs[key.UID]; ok {
+		return cached, nil
+	}
+	object, found, err := b.objects.GetObject(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		if evidence.Deleted {
+			// Terminal: remember the 404 so later passes never re-fetch a
+			// deleted pod (a nil entry means vanished-for-good).
+			b.fetchedPodSpecs[key.UID] = nil
+			return nil, nil
+		}
+		return nil, fmt.Errorf("pod %s/%s vanished before its claims could be established", key.Namespace, key.Name)
+	}
+	// Retain only scheduled specs: an unscheduled pod has no placement, and
+	// its node never changes once set, so refetch until the scheduler picks
+	// a node and retain from then on.
+	if node, _, _ := unstructured.NestedString(object.Object, "spec", "nodeName"); node != "" {
+		b.fetchedPodSpecs[key.UID] = object
+	}
+	return object, nil
 }
 
 func (b *discoveryPass) podTargets(ctx context.Context, pod k8s.K8sKey, object *unstructured.Unstructured) ([]k8s.K8sKey, error) {

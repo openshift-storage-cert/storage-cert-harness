@@ -21,7 +21,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/report"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
@@ -254,7 +254,7 @@ func (r Runner) RunResolved(ctx context.Context, cfg config.Config, selected []c
 	// Run scoped setup (run → group) once each before the job loop; a failed
 	// setup errors its in-scope TRs and skips their jobs. Successful setups are
 	// torn down once each in reverse order after all jobs (deferred). See ADR-0008.
-	clusters := make(map[string]*k8s.Cluster)
+	clusters := make(map[string]inventory.Cluster)
 	setups := append(r.discoverySetups(scorable, clusters), activeSetups(scorable)...)
 	var ranSetups []scopedSetup
 	for i, s := range setups {

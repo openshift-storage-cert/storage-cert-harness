@@ -103,7 +103,7 @@ func TestLedgerPVChain(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
 	defer cancel()
 	factory := discovery.Factory{}
-	tracker := k8s.NewTracker(d.client, k8s.RESTMapper(), factory.Projector(), kube.ExecutionLabel)
+	tracker := k8s.NewTracker(d.client, nil, k8s.RESTMapper(), factory.Projector(), kube.ExecutionLabel)
 	id := uuid.NewString()
 	name := testNamespace()
 	execution := must(k8s.BeginExecution(ctx, tracker, id, []string{name}, factory, ""))

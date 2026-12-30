@@ -26,6 +26,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/discovery"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kb"
@@ -265,7 +266,7 @@ func newPreflightCmd() *cobra.Command {
 	return cmd
 }
 
-func openK8sInventory(ctx context.Context, path string, logger *slog.Logger) (*k8s.Cluster, error) {
+func openK8sInventory(ctx context.Context, path string, logger *slog.Logger) (inventory.Cluster, error) {
 	cfg, err := kube.Config(path)
 	if err != nil {
 		return nil, err

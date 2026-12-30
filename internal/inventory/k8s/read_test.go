@@ -55,7 +55,7 @@ func TestGetObjectReturnsOnlyVerifiedProjection(t *testing.T) {
 			if found && (obj.GetUID() != "uid-1" || obj.Object["data"] != nil) {
 				t.Fatalf("GET exposed unexpected fields: %+v", obj)
 			}
-			if len(tracker.targets) != 0 || len(tracker.events) != 0 {
+			if len(tracker.streams) != 0 || len(tracker.events) != 0 {
 				t.Fatal("GET registered a watch or emitted an observation")
 			}
 		})
@@ -102,7 +102,7 @@ func TestListObjectsPublishesOnlyCompleteProjection(t *testing.T) {
 			} else if err != nil || len(objects) != 2 || objects[0].GetName() != "disk" || objects[1].GetName() != "second" || objects[0].Object["data"] != nil || objects[1].Object["data"] != nil {
 				t.Fatalf("unexpected projected list: %+v, %v", objects, err)
 			}
-			if requests.Load() != 2 || len(tracker.targets) != 0 || len(tracker.events) != 0 {
+			if requests.Load() != 2 || len(tracker.streams) != 0 || len(tracker.events) != 0 {
 				t.Fatalf("LIST made %d requests or altered tracker state", requests.Load())
 			}
 		})

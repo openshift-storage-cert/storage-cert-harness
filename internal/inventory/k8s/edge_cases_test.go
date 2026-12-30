@@ -82,7 +82,7 @@ func TestEdgeDiscoveryTracksPartialResultsAndRetainsGap(t *testing.T) {
 	target := K8sKey{Name: "volume", UID: "volume-uid"}
 	tracker := &edgeTracker{tracked: make(chan K8sKey, 4)}
 	ledger := newExecutionLedger()
-	ledger.resources[source] = resourceRecord{observation: observation{item: core.Item[K8sKey]{Key: source}}, observed: true, owned: true}
+	ledger.put(source, resourceRecord{observation: observation{item: core.Item[K8sKey]{Key: source}}, observed: true, owned: true})
 	execution := &ExecutionInventory{
 		ctx: ctx, tracker: tracker, ledger: ledger, brain: partialEdgeBrain{target},
 		discoveryDirty: true, changed: make(chan struct{}),
@@ -194,7 +194,7 @@ func TestDiscoveryDoesNotRepeatFailedPassOnEveryTick(t *testing.T) {
 			ctx: ctx, brain: brain, ledger: newExecutionLedger(),
 			discoveryDirty: true, changed: make(chan struct{}),
 		}
-		execution.ledger.resources[K8sKey{UID: "uid"}] = resourceRecord{owned: true}
+		execution.ledger.put(K8sKey{UID: "uid"}, resourceRecord{owned: true})
 		go execution.discover()
 		time.Sleep(2 * time.Second)
 		synctest.Wait()

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
@@ -23,10 +25,14 @@ func (r records) Evidence(key k8s.K8sKey) (k8s.Evidence, bool) {
 func (r records) FindEvidence(kind schema.GroupVersionKind, namespace, name string) []k8s.Evidence {
 	var matches []k8s.Evidence
 	for key, evidence := range r {
-		if key.GVK == kind && key.Namespace == namespace && key.Name == name {
+		if key.GVK == kind && key.Namespace == namespace && (name == "" || key.Name == name) {
 			matches = append(matches, evidence)
 		}
 	}
+	// Map iteration is random; the real reader is order-stable, so sort.
+	slices.SortFunc(matches, func(a, b k8s.Evidence) int {
+		return strings.Compare(a.Relationship.GetName(), b.Relationship.GetName())
+	})
 	return matches
 }
 

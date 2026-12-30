@@ -18,6 +18,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/discovery"
+	inv "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	inventory "github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/orchestrator"
@@ -277,7 +278,7 @@ func startPlanWithCleanup(t *testing.T, name, path, ns string, cleanup config.Cl
 			{ID: "EX-001", AutomationTool: tool.Name, SLAs: []core.SLA{metric}, Bars: []core.SLA{bar}},
 			{ID: "EX-002", AutomationTool: tool.Name, Checks: []core.Check{{ID: "snapshot-restore", Kind: "capability"}}},
 		}
-		planRunner := orchestrator.Runner{OpenInventory: func(ctx context.Context, path string, logger *slog.Logger) (*inventory.Cluster, error) {
+		planRunner := orchestrator.Runner{OpenInventory: func(ctx context.Context, path string, logger *slog.Logger) (inv.Cluster, error) {
 			cfg, err := kube.Config(path)
 			if err != nil {
 				return nil, err

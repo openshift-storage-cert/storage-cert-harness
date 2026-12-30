@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -11,13 +12,16 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/metadata"
 )
 
-const eventBufferSize = 64
+// eventBufferSize backs the tracker's event channel. Large enough that a
+// boot storm never backpressures stream readers into apiserver slow-watch
+// termination while the single consumer catches up.
+const eventBufferSize = 4096
 
 type ExecutionTracker interface {
 	Start(context.Context) (<-chan Observation, error)
@@ -36,6 +40,8 @@ type RelationshipProjector interface {
 
 type EvidenceReader interface {
 	Evidence(K8sKey) (Evidence, bool)
+	// FindEvidence returns discovery evidence for a kind; an empty name
+	// matches every observed record of that kind and namespace.
 	FindEvidence(schema.GroupVersionKind, string, string) []Evidence
 }
 
@@ -67,6 +73,7 @@ type target struct {
 
 type K8sTracker struct {
 	client    dynamic.Interface
+	meta      metadata.Interface
 	mapper    meta.RESTMapper
 	events    chan Observation
 	logger    *slog.Logger
@@ -75,7 +82,7 @@ type K8sTracker struct {
 
 	mu      sync.Mutex
 	ctx     context.Context
-	targets map[K8sKey]target
+	streams map[schema.GroupVersionKind]*kindStream
 	workers sync.WaitGroup
 
 	projectMu sync.Mutex
@@ -83,10 +90,12 @@ type K8sTracker struct {
 
 var _ Tracker = (*K8sTracker)(nil)
 
-func NewTracker(client dynamic.Interface, mapper meta.RESTMapper, projector RelationshipProjector, labels ...string) *K8sTracker {
+func NewTracker(client dynamic.Interface, metaClient metadata.Interface, mapper meta.RESTMapper, projector RelationshipProjector, labels ...string) *K8sTracker {
 	return &K8sTracker{
-		client: client, mapper: mapper, projector: projector, labels: append([]string(nil), labels...), events: make(chan Observation, eventBufferSize), logger: slog.Default(),
-		targets: make(map[K8sKey]target),
+		client: client, meta: metaClient, mapper: mapper, projector: projector,
+		labels: append([]string(nil), labels...),
+		events: make(chan Observation, eventBufferSize), logger: slog.Default(),
+		streams: make(map[schema.GroupVersionKind]*kindStream),
 	}
 }
 
@@ -100,13 +109,14 @@ func (t *K8sTracker) Start(ctx context.Context) (<-chan Observation, error) {
 		return nil, fmt.Errorf("tracker already started")
 	}
 	t.ctx = ctx
-	for _, scope := range t.targets {
-		t.workers.Go(func() { t.follow(ctx, scope) })
+	for _, stream := range t.streams {
+		stream := stream
+		t.workers.Go(func() { stream.follow(ctx) })
 	}
 	go func() {
 		<-ctx.Done()
 		t.mu.Lock()
-		t.targets = nil
+		t.streams = nil
 		t.mu.Unlock()
 		t.workers.Wait()
 		close(t.events)
@@ -118,50 +128,99 @@ func (t *K8sTracker) TrackRule(ctx context.Context, rule K8sRule) error {
 	if rule.Namespace == "" || len(rule.GVKs) == 0 {
 		return fmt.Errorf("tracking rule requires a namespace and at least one kind")
 	}
-	scopes := make([]target, 0, len(rule.GVKs))
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := t.registerable(); err != nil {
+		return err
+	}
 	for _, kind := range rule.GVKs {
-		key := K8sKey{GVK: kind, Namespace: rule.Namespace}
-		client, err := t.resource(key)
+		stream, err := t.streamFor(kind)
 		if err != nil {
 			return err
 		}
-		scopes = append(scopes, target{key: key, client: client})
+		stream.addNamespace(ctx, rule.Namespace)
 	}
-	return t.register(ctx, scopes...)
+	return nil
 }
 
 func (t *K8sTracker) TrackObject(ctx context.Context, key K8sKey) error {
 	if key.Name == "" {
 		return fmt.Errorf("tracking an object requires a name")
 	}
-	client, err := t.resource(key)
-	if err != nil {
-		return err
-	}
-	return t.register(ctx, target{
-		key: key, client: client,
-		selector: fields.OneTermEqualSelector("metadata.name", key.Name).String(),
-	})
-}
-
-func (t *K8sTracker) register(ctx context.Context, scopes ...target) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := t.registerable(); err != nil {
+		return err
+	}
+	// Cluster-scoped kinds (except the Namespace root) get no watch stream:
+	// their lifecycle is owned by the discovery pass's re-GET. The lookup
+	// is satisfied immediately — there is nothing to wait for.
+	mapping, err := t.mapper.RESTMapping(key.GVK.GroupKind(), key.GVK.Version)
+	if err != nil {
+		return err
+	}
+	if mapping.Scope.Name() == meta.RESTScopeNameRoot && key.GVK != namespaceKind {
+		t.emit(ctx, lookupDone(key))
+		return nil
+	}
+	stream, err := t.streamFor(key.GVK)
+	if err != nil {
+		return err
+	}
+	if stream.namespaced {
+		// A named namespaced target rides its kind's collection scope; the
+		// ledger treats the named lookup as redundant once covered.
+		stream.addNamespace(ctx, key.Namespace)
+		return nil
+	}
+	stream.addTarget(key)
+	return nil
+}
+
+// preRegisterKinds starts streams whose evidence discovery depends on
+// before any scope needs them. With cluster-scoped kinds on lazy-GET, there
+// is nothing to pre-register: those streams appear only when discovery
+// registers a named target on them (lazy creation via TrackObject).
+func (t *K8sTracker) preRegisterKinds() []schema.GroupVersionKind {
+	return nil
+}
+
+// startupDiagnostics reports kinds that never completed their first sync,
+// with the last error each saw, so the startup timeout names the cause.
+// StreamKinds reports the kinds that have active watch streams; for tests
+// verifying no cluster-scoped streams leaked.
+func (t *K8sTracker) StreamKinds() []schema.GroupVersionKind {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	kinds := make([]schema.GroupVersionKind, 0, len(t.streams))
+	for gvk := range t.streams {
+		kinds = append(kinds, gvk)
+	}
+	return kinds
+}
+
+func (t *K8sTracker) startupDiagnostics() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var lines []string
+	for _, s := range t.streams {
+		s.mu.Lock()
+		if !s.everSynced && s.lastSyncErr != "" {
+			lines = append(lines, fmt.Sprintf("%s: %s", s.gvk.Kind, s.lastSyncErr))
+		}
+		s.mu.Unlock()
+	}
+	slices.Sort(lines)
+	return lines
+}
+
+func (t *K8sTracker) registerable() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.ctx != nil && t.ctx.Err() != nil {
 		return t.ctx.Err()
-	}
-	for _, scope := range scopes {
-		if _, exists := t.targets[scope.key]; exists {
-			continue
-		}
-		scope.baseline = t.ctx == nil
-		t.targets[scope.key] = scope
-		if t.ctx != nil {
-			t.workers.Go(func() { t.follow(t.ctx, scope) })
-		}
 	}
 	return nil
 }

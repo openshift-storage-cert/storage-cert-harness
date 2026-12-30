@@ -2,8 +2,11 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -17,7 +20,7 @@ import (
 
 type planCleanup struct {
 	policy          config.Cleanup
-	clusters        map[string]*k8s.Cluster
+	clusters        map[string]inventory.Cluster
 	recordResources func(core.CleanupResources)
 	stopMu          sync.Mutex
 	stopped         string
@@ -40,13 +43,12 @@ func liveCluster(tr core.TestRequirement) (string, bool) {
 	return tool.LiveCluster(tr)
 }
 
-type attemptInventory interface {
-	WaitClean(context.Context) (inventory.CleanupResult, error)
-	Close()
-}
+type attemptInventory = inventory.Execution
 
 type emptyInventory struct{}
 
+func (emptyInventory) TrackNamed(core.Resource) error      { return nil }
+func (emptyInventory) WatchCollection(core.Resource) error { return nil }
 func (emptyInventory) WaitClean(context.Context) (inventory.CleanupResult, error) {
 	return inventory.CleanupResult{}, nil
 }
@@ -114,7 +116,36 @@ func (j job) prepareAttempt(ctx context.Context, rc *core.RunCtx) (*cleanupAttem
 	}
 	attempt.execution = execution
 	run.Resources = execution
+	if dir := os.Getenv("HARNESS_INVENTORY_SAMPLES"); dir != "" {
+		// Debug hook: dump ledger snapshots so an external sweep can check alignment.
+		if concrete, ok := execution.(*k8s.ExecutionInventory); ok {
+			go sampleInventory(ctx, concrete, filepath.Join(dir, "inventory-"+run.ExecutionID+".jsonl"))
+		}
+	}
 	return attempt, nil
+}
+
+// sampleInventory periodically writes the execution ledger for offline alignment checks.
+func sampleInventory(ctx context.Context, execution *k8s.ExecutionInventory, path string) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	encoder := json.NewEncoder(file)
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			_ = encoder.Encode(struct {
+				TS        time.Time     `json:"ts"`
+				Inventory k8s.Inventory `json:"inventory"`
+			}{time.Now().UTC(), execution.Inventory()})
+		}
+	}
 }
 
 func (a *cleanupAttempt) finish(ctx context.Context) core.CleanupResources {

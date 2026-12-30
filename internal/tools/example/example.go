@@ -56,7 +56,8 @@ type provisioner struct{}
 func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) error {
 	if len(trs) == 1 {
 		if kc, live := liveCluster(trs[0]); live {
-			return provisionCleanup(ctx, rc, bag, kc)
+			hold, _ := trs[0].Params["cleanup_hold"].(bool)
+			return provisionCleanup(ctx, rc, bag, kc, hold)
 		}
 	}
 	ns := "example-" + rc.RunID

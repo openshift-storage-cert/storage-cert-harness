@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -41,3 +42,7 @@ type Brain[K comparable] interface {
 	// Related returns only resources individually verified for cleanup attribution, even when it also returns an error.
 	Related(context.Context, K) ([]K, error)
 }
+
+// ErrTargetGone signals that a tracked target is confirmed absent: the
+// caller should record it as deleted rather than as a discovery failure.
+var ErrTargetGone = errors.New("target confirmed absent")

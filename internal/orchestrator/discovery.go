@@ -6,18 +6,18 @@ import (
 	"log/slog"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
 
 type Runner struct {
-	OpenInventory func(context.Context, string, *slog.Logger) (*k8s.Cluster, error)
+	OpenInventory func(context.Context, string, *slog.Logger) (inventory.Cluster, error)
 }
 
 type discoverySetup struct {
 	runner   Runner
 	path     string
-	clusters map[string]*k8s.Cluster
+	clusters map[string]inventory.Cluster
 }
 
 func (s *discoverySetup) SetupInfo() stages.SetupInfo {
@@ -44,7 +44,7 @@ func (*discoverySetup) Teardown(context.Context, *core.RunCtx, []core.TestRequir
 }
 
 // Keep setup state local to this plan and scope failures to the affected live TRs.
-func (r Runner) discoverySetups(trs []core.TestRequirement, clusters map[string]*k8s.Cluster) []scopedSetup {
+func (r Runner) discoverySetups(trs []core.TestRequirement, clusters map[string]inventory.Cluster) []scopedSetup {
 	var setups []scopedSetup
 	index := map[string]int{}
 	for _, tr := range trs {

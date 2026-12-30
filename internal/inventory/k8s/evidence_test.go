@@ -20,7 +20,7 @@ func (testProjector) Project(object *unstructured.Unstructured) *unstructured.Un
 }
 
 func TestEvidenceRetentionAndIsolation(t *testing.T) {
-	tracker := NewTracker(nil, nil, testProjector{}, "selected")
+	tracker := NewTracker(nil, nil, nil, testProjector{}, "selected")
 	object := &unstructured.Unstructured{Object: map[string]any{"field": "first"}}
 	object.SetGroupVersionKind(schema.GroupVersionKind{Version: "v1", Kind: "Pod"})
 	object.SetNamespace("ns")

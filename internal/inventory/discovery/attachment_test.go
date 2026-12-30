@@ -2,7 +2,6 @@ package discovery
 
 import (
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -14,7 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-var pvKind = schema.GroupVersionKind{Version: "v1", Kind: "PersistentVolume"}
+var pvGVK = schema.GroupVersionKind{Version: "v1", Kind: "PersistentVolume"}
 
 func testResource(kind schema.GroupVersionKind, ns, name, uid string, spec map[string]any) *unstructured.Unstructured {
 	object := &unstructured.Unstructured{Object: make(map[string]any)}
@@ -65,21 +64,18 @@ func TestPodAttachmentAfterClaimAndPVDisappeared(t *testing.T) {
 
 func TestAttachmentFallback(t *testing.T) {
 	name := standardAttachmentName("volume-a", "node-a")
-	denied := errors.New("attachment LIST forbidden")
 	for _, test := range []struct {
 		name, mode      string
 		found, optional bool
-		emptyList       bool
-		forbidden       bool
-		wantList        int
+		noEvidence      bool
+		wantGets        int
 		want            []string
 	}{
-		{name: "RWO standard", mode: "ReadWriteOnce", found: true, want: []string{name}},
-		{name: "RWX across nodes", mode: "ReadWriteMany", found: true, wantList: 1, want: []string{name, "other-node", "custom"}},
-		{name: "required with nonstandard name", mode: "ReadWriteOnce", wantList: 1, want: []string{"custom"}},
-		{name: "optional without attachment", mode: "ReadWriteOnce", optional: true},
-		{name: "optional RWX with empty LIST", mode: "ReadWriteMany", optional: true, emptyList: true, wantList: 1},
-		{name: "list denied", mode: "ReadWriteMany", found: true, forbidden: true, wantList: 1, want: []string{name}},
+		{name: "RWO standard", mode: "ReadWriteOnce", found: true, wantGets: 0, want: []string{name}},
+		{name: "RWX across nodes", mode: "ReadWriteMany", found: true, wantGets: 0, want: []string{name, "custom", "other-node"}},
+		{name: "required with nonstandard name", mode: "ReadWriteOnce", wantGets: 1, want: []string{"custom"}},
+		{name: "optional without attachment", mode: "ReadWriteOnce", optional: true, wantGets: 1},
+		{name: "optional RWX with no evidence", mode: "ReadWriteMany", optional: true, noEvidence: true, wantGets: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			driver := testResource(driverKind, "", "storage.example", "driver-id", map[string]any{"attachRequired": !test.optional})
@@ -88,36 +84,47 @@ func TestAttachmentFallback(t *testing.T) {
 			if test.found {
 				objects = fixtureObjects(driver, named)
 			}
-			var lists int
+			// Attachment candidates come from the admit-all stream's evidence;
+			// LIST is the RWX/no-evidence fallback path; it must NOT fire
+			// when evidence already answers.
 			objects.list = func(kind schema.GroupVersionKind, namespace string) ([]*unstructured.Unstructured, error) {
-				lists++
 				if kind != attachmentKind || namespace != "" {
 					t.Fatalf("unexpected LIST for %s in %q", kind, namespace)
 				}
-				if test.forbidden {
-					return nil, denied
+				if !test.noEvidence {
+					t.Fatalf("LIST fired despite evidence being available")
 				}
-				if test.emptyList {
-					return nil, nil
+				if test.optional {
+					return nil, nil // optional: no attachments exist
 				}
-				items := []*unstructured.Unstructured{
+				return []*unstructured.Unstructured{
 					testAttachment("other-node", "disk", "storage.example", "node-b"),
 					testAttachment("custom", "disk", "storage.example", "node-a"),
 					testAttachment("wrong-driver", "disk", "other.example", "node-a"),
 					testAttachment("wrong-pv", "other-disk", "storage.example", "node-a"),
+				}, nil
+			}
+			evidence := records{}
+			if !test.noEvidence {
+				for _, item := range []*unstructured.Unstructured{
+					testAttachment("other-node", "disk", "storage.example", "node-b"),
+					testAttachment("custom", "disk", "storage.example", "node-a"),
+					testAttachment("wrong-driver", "disk", "other.example", "node-a"),
+					testAttachment("wrong-pv", "other-disk", "storage.example", "node-a"),
+				} {
+					evidence[relatedKey(item)] = k8s.Evidence{Relationship: (RelationshipProjector{}).Project(item)}
 				}
 				if test.found {
-					items = append(items, named)
+					evidence[relatedKey(named)] = k8s.Evidence{Relationship: (RelationshipProjector{}).Project(named)}
 				}
-				return items, nil
 			}
-			brain := NewBrain(records{}, objects)
+			brain := NewBrain(evidence, objects)
 			pv := testResource(pvKind, "", "disk", "pv-id", map[string]any{
 				"csi":         map[string]any{"driver": "storage.example", "volumeHandle": "volume-a"},
 				"accessModes": []any{test.mode},
 			})
 			keys, err := brain.Pass().(*discoveryPass).attachment(t.Context(), pv, "node-a")
-			if errors.Is(err, denied) != test.forbidden || (!test.forbidden && err != nil) {
+			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			var names []string
@@ -130,27 +137,27 @@ func TestAttachmentFallback(t *testing.T) {
 					gets++
 				}
 			}
-			if !slices.Equal(names, test.want) || gets != 1 || lists != test.wantList {
-				t.Fatalf("attachments=%v, GETs=%d, LISTs=%d, want %v, 1, %d", names, gets, lists, test.want, test.wantList)
+			if !slices.Equal(names, test.want) || gets != test.wantGets {
+				t.Fatalf("attachments=%v, GETs=%d, want %v, %d", names, gets, test.want, test.wantGets)
 			}
 		})
 	}
 }
 
-func TestAttachmentListIsSharedPerPass(t *testing.T) {
+func TestAttachmentEvidenceSharedPerPass(t *testing.T) {
 	objects := fixtureObjects()
-	var scans int
 	objects.list = func(kind schema.GroupVersionKind, namespace string) ([]*unstructured.Unstructured, error) {
-		if kind != attachmentKind || namespace != "" {
-			t.Fatalf("unexpected LIST for %s in %q", kind, namespace)
-		}
-		scans++
-		return []*unstructured.Unstructured{
-			testAttachment("first", "disk-a", "storage.example", "node-a"),
-			testAttachment("second", "disk-b", "storage.example", "node-b"),
-		}, nil
+		t.Fatalf("attachment candidates must come from evidence, not a LIST for %s", kind)
+		return nil, nil
 	}
-	brain := NewBrain(records{}, objects)
+	evidence := records{}
+	for _, item := range []*unstructured.Unstructured{
+		testAttachment("first", "disk-a", "storage.example", "node-a"),
+		testAttachment("second", "disk-b", "storage.example", "node-b"),
+	} {
+		evidence[relatedKey(item)] = k8s.Evidence{Relationship: (RelationshipProjector{}).Project(item)}
+	}
+	brain := NewBrain(evidence, objects)
 	for passNum := 1; passNum <= 2; passNum++ {
 		pass := brain.Pass().(*discoveryPass)
 		for i, name := range []string{"disk-a", "disk-b"} {
@@ -162,8 +169,24 @@ func TestAttachmentListIsSharedPerPass(t *testing.T) {
 				t.Fatalf("pass %d PV %s: %+v, %v", passNum, name, items, err)
 			}
 		}
-		if scans != passNum {
-			t.Fatalf("pass %d encountered %d scans", passNum, scans)
-		}
+	}
+}
+
+// TestAttachmentsSkipDeletedEvidence pins the convergence rule: a deleted
+// attachment drops out of the candidate set once the stream relists.
+func TestAttachmentsSkipDeletedEvidence(t *testing.T) {
+	live := testAttachment("csi-live", "disk", "storage.example", "node-a")
+	dead := testAttachment("csi-dead", "disk", "storage.example", "node-a")
+	evidence := records{
+		relatedKey(live): {Relationship: (RelationshipProjector{}).Project(live)},
+		relatedKey(dead): {Relationship: (RelationshipProjector{}).Project(dead), Deleted: true},
+	}
+	pass := &discoveryPass{Brain: NewBrain(evidence, fixtureObjects())}
+	attachments, err := pass.attachmentsFor(t.Context(), "disk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(attachments) != 1 || attachments[0].GetName() != "csi-live" {
+		t.Fatalf("expected only the live attachment, got %+v", attachments)
 	}
 }

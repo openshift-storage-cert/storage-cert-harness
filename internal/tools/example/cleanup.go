@@ -24,7 +24,7 @@ type cleanupFixture struct {
 	name, id   string
 }
 
-func provisionCleanup(ctx context.Context, rc *core.RunCtx, bag *core.Bag, kubeconfig string) error {
+func provisionCleanup(ctx context.Context, rc *core.RunCtx, bag *core.Bag, kubeconfig string, hold bool) error {
 	if rc.ExecutionID == "" {
 		return fmt.Errorf("example cleanup fixture requires an execution ID")
 	}
@@ -53,6 +53,9 @@ func provisionCleanup(ctx context.Context, rc *core.RunCtx, bag *core.Bag, kubec
 	claim.SetKind("PersistentVolumeClaim")
 	claim.SetName("example-data")
 	claim.SetNamespace(f.name)
+	if hold {
+		claim.SetFinalizers([]string{"example.storage-cert.io/hold"})
+	}
 	_, err = client.Resource(schema.GroupVersionResource{Version: "v1", Resource: "persistentvolumeclaims"}).Namespace(f.name).Create(ctx, claim, metav1.CreateOptions{})
 	return err
 }

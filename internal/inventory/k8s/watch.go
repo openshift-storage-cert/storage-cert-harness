@@ -8,10 +8,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/watch"
 )
 
 type observation struct {
@@ -33,14 +30,13 @@ type scopeList struct {
 	items []observation
 }
 
+// list projects one scoped, paginated snapshot; used by direct reads.
 func (t *K8sTracker) list(ctx context.Context, s target) ([]observation, string, error) {
 	var objects []observation
 	version, err := listObjects(ctx, s, func(item *unstructured.Unstructured) error {
-		t.warnOpaqueVersion(s.key, item.GetResourceVersion())
 		objects = append(objects, t.projectObservation(item))
 		return nil
 	})
-	t.warnOpaqueVersion(s.key, version)
 	return objects, version, err
 }
 
@@ -52,146 +48,7 @@ func (s target) matches(item *unstructured.Unstructured) (bool, error) {
 	return (s.key.Name == "" || s.key.Name == key.Name) && (s.key.UID == "" || s.key.UID == key.UID), nil
 }
 
-func (t *K8sTracker) follow(ctx context.Context, scope target) {
-	version := ""
-	firstRead := scope.key.Name != ""
-	initialized := false
-	for ctx.Err() == nil {
-		if firstRead {
-			if err := t.readInitial(ctx, scope); err != nil {
-				t.initialLookupFailed(ctx, &scope, err)
-				retry(ctx)
-				continue
-			}
-			firstRead = false
-		}
-		if version == "" {
-			rv, err := t.relist(ctx, scope)
-			if err != nil {
-				if !initialized {
-					t.initialLookupFailed(ctx, &scope, err)
-				} else {
-					t.gap(ctx, scope, err, false)
-				}
-				retry(ctx)
-				continue
-			}
-			version = rv
-			initialized = true
-			scope.baseline, scope.baselineUnknown = false, false
-		}
-		err := t.watch(ctx, scope, &version)
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			historyLost := apierrors.IsResourceExpired(err) || apierrors.IsGone(err) || errors.Is(err, errInvalidEvent)
-			if historyLost {
-				version = ""
-				scope.baselineUnknown = true
-			}
-			t.gap(ctx, scope, err, historyLost)
-		}
-		retry(ctx)
-	}
-}
-
-func (t *K8sTracker) readInitial(ctx context.Context, scope target) error {
-	item, found, err := read(ctx, scope)
-	if err != nil {
-		return err
-	}
-	if found {
-		t.warnOpaqueVersion(scope.key, item.GetResourceVersion())
-		observed := t.projectObservation(item)
-		observed.evidence.OriginUnknown = scope.baselineUnknown
-		observed.evidence.Baseline = scope.baseline
-		t.emit(ctx, resourceEvent(scope.key, core.EventUpsert, observed))
-	} else if scope.key.UID != "" {
-		t.emit(ctx, resourceEvent(scope.key, core.EventDelete, observation{item: core.Item[K8sKey]{Key: scope.key}}))
-	}
-	return nil
-}
-
-func (t *K8sTracker) relist(ctx context.Context, scope target) (string, error) {
-	items, version, err := t.list(ctx, scope)
-	if err != nil {
-		return "", err
-	}
-	for i := range items {
-		items[i].evidence.Baseline = scope.baseline
-		items[i].evidence.OriginUnknown = scope.baselineUnknown
-	}
-	if !t.emit(ctx, Observation{Scope: scope.key, ResourceVersion: version, list: &scopeList{items: items}}) {
-		return "", ctx.Err()
-	}
-	return version, nil
-}
-
-func (t *K8sTracker) initialLookupFailed(ctx context.Context, scope *target, err error) {
-	scope.baseline, scope.baselineUnknown = false, true
-	t.gap(ctx, *scope, err, true)
-}
-
 var errInvalidEvent = errors.New("invalid watch observation")
-
-func (t *K8sTracker) watch(ctx context.Context, scope target, version *string) error {
-	timeout := int64(90)
-	stream, err := scope.client.Watch(ctx, metav1.ListOptions{
-		FieldSelector: scope.selector, ResourceVersion: *version, AllowWatchBookmarks: true, TimeoutSeconds: &timeout,
-	})
-	if err != nil {
-		return err
-	}
-	defer stream.Stop()
-	t.emit(ctx, Observation{Event: core.Event[K8sKey]{Type: core.EventLookupDone, Key: scope.key}, Scope: scope.key})
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case event, open := <-stream.ResultChan():
-			if !open {
-				return nil
-			}
-			if event.Type == watch.Error {
-				return apierrors.FromObject(event.Object)
-			}
-			item, ok := event.Object.(*unstructured.Unstructured)
-			if !ok || item.GetResourceVersion() == "" {
-				return errInvalidEvent
-			}
-			rv := item.GetResourceVersion()
-			t.warnOpaqueVersion(scope.key, rv)
-			if olderVersion(rv, *version) {
-				t.logger.Warn("inventory: dropped stale watch event", "scope", scope.key, "incomingVersion", rv, "cursor", *version)
-				continue
-			}
-			if event.Type != watch.Bookmark {
-				if err := t.applyWatchEvent(ctx, scope, event.Type, item); err != nil {
-					return err
-				}
-			}
-			*version = rv
-		}
-	}
-}
-
-func (t *K8sTracker) warnOpaqueVersion(key K8sKey, version string) {
-	if version == "" || decimalVersion(version) {
-		return
-	}
-	t.mu.Lock()
-	scope, registered := t.targets[key]
-	warn := registered && !scope.versionWarned
-	if warn {
-		scope.versionWarned = true
-		t.targets[key] = scope
-	}
-	t.mu.Unlock()
-	if warn {
-		t.logger.Warn("inventory: non-decimal resourceVersion; ordering guard disabled", "scope", key, "rv", version)
-	}
-}
 
 func olderVersion(incoming, current string) bool {
 	if !decimalVersion(incoming) || !decimalVersion(current) {
@@ -205,38 +62,11 @@ func decimalVersion(version string) bool {
 	return version != "" && strings.IndexFunc(version, func(r rune) bool { return r < '0' || r > '9' }) == -1
 }
 
-func (t *K8sTracker) applyWatchEvent(ctx context.Context, scope target, kind watch.EventType, item *unstructured.Unstructured) error {
-	matches, err := scope.matches(item)
-	if err != nil {
-		return fmt.Errorf("%w: %v", errInvalidEvent, err)
-	}
-	if !matches {
-		return nil
-	}
-	var eventType core.EventType
-	switch kind {
-	case watch.Added, watch.Modified:
-		eventType = core.EventUpsert
-	case watch.Deleted:
-		eventType = core.EventDelete
-	default:
-		return errInvalidEvent
-	}
-	if !t.emit(ctx, resourceEvent(scope.key, eventType, t.projectObservation(item))) {
-		return ctx.Err()
-	}
-	return nil
-}
-
 func resourceEvent(scope K8sKey, kind core.EventType, item observation) Observation {
 	return Observation{
 		Event: core.Event[K8sKey]{Type: kind, Key: item.item.Key, Item: item.item},
 		Scope: scope, ResourceVersion: item.resourceVersion, Evidence: item.evidence,
 	}
-}
-
-func (t *K8sTracker) gap(ctx context.Context, scope target, err error, historyLost bool) {
-	t.emit(ctx, Observation{Event: core.Event[K8sKey]{Type: core.EventGap, Key: scope.key, Diagnostic: fmt.Sprintf("%v: %v", scope.key, err), HistoryLost: historyLost}, Scope: scope.key})
 }
 
 func (t *K8sTracker) emit(ctx context.Context, event Observation) bool {

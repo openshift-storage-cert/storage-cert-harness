@@ -501,7 +501,9 @@ func kubeconfigOf(trs []core.TestRequirement) string {
 // runKubectl runs a kubectl command, returning combined stdout, exit-ok, and any
 // exec error. A non-zero exit is reported via ok=false, not err (err is reserved
 // for failing to launch kubectl at all).
-func runKubectl(ctx context.Context, kubeconfig string, args ...string) (out string, ok bool, err error) {
+// runKubectl shells out to kubectl with the scenario's kubeconfig; a var so
+// tests can stub the cluster side.
+var runKubectl = func(ctx context.Context, kubeconfig string, args ...string) (out string, ok bool, err error) {
 	full := args
 	if kubeconfig != "" {
 		full = append([]string{"--kubeconfig", kubeconfig}, args...)

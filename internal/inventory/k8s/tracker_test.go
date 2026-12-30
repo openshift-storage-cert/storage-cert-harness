@@ -2,12 +2,9 @@ package k8s
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,26 +29,21 @@ func fixtureTracker(t *testing.T, handler http.HandlerFunc) *K8sTracker {
 	}
 	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{{Version: "v1"}})
 	mapper.Add(claimKind, meta.RESTScopeNamespace)
-	return NewTracker(client, mapper, nil)
+	return NewTracker(client, nil, mapper, nil)
 }
 
 func TestNamedTracking(t *testing.T) {
 	closeWatch := make(chan struct{})
 	deleted := make(chan struct{})
-	var gets atomic.Int32
 	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(req.URL.Path, "/disk") {
-			gets.Add(1)
-			_, _ = fmt.Fprint(w, claim)
-			return
-		}
-		if req.URL.Query().Get("fieldSelector") != "metadata.name=disk" {
-			t.Errorf("unexpected selector %q", req.URL.RawQuery)
-			http.Error(w, "invalid scope", http.StatusBadRequest)
-			return
-		}
-		if req.URL.Query().Get("watch") == "true" {
+		query := req.URL.Query()
+		if query.Get("watch") == "true" {
+			if query.Get("sendInitialEvents") == "true" {
+				// Old-server emulation: initial-events parameters are rejected.
+				http.Error(w, "initial events unsupported", http.StatusBadRequest)
+				return
+			}
 			w.WriteHeader(http.StatusOK)
 			w.(http.Flusher).Flush()
 			select {
@@ -80,18 +72,14 @@ func TestNamedTracking(t *testing.T) {
 	if err := tracker.TrackObject(ctx, key); err != nil {
 		t.Fatal(err)
 	}
-	item := receive(t, ctx, events, core.EventUpsert).Item
-	receiveList(t, ctx, events)
-	if item.Key.UID != "uid-1" {
-		t.Fatalf("unexpected tracked item: %+v", item)
+	listed := receiveList(t, ctx, events)
+	if len(listed.list.items) != 1 || listed.list.items[0].item.Key.UID != "uid-1" {
+		t.Fatalf("unexpected tracked item: %+v", listed)
 	}
 	receive(t, ctx, events, core.EventLookupDone)
-	if gets.Load() != 1 {
-		t.Fatalf("named tracking requests=%d", gets.Load())
-	}
 	close(deleted)
 	deletedEvent := receive(t, ctx, events, core.EventDelete)
-	if deletedEvent.Key != item.Key {
+	if deletedEvent.Key.Name != "disk" || deletedEvent.Key.UID != "uid-1" {
 		t.Fatalf("deleted event = %+v", deletedEvent)
 	}
 }
@@ -110,6 +98,11 @@ func TestCollectionTracksPVCsAcrossLabelValues(t *testing.T) {
 		if query.Get("watch") != "true" {
 			fio := fmt.Sprintf(pvc, "data-fio", "uid-fio", "2", "fio")
 			_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, fio)
+			return
+		}
+		if query.Get("sendInitialEvents") == "true" {
+			// Old-server emulation: initial-events parameters are rejected.
+			http.Error(w, "initial events unsupported", http.StatusBadRequest)
 			return
 		}
 		virtbench := fmt.Sprintf(pvc, "data-vb", "uid-vb", "3", "virtbench")
@@ -162,9 +155,11 @@ func TestRuleBaselineAndExpiredWatchGap(t *testing.T) {
 	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if req.URL.Query().Get("watch") == "true" {
-			status := map[string]any{"apiVersion": "v1", "kind": "Status", "status": "Failure", "reason": "Expired", "code": 410}
-			w.WriteHeader(http.StatusGone)
-			_ = json.NewEncoder(w).Encode(status)
+			// The watch opens, then reports the expired resource version:
+			// readiness requires a live watch, so the snapshot only counts
+			// once the stream is up.
+			w.WriteHeader(http.StatusOK)
+			_, _ = fmt.Fprint(w, "{\"type\":\"ERROR\",\"object\":{\"apiVersion\":\"v1\",\"kind\":\"Status\",\"status\":\"Failure\",\"reason\":\"Expired\",\"code\":410}}\n")
 			return
 		}
 		_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, claim)
@@ -180,6 +175,7 @@ func TestRuleBaselineAndExpiredWatchGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	receiveList(t, ctx, events)
+	receive(t, ctx, events, core.EventLookupDone)
 	receive(t, ctx, events, core.EventGap)
 }
 

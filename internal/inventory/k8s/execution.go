@@ -2,11 +2,13 @@ package k8s
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
@@ -16,6 +18,10 @@ import (
 )
 
 var namespaceKind = schema.GroupVersionKind{Version: "v1", Kind: "Namespace"}
+
+// startupSyncTimeout bounds the readiness gate: a kind whose API never
+// becomes listable fails the attempt with a clear error instead of hanging.
+var startupSyncTimeout = 5 * time.Minute
 
 type DiscoveryFactory interface {
 	Projector() RelationshipProjector
@@ -72,6 +78,16 @@ func BeginExecution(ctx context.Context, tracker Tracker, id string, names []str
 			return nil, err
 		}
 	}
+	// Pre-register the cluster-scoped foreign-key streams (PV, VolumeAtta-
+	// chment, VolumeSnapshotContent) so discovery evidence exists before
+	// any scope needs it; their kind-level sync joins the readiness gate.
+	if registrar, ok := tracker.(interface {
+		preRegisterKinds() []schema.GroupVersionKind
+	}); ok {
+		for _, gvk := range registrar.preRegisterKinds() {
+			e.initial[K8sKey{GVK: gvk}] = struct{}{}
+		}
+	}
 	events, err := e.tracker.Start(ctx)
 	if err != nil {
 		cancel()
@@ -79,8 +95,39 @@ func BeginExecution(ctx context.Context, tracker Tracker, id string, names []str
 	}
 	e.workers.Go(func() { e.consume(events) })
 	e.workers.Go(e.discover)
-	if err := e.wait(ctx, func() bool { return len(e.initial) == 0 }); err != nil {
+	startupCtx, cancelStartup := context.WithTimeout(ctx, startupSyncTimeout)
+	defer cancelStartup()
+	if err := e.wait(startupCtx, func() bool { return len(e.initial) == 0 }); err != nil {
+		// Capture before Close: closing cancels the tracker context, which
+		// tears down the stream map the diagnostics read.
+		outerErr := ctx.Err()
+		var diagnostics []string
+		if diagnoser, ok := tracker.(interface{ startupDiagnostics() []string }); ok {
+			diagnostics = diagnoser.startupDiagnostics()
+		}
 		e.Close()
+		if errors.Is(startupCtx.Err(), context.DeadlineExceeded) && outerErr == nil {
+			e.mu.Lock()
+			pending := make([]K8sKey, 0, len(e.initial))
+			for key := range e.initial {
+				pending = append(pending, key)
+			}
+			e.mu.Unlock()
+			slices.SortFunc(pending, compareKeys)
+			scopes := make([]string, 0, len(pending))
+			for _, key := range pending {
+				if len(scopes) == 10 {
+					scopes = append(scopes, fmt.Sprintf("and %d more", len(pending)-10))
+					break
+				}
+				scopes = append(scopes, key.GVK.Kind+"/"+key.Namespace+"/"+key.Name)
+			}
+			detail := fmt.Sprintf("inventory startup did not complete within %s; pending scopes: %s", startupSyncTimeout, strings.Join(scopes, ", "))
+			if len(diagnostics) > 0 {
+				detail = fmt.Sprintf("%s; failing kinds: %s", detail, strings.Join(diagnostics, "; "))
+			}
+			return nil, fmt.Errorf("%s", detail)
+		}
 		return nil, err
 	}
 	return e, nil
@@ -133,7 +180,7 @@ func (e *ExecutionInventory) WatchCollection(resource core.Resource) error {
 		Namespace: key.Namespace, GVKs: []schema.GroupVersionKind{key.GVK},
 	}
 	if err := e.tracker.TrackRule(e.ctx, rule); err != nil {
-		e.ledger.lookups[key] = lookup{failure: err.Error()}
+		e.ledger.failLookup(key, err.Error())
 		e.signal()
 		return err
 	}
@@ -150,8 +197,12 @@ func (e *ExecutionInventory) consume(events <-chan Observation) {
 		switch {
 		case event.list != nil:
 			e.applyList(event)
-		case event.Type == core.EventLookupDone || event.Type == core.EventGap:
+		case event.Type == core.EventLookupDone:
+			// Only a successful sync satisfies startup readiness; gaps keep
+			// lookups pending but never open the gate.
 			delete(e.initial, event.Key)
+			e.ledger.status(event.Event)
+		case event.Type == core.EventGap:
 			e.ledger.status(event.Event)
 		default:
 			e.observe(event)
@@ -171,7 +222,16 @@ func (e *ExecutionInventory) applyList(event Observation) {
 		present[item.item.Key] = struct{}{}
 		e.observe(resourceEvent(scope, core.EventUpsert, item))
 	}
-	for key, record := range e.ledger.resources {
+	// Named snapshots reconcile only the records sharing their name; the
+	// (GVK, namespace) index would scan every record of the kind per list.
+	var candidates []K8sKey
+	if scope.Name == "" {
+		candidates = e.ledger.byScope[K8sKey{GVK: scope.GVK, Namespace: scope.Namespace}]
+	} else {
+		candidates = e.ledger.byName[K8sKey{GVK: scope.GVK, Namespace: scope.Namespace, Name: scope.Name}]
+	}
+	for _, key := range candidates {
+		record := e.ledger.resources[key]
 		if _, found := present[key]; !found && record.observed && e.ledger.covers(record, scope) {
 			e.observe(resourceEvent(scope, core.EventDelete, observation{
 				item: record.item, resourceVersion: event.ResourceVersion,
@@ -195,27 +255,36 @@ func (e *ExecutionInventory) observe(event Observation) {
 	record := e.ledger.resources[key]
 	if record.evidence.Baseline {
 		if key.GVK == namespaceKind && e.labelled(record.evidence) {
-			e.reconcileOwnership()
+			e.reconcileNamespace(key.Name)
 		}
 		return
 	}
 	if !record.owned && e.owns(key, record) {
 		record.owned = true
-		e.ledger.resources[key] = record
+		e.ledger.put(key, record)
 	}
 	if record.owned || key.GVK != namespaceKind {
 		e.discoveryDirty = true
 	}
 	if key.GVK == namespaceKind && record.owned {
-		e.reconcileOwnership()
+		e.reconcileNamespace(key.Name)
 	}
 }
 
 func (e *ExecutionInventory) owns(key K8sKey, record resourceRecord) bool {
-	if !record.observed || record.evidence.Baseline {
+	if record.evidence.Baseline {
 		return false
 	}
-	if record.verified || e.labelled(record.evidence) {
+	// Verified targets are owned regardless of stream observation: the GET
+	// that verified them IS the observation. Cluster-scoped targets without
+	// streams are always verified-but-unobserved.
+	if record.verified {
+		return true
+	}
+	if !record.observed {
+		return false
+	}
+	if e.labelled(record.evidence) {
 		return true
 	}
 	if key.Namespace == "" || record.evidence.OriginUnknown {
@@ -225,8 +294,9 @@ func (e *ExecutionInventory) owns(key K8sKey, record resourceRecord) bool {
 		return false
 	}
 	var latest resourceRecord
-	for root, namespace := range e.ledger.resources {
-		if root.GVK != namespaceKind || root.Name != key.Namespace || !namespace.observed {
+	for _, root := range e.ledger.nsRoots[key.Namespace] {
+		namespace := e.ledger.resources[root]
+		if !namespace.observed {
 			continue
 		}
 		deleted := namespace.item.State == core.StateDeleted
@@ -244,11 +314,24 @@ func (e *ExecutionInventory) labelled(evidence Evidence) bool {
 	return values[kube.ExecutionLabel] == e.id || (e.label != "" && values[e.label] == e.id)
 }
 
+// reconcileNamespace re-attempts attribution for one namespace's records
+// after its Namespace root changed; only that namespace can flip.
+func (e *ExecutionInventory) reconcileNamespace(name string) {
+	for _, key := range e.ledger.byNamespace[name] {
+		record := e.ledger.resources[key]
+		if !record.owned && e.owns(key, record) {
+			record.owned = true
+			e.ledger.put(key, record)
+			e.discoveryDirty = true
+		}
+	}
+}
+
 func (e *ExecutionInventory) reconcileOwnership() {
 	for key, record := range e.ledger.resources {
 		if !record.owned && e.owns(key, record) {
 			record.owned = true
-			e.ledger.resources[key] = record
+			e.ledger.put(key, record)
 			e.discoveryDirty = true
 		}
 	}
@@ -261,12 +344,15 @@ func (e *ExecutionInventory) Evidence(key K8sKey) (Evidence, bool) {
 	return record.discoveryEvidence(), record.observed
 }
 
+// FindEvidence returns discovery evidence for a kind; an empty name matches
+// every observed record of that kind and namespace.
 func (e *ExecutionInventory) FindEvidence(gvk schema.GroupVersionKind, namespace, name string) []Evidence {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var matches []Evidence
-	for key, record := range e.ledger.resources {
-		if key.GVK == gvk && key.Namespace == namespace && key.Name == name && record.observed {
+	for _, key := range e.ledger.byScope[K8sKey{GVK: gvk, Namespace: namespace}] {
+		record := e.ledger.resources[key]
+		if (name == "" || key.Name == name) && record.observed {
 			matches = append(matches, record.discoveryEvidence())
 		}
 	}
@@ -319,6 +405,9 @@ func (e *ExecutionInventory) inventoryLocked() Inventory {
 	gaps = append(gaps, e.ledger.discoveryErrors()...)
 	result := Inventory{}
 	for key, record := range e.ledger.resources {
+		if record.discoveryGap != "" {
+			gaps = append(gaps, fmt.Sprintf("unresolved discovery for %v: %s", key, record.discoveryGap))
+		}
 		if record.owned {
 			result.History = append(result.History, cleanupRecord(record))
 		} else if record.evidence.OriginUnknown {
@@ -345,8 +434,13 @@ func cleanupRecord(record resourceRecord) Record {
 }
 
 func (e *ExecutionInventory) hasBlockingSurvivorLocked() bool {
-	for _, record := range e.ledger.resources {
-		if record.owned && record.item.State != core.StateDeleted && cleanupRecord(record).blocksCleanupWait() {
+	for key := range e.ledger.ownedKeys {
+		record := e.ledger.resources[key]
+		if record.item.State == core.StateDeleted {
+			continue
+		}
+		// Mirrors cleanupRecord(record).blocksCleanupWait() without cloning.
+		if !strings.EqualFold(record.evidence.Labels[skipCleanupWaitLabel], "true") {
 			return true
 		}
 	}

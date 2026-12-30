@@ -830,6 +830,11 @@ func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest
 		return err
 	}
 	if rc.ExecutionID != "" {
+		// The caller's execution id: virtbench labels its workload
+		// namespaces with virtbench.portworx.com/run-id=<uuid> at creation
+		// (portworx/kubevirt-benchmark#36), and the harness's own created
+		// namespaces/snapshots carry storage-cert.openshift.io/execution-id
+		// via the templates. The tracker accepts either label.
 		args = append([]string{"--uuid", rc.ExecutionID}, removeArgument(args, "--uuid")...)
 	}
 	cmd := exec.CommandContext(ctx, binary, args...) // #nosec G204 -- arguments are assembled by the harness scenario.

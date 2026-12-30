@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,12 +16,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/config"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/discovery"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
@@ -28,6 +31,7 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	_ "github.com/openshift-storage-cert/storage-cert-harness/internal/tools/example"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
@@ -35,6 +39,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/metadata"
 )
 
 type provisionFunc func(context.Context, *core.RunCtx, *core.Bag, []core.TestRequirement) error
@@ -81,8 +86,12 @@ func TestWatchCollectionUsesExecutionOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	metaClient, err := metadata.NewForConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	factory := discovery.Factory{}
-	tracker := k8s.NewTracker(client, api.mapper, factory.Projector(), kube.ExecutionLabel, toolLabel)
+	tracker := k8s.NewTracker(client, metaClient, api.mapper, factory.Projector(), kube.ExecutionLabel, toolLabel)
 	execution, err := k8s.BeginExecution(ctx, tracker, id, []string{namespace}, factory, toolLabel, k8s.WorkloadDiscovery{})
 	if err != nil {
 		t.Fatal(err)
@@ -126,11 +135,18 @@ func TestWatchCollectionUsesExecutionOwnership(t *testing.T) {
 }
 
 func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
+	t.Run("complete coverage", func(t *testing.T) { testHarnessCleanup(t, false) })
+	t.Run("unverified coverage", func(t *testing.T) { testHarnessCleanup(t, true) })
+}
+
+func testHarnessCleanup(t *testing.T, forbidDiscovery bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	watchGate := make(chan struct{})
 	api := newKubeFixture(t, watchGate)
 	api.missingSnapshot = true
+	api.forbidAppsDiscovery = forbidDiscovery
 	work := t.TempDir()
 	api.pvRead = make(chan struct{}, 1)
 	attachmentName := fmt.Sprintf("csi-%x", sha256.Sum256([]byte("handle-astorage.examplenode-a")))
@@ -191,16 +207,16 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		})
 		return err
 	})
-	teardownStarted := make(chan struct{})
+	teardownStarted := make(chan *k8s.ExecutionInventory, 1)
 	tool.Teardown = teardownFunc(func(_ context.Context, run *core.RunCtx, _ *core.Bag) error {
 		if fixture.ns == nil || fixture.ns.GetName() != "run-"+run.ExecutionID {
 			return nil
 		}
-		close(teardownStarted)
 		api.publish(watch.Deleted, fixture.workload)
 		api.publish(watch.Deleted, fixture.claim)
 		api.publish(watch.Deleted, fixture.ns)
 		api.publish(watch.Deleted, fixture.pv)
+		teardownStarted <- run.Resources.(*k8s.ExecutionInventory)
 		return nil
 	})
 	registry.Register(tool)
@@ -224,7 +240,7 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	})
 	registry.Register(offline)
 	rc := &core.RunCtx{RunID: "typed-review", WorkDir: work, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	runner := orchestrator.Runner{OpenInventory: func(ctx context.Context, path string, logger *slog.Logger) (*k8s.Cluster, error) {
+	runner := orchestrator.Runner{OpenInventory: func(ctx context.Context, path string, logger *slog.Logger) (inventory.Cluster, error) {
 		cfg, err := kube.Config(path)
 		if err != nil {
 			return nil, err
@@ -262,34 +278,62 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 	}
 	close(watchGate)
 
+	var execution *k8s.ExecutionInventory
 	select {
-	case <-api.pvRead:
-	case <-ctx.Done():
-		t.Fatal("no named PV read:", ctx.Err())
-	}
-	select {
-	case <-teardownStarted:
+	case execution = <-teardownStarted:
 	case <-ctx.Done():
 		t.Fatal("fixture teardown did not run:", ctx.Err())
 	}
 	close(liveWaiting)
 	select {
-	case next := <-attempts:
-		t.Fatalf("%s started before the discovered attachment was deleted", next)
-	case <-time.After(250 * time.Millisecond):
-	}
-	select {
 	case <-offlineStarted:
 	case <-time.After(2 * time.Second):
 		t.Fatal("offline test did not start while the live test was waiting for cleanup")
 	}
-	api.publish(watch.Deleted, fixture.attachment)
+	terminating := fixture.attachment.DeepCopy()
+	deletedAt := metav1.Now()
+	terminating.SetDeletionTimestamp(&deletedAt)
+	for _, finalizers := range [][]string{{"inventory.test/hold"}, nil} {
+		terminating.SetFinalizers(finalizers)
+		api.publish(watch.Modified, terminating)
+		_, err := waitForInventory(ctx, execution, func(inventory k8s.Inventory) bool {
+			var blocking []k8s.Record
+			for _, record := range inventory.Survivors {
+				if !record.SkipCleanupWait {
+					blocking = append(blocking, record)
+				}
+			}
+			return len(blocking) == 1 && blocking[0].Item.Key.UID == terminating.GetUID() &&
+				blocking[0].Item.State == core.StateTerminating && slices.Equal(blocking[0].Item.Diagnostics, finalizers)
+		})
+		if err != nil {
+			t.Fatalf("attachment did not become the only pending deletion (finalizers=%v): %v", finalizers, err)
+		}
+		wait, cancelWait := context.WithTimeout(ctx, 100*time.Millisecond)
+		pending, err := execution.WaitClean(wait)
+		cancelWait()
+		if !errors.Is(err, context.DeadlineExceeded) || len(pending.NotDeleted) != 1 || pending.NotDeleted[0].UID != string(terminating.GetUID()) {
+			t.Fatalf("terminating attachment did not block cleanup (finalizers=%v): %+v, %v", finalizers, pending, err)
+		}
+		select {
+		case next := <-attempts:
+			t.Fatalf("%s started while attachment %s was pending deletion (finalizers=%v)", next, terminating.GetUID(), finalizers)
+		default:
+		}
+		t.Logf("attachment %s kept the next live execution blocked (finalizers=%v)", terminating.GetUID(), finalizers)
+	}
+	api.publish(watch.Deleted, terminating)
 
 	select {
 	case result := <-done:
 		if result.err != nil || result.report.Status != core.RunStatusComplete {
 			t.Fatalf("run failed: %s, %v, %+v", result.report.Status, result.err, result.report.Incidents)
 		}
+		wantStatus := core.CleanupStatusDeleted
+		if forbidDiscovery {
+			wantStatus = core.CleanupStatusUnverified
+		}
+		const gap = "mock API discovery forbidden"
 		var found bool
 		for _, cleanup := range result.report.Cleanup {
 			if cleanup.TR == "EX-002" {
@@ -297,9 +341,17 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 			}
 			if cleanup.ExecutionID == id {
 				found = true
-				if cleanup.Status != core.CleanupStatusDeleted || len(cleanup.NotDeleted) != 0 || len(cleanup.Unknown) != 0 {
+				if cleanup.Status != wantStatus || len(cleanup.NotDeleted) != 0 {
 					t.Fatalf("unexpected cleanup: %+v", cleanup)
 				}
+				if forbidDiscovery {
+					if len(cleanup.Unknown) != 1 || !strings.Contains(cleanup.Unknown[0], "discover apps/v1:") || !strings.Contains(cleanup.Unknown[0], gap) {
+						t.Fatalf("API discovery failure missing from report: %+v", cleanup)
+					}
+				} else if len(cleanup.Unknown) != 0 {
+					t.Fatalf("unexpected cleanup gaps: %+v", cleanup.Unknown)
+				}
+				t.Logf("after observed deletion: cleanup=%s, gaps=%v", cleanup.Status, cleanup.Unknown)
 				if len(cleanup.ExcludedFromWait) != 1 || cleanup.ExcludedFromWait[0].Resource.UID != "shared-uid" {
 					t.Fatalf("unexpected exclusions: %+v", cleanup.ExcludedFromWait)
 				}
@@ -307,6 +359,13 @@ func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("missing cleanup for %s: %+v", id, result.report.Cleanup)
+		}
+		warned := slices.ContainsFunc(result.report.Incidents, func(incident core.Incident) bool {
+			return incident.TR == "EX-006" && incident.Type == "cleanup" && incident.Severity == "warning" &&
+				!incident.BlocksCertification && strings.Contains(incident.Message, gap)
+		})
+		if warned != forbidDiscovery {
+			t.Fatalf("expected coverage warning=%t, got %+v", forbidDiscovery, result.report.Incidents)
 		}
 
 		select {
@@ -328,16 +387,24 @@ type fixtureEvent struct {
 }
 
 type kubeFixture struct {
-	mapper          meta.RESTMapper
-	config          string
-	watchGate       <-chan struct{}
-	missingSnapshot bool
-	pvRead          chan struct{}
+	mapper              meta.RESTMapper
+	config              string
+	watchGate           <-chan struct{}
+	missingSnapshot     bool
+	forbidAppsDiscovery bool
+	pvRead              chan struct{}
 
 	mu      sync.Mutex
 	items   map[types.UID]*unstructured.Unstructured
 	events  []fixtureEvent
 	changed chan struct{}
+
+	// Request accounting for the scale baseline; atomics, no lock needed.
+	reqList   atomic.Int64
+	reqGet    atomic.Int64
+	reqWatch  atomic.Int64
+	watchOpen atomic.Int64
+	watchPeak atomic.Int64
 }
 
 func newKubeFixture(t *testing.T, watchGate <-chan struct{}) *kubeFixture {
@@ -375,6 +442,10 @@ func (f *kubeFixture) publish(kind watch.EventType, item *unstructured.Unstructu
 	}
 	close(f.changed)
 	f.changed = make(chan struct{})
+}
+
+func (f *kubeFixture) requestStats() (list, get, watch, peak int64) {
+	return f.reqList.Load(), f.reqGet.Load(), f.reqWatch.Load(), f.watchPeak.Load()
 }
 
 func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
@@ -416,14 +487,21 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	matches := func(item *unstructured.Unstructured) bool {
-		return item.GroupVersionKind() == kind && item.GetNamespace() == namespace &&
+		nsMatch := namespace == "" || item.GetNamespace() == namespace
+		return item.GroupVersionKind() == kind && nsMatch &&
 			(name == "" || item.GetName() == name) && selector.Matches(fields.Set{"metadata.name": item.GetName()}) &&
 			labelSelector.Matches(labels.Set(item.GetLabels()))
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Query().Get("watch") == "true" {
-		f.serveWatch(w, r, matches)
+		f.reqWatch.Add(1)
+		f.serveWatch(w, r, matches, strings.Contains(r.Header.Get("Accept"), "as=PartialObjectMetadata"))
 		return
+	}
+	if name != "" {
+		f.reqGet.Add(1)
+	} else {
+		f.reqList.Add(1)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -459,6 +537,15 @@ func (f *kubeFixture) serveDiscovery(w http.ResponseWriter, parts []string) {
 	if parts[0] == "apis" {
 		group = parts[1]
 	}
+	if f.forbidAppsDiscovery && group == "apps" && version == "v1" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(metav1.Status{
+			TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Status"}, Status: metav1.StatusFailure,
+			Code: http.StatusForbidden, Reason: metav1.StatusReasonForbidden, Message: "mock API discovery forbidden",
+		})
+		return
+	}
 	kinds := map[string][]string{
 		"v1":                           {"Pod", "PersistentVolumeClaim", "ConfigMap", "Secret", "ServiceAccount"},
 		"kubevirt.io/v1":               {"VirtualMachine", "VirtualMachineInstance", "VirtualMachineInstanceMigration"},
@@ -484,33 +571,92 @@ func (f *kubeFixture) serveDiscovery(w http.ResponseWriter, parts []string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"apiVersion": "v1", "kind": "APIResourceList", "groupVersion": gv.String(), "resources": resources})
 }
 
-func (f *kubeFixture) serveWatch(w http.ResponseWriter, r *http.Request, matches func(*unstructured.Unstructured) bool) {
-	version, err := strconv.Atoi(r.URL.Query().Get("resourceVersion"))
-	if err != nil || version < 1 {
-		http.Error(w, "invalid resource version", http.StatusBadRequest)
-		return
+func (f *kubeFixture) serveWatch(w http.ResponseWriter, r *http.Request, matches func(*unstructured.Unstructured) bool, metadataRequested bool) {
+	// A metadata watch must carry PartialObjectMetadata envelopes, like the
+	// real apiserver does; full-object watches stream the whole item.
+	envelope := func(kind watch.EventType, item *unstructured.Unstructured) map[string]any {
+		object := any(item)
+		if metadataRequested {
+			object = map[string]any{
+				"apiVersion": "meta.k8s.io/v1", "kind": "PartialObjectMetadata",
+				"metadata": item.Object["metadata"],
+			}
+		}
+		return map[string]any{"type": kind, "object": object}
 	}
+	bookmark := func(rv string) map[string]any {
+		object := map[string]any{"metadata": map[string]any{
+			"resourceVersion": rv,
+			"annotations":     map[string]string{"k8s.io/initial-events-end": "true"},
+		}}
+		if metadataRequested {
+			object["apiVersion"] = "meta.k8s.io/v1"
+			object["kind"] = "PartialObjectMetadata"
+		}
+		return map[string]any{"type": "BOOKMARK", "object": object}
+	}
+	query := r.URL.Query()
+	rawVersion := query.Get("resourceVersion")
+	sendInitial := query.Get("sendInitialEvents") == "true"
+	version, err := strconv.Atoi(rawVersion)
+	if err != nil || version < 1 {
+		if !(sendInitial && (rawVersion == "" || rawVersion == "0")) {
+			http.Error(w, "invalid resource version", http.StatusBadRequest)
+			return
+		}
+		version = 1
+	}
+	if open := f.watchOpen.Add(1); open > f.watchPeak.Load() {
+		for {
+			peak := f.watchPeak.Load()
+			if open <= peak || f.watchPeak.CompareAndSwap(peak, open) {
+				break
+			}
+		}
+	}
+	defer f.watchOpen.Add(-1)
 	flush := w.(http.Flusher)
 	flush.Flush()
+	cursor := version - 1
+	encode := func(events []fixtureEvent) bool {
+		for _, event := range events {
+			if matches(event.item) {
+				if err := json.NewEncoder(w).Encode(envelope(event.kind, event.item)); err != nil {
+					return false
+				}
+				flush.Flush()
+			}
+		}
+		return true
+	}
+	if sendInitial {
+		// Like the real apiserver, the initial snapshot streams immediately;
+		// the fixture's watch gate applies only to the live phase below.
+		f.mu.Lock()
+		events := append([]fixtureEvent(nil), f.events[cursor:]...)
+		cursor = len(f.events)
+		f.mu.Unlock()
+		if !encode(events) {
+			return
+		}
+		if err := json.NewEncoder(w).Encode(bookmark(strconv.Itoa(cursor + 1))); err != nil {
+			return
+		}
+		flush.Flush()
+	}
 	select {
 	case <-r.Context().Done():
 		return
 	case <-f.watchGate:
 	}
-	cursor := version - 1
 	for {
 		f.mu.Lock()
 		events := append([]fixtureEvent(nil), f.events[cursor:]...)
 		cursor = len(f.events)
 		changed := f.changed
 		f.mu.Unlock()
-		for _, event := range events {
-			if matches(event.item) {
-				if err := json.NewEncoder(w).Encode(map[string]any{"type": event.kind, "object": event.item}); err != nil {
-					return
-				}
-				flush.Flush()
-			}
+		if !encode(events) {
+			return
 		}
 		select {
 		case <-r.Context().Done():
