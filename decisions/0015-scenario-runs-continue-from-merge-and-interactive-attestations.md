@@ -1,6 +1,6 @@
 # 0015. Scenario runs, continue-from merge, and interactive attestations
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-09-07
 
 ## Context
@@ -53,3 +53,7 @@ claims remain unobservable, ungraded, and not cross-checked.
 A standalone merge command for independently produced reports is deferred; the
 merge function remains reusable. Catalog-driven attestation questions need KB
 schema/data changes and are also deferred.
+
+> **Accepted 2026-12-28:** shipped in harness v0.1.111 — `--scenario`, `--continue-from`, `report.Merge` and the `attest` command ship in `cmd/harness`. Status
+> aligned with practice during the 2026-12 documentation revival; the decision
+> text is unchanged.

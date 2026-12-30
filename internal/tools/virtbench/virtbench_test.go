@@ -382,7 +382,7 @@ esac
 
 // TestScenarioEvaluatorNativeFail: a native failure (not every VM succeeded)
 // fails the TR on its own line and short-circuits SLA grading — the one piece of
-// virtbench-specific scoring that survives ADR-0013 (measurability is now data).
+// virtbench-specific scoring that survives ADR-0023 (measurability is now data).
 func TestScenarioEvaluatorNativeFail(t *testing.T) {
 	ev := scenarioEvaluator{}
 	tr := core.TestRequirement{ID: "TR-STOR-001", AutomationTool: "virtbench disk-ops",

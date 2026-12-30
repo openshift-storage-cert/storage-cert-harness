@@ -1,6 +1,7 @@
-// Package kube will hold the shared Kubernetes client helpers (client-go) used
-// by image-based Runners and Provisioners. It is a stub today — the harness
-// skeleton runs the example tool with no live cluster. See decisions/0003.
+// Package kube will hold the shared Kubernetes client helpers (client-go) for
+// a possible future in-cluster execution mode (decisions/0024). It is a stub
+// today — production integrations execute host binaries from PATH, so nothing
+// in the core depends on it.
 package kube
 
 // Client is a placeholder for the shared cluster client. Provisioners and

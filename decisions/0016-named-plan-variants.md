@@ -1,6 +1,6 @@
 # 0016. Named plan variants
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-09-08
 
 ## Context
@@ -49,3 +49,7 @@ Automatic parameter matrices, catalog variants, and changing threshold semantics
 - [Test plans](0005-test-plans-and-backend-config.md)
 - [KB contract](0006-adopt-kb-export-v2-contract.md)
 - [Scoped setup](0009-scoped-setup-run-group-individual.md)
+
+> **Accepted 2026-12-28:** shipped in harness v0.1.111 — plan `variants:` resolve through `internal/plan` and `orchestrator.ResolveExecutions`. Status
+> aligned with practice during the 2026-12 documentation revival; the decision
+> text is unchanged.

@@ -1,6 +1,6 @@
 # 0004. SLA threshold secret handling: encrypted-in-repo, shared symmetric key
 
-- **Status:** Accepted (mechanism deferred)
+- **Status:** Superseded by [ADR-0017](0017-thresholds-are-publicly-accessible.md)
 - **Date:** 2026-08-23
 
 > Historical decision. ADR-0017 establishes that SLA thresholds are public and

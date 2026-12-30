@@ -278,7 +278,7 @@ func init() {
 // fails the TR on its own line and skips SLA grading (an average over an
 // incomplete run is meaningless). Measurability is data — the catalog's
 // measured_by — so the generic grader
-// (grader.GradeSLAs) handles skips and when-scoped bar selection (ADR-0013).
+// (grader.GradeSLAs) handles skips and when-scoped bar selection (ADR-0023).
 type scenarioEvaluator struct{ sc Scenario }
 
 func (e scenarioEvaluator) Evaluate(_ context.Context, tr core.TestRequirement, res core.TestResult) ([]core.Verdict, error) {

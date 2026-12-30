@@ -1,38 +1,62 @@
 ---
 type: test-plan
-title: tr-stor-006-pvc-density-smoke
+title: TR-STOR-006 smoke run
 description: >-
-  Fast TR-STOR-006 smoke — 5 PVC/pod pairs, 256Mi. Live on cluster.
-tags: [plan, TR-STOR-006, smoke]
-resource: plans/tr-stor-006-pvc-density-smoke.yaml
-timestamp: 2026-08-26T12:00:00Z
+  Wiring smoke for TR-STOR-006 at minimal scale — not certifiable: the SLA
+  bar skips below 1000 iterations.
+tags: [plan, TR-STOR-006, pvc-density, smoke]
+timestamp: 2026-12-28T00:00:00Z
 ---
 
-# Plan: tr-stor-006-pvc-density-smoke
+# TR-STOR-006 Smoke Run
 
-Source: `plans/tr-stor-006-pvc-density-smoke.yaml`
+Wiring smoke at minimal scale — **not certifiable**: the
+`pvc_bind_latency@p99 ≤ 30 s` bar skips below 1000 iterations (the
+`pvc-1000-bound` check still grades at smoke scale; a skipped bar alone
+blocks certification).
 
-## Intent
+**No `plans/tr-stor-006-*.yaml` ships any more, and
+`make run-tr-stor-006` no longer works** (its plan file was removed); do not
+use it. Smoke scale comes from a local plan override.
 
-Quick validation of the [kube-burner-ocp](../adapters/kube-burner-ocp.md) adapter
-and [pvc-density](../workloads/pvc-density.md) on a live cluster.
+Local plan file (never commit site backends):
 
-## Configuration
+```yaml
+schema_version: "1"
+name: tr-stor-006-smoke
+backend: <your-backend>
+concurrency: 1
+select:
+  ids: [TR-STOR-006]
+overrides:
+  TR-STOR-006:
+    workload: pvc-density
+    iterations: 3
+    claim_size: 256Mi
+```
 
-| Key | Value |
-|-----|-------|
-| `backend` | `ontap-san` |
-| `select.ids` | `TR-STOR-006` |
+`claim_size: 256Mi` is optional — it only reduces load; the catalog default
+is `1Gi`. (The shipped `harness-smoke-plan.yaml` uses the same smoke scale.)
 
-## TR overrides
+Run:
 
-| Param | Value |
-|-------|-------|
-| `workload` | `pvc-density` |
-| `iterations` | `5` |
-| `claim_size` | `256Mi` |
+```bash
+bin/harness preflight --catalog catalog.json \
+  --plan tr-stor-006-smoke.yaml --backends backends.local.yaml
+bin/harness run --catalog catalog.json --thresholds thresholds.json \
+  --plan tr-stor-006-smoke.yaml --backends backends.local.yaml \
+  --workdir ./out --output ./out -v
+```
+
+A clean smoke run proves wiring only — the report will show the bar
+skipped, so it is not certifiable. CI's smoke job grades against
+`ci/config/smoke/thresholds-smoke.json`, which adds a smoke-scope bar
+(`pvc_bind_latency ≤ 120 s` at `iterations: 3`); the local commands above
+use the root `thresholds.json`. See the
+[playbook](../playbooks/run-live-pvc-density.md) for backend setup.
 
 ## Related
 
-- Full plan: [tr-stor-006-pvc-density](tr-stor-006-pvc-density.md)
-- Pipeline: [kube-burner-ocp stages](../pipeline/kube-burner-ocp-stages.md)
+- TR: [TR-STOR-006](../test-requirements/TR-STOR-006.md)
+- Certification scale: [full-scale run](tr-stor-006-pvc-density.md)
+- Failure paths: [negative testing](tr-stor-006-negative-plans.md)

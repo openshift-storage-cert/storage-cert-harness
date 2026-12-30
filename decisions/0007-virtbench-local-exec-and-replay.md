@@ -49,3 +49,14 @@ shared setup and cleanup. Threshold publication is governed by ADR-0017.
 
 Related: [ECOPROJECT-5331](https://redhat.atlassian.net/browse/ECOPROJECT-5331),
 [ADR-0006](0006-adopt-kb-export-v2-contract.md).
+
+## Implementation note (2026-12-28)
+
+Local execution is no longer a virtbench-only exception: every production
+integration executes host binaries from `PATH` (see
+[ADR-0024](0024-tools-execute-as-host-binaries.md)). Replay remains supported.
+"Registry keys exactly match `automation_tool`" now has a documented fallback:
+resolution tries an exact registry-name match first, then the integration
+whose `Provides` contains the TR id, because catalog `automation_tool` values
+may carry workload qualifiers (see
+[ADR-0023](0023-kb-contract-descriptors-bars-param-specs.md)).

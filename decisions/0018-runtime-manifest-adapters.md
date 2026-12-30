@@ -1,6 +1,6 @@
 # 0018. Runtime manifest adapters
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-29
 
 ## Context
@@ -61,3 +61,7 @@ no staging IO.
 KB storage setup is harness-owned and uses the shared Go renderer with templates
 under `templates/shared/setup/`. Runtime YAML decoding uses
 `manifest.Documents`; typed JSON API requests use standard JSON encoding.
+
+> **Accepted 2026-12-28:** shipped in harness v0.1.111 — `internal/manifest` renderer and `internal/tools/virtbench/templates/`. Status
+> aligned with practice during the 2026-12 documentation revival; the decision
+> text is unchanged.

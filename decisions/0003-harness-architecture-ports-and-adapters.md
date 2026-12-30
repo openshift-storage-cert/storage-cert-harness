@@ -62,3 +62,15 @@ cluster and registry access; new integrations require rebuilding the harness.
 Out-of-process/gRPC plugins and disconnected registry mirroring are deferred.
 KB exporter internals and container publishing are separate concerns; see
 [ADR-0011](0011-harness-ships-as-container-image.md) for delivery.
+
+## Implementation note (2026-12-28)
+
+"Released tool images: runners launch overridable upstream images as Kubernetes
+Jobs/Pods" is historical. No production integration sets `Image` today (only
+the `example` reference tool does): kube-burner, kube-burner-ocp and virtbench
+all execute host binaries from `PATH`, and the
+published harness image receives its tool payload from the digest-pinned
+`harness-builder` base. See
+[ADR-0024](0024-tools-execute-as-host-binaries.md). Ports-and-adapters, the
+stage contracts, `Bag`, scheduling and pluggable grading are unchanged and
+remain the architecture in force.

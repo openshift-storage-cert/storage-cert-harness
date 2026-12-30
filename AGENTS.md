@@ -115,11 +115,22 @@ in `init()`, add a golden test, and blank-import the package in
 
 Architectural decisions go in `decisions/NNNN-title.md` using `template.md`.
 Propose → review via PR → mark Accepted. Current: 0001 Go, 0002 repo+SDLC,
-0003 architecture, 0004 secret handling, 0005 test plans + backend config,
-0006 KB export v2.0 two-file contract, 0007 virtbench local-exec + replay mode,
-0008 multi-scenario tool table + unit-normalized grading, 0009 scoped setup
-(run/group/individual), 0010 CI scripts (GitHub Actions + pre-commit),
-0011 harness ships as a container image (Quay), 0012 kube-burner generic
-config + snapshot tool, 0013 virtbench node-drain / VM-evacuation (TR-VIRT-008),
-0014 report model + exporters, 0015 continue-from-merge + attestations,
-0016 named plan variants, 0017 thresholds are public (supersedes 0004).
+0003 architecture, 0004 secret handling (superseded by 0017), 0005 test
+plans + backend config, 0006 KB export v2.0 two-file contract, 0007 virtbench
+local-exec + replay mode, 0008 multi-scenario tool table +
+unit-normalized grading, 0009 scoped setup (run/group/individual), 0010 CI
+scripts (GitHub Actions + pre-commit), 0011 harness ships as a container
+image (Quay), 0012 kube-burner generic config + snapshot tool
+(TR-VIRT-010/027), 0013 virtbench node-drain / VM-evacuation, 0014 report
+model + exporters, 0015 continue-from-merge + attestations, 0016 named plan
+variants, 0017 thresholds are public (supersedes 0004), 0018 runtime
+manifest adapters, 0019 shared execution identity, 0020 Checkup JUnit
+profile, 0021 builder-owned runtime tool dependencies, 0022 granular
+preflight failure blocking, 0023 KB contract descriptors/bars/param-specs,
+0024 host-binary tool execution, 0025 run lifecycle + checkpoint/recovery.
+
+Numbering note: `decisions/0022` on main is granular preflight blocking. The
+in-flight ECOPROJECT-5642 execution-inventory record (branch-local
+`0022-execution-object-inventory.md` on the `ecoproject-5642-*` branches) must
+take the next free number (≥0026, or ≥0028 if 0026/0027 were written) when it
+merges.

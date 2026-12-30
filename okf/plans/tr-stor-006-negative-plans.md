@@ -1,44 +1,38 @@
 ---
 type: test-plan
-title: TR-STOR-006 negative plans
+title: TR-STOR-006 negative testing
 description: >-
-  Harness plans that use non-existent storage classes so PVCs never bind; harness
-  must report non-pass verdict.
+  How TR-STOR-006 failure paths manifest — the old negative plan YAMLs are
+  gone; failure behavior is verified through preflight, backend errors and
+  the parser's fail fixture.
 tags: [plan, negative-test, TR-STOR-006]
-timestamp: 2026-08-26T12:00:00Z
+timestamp: 2026-12-28T00:00:00Z
 ---
 
-# Negative Test Plans
+# Negative Testing (TR-STOR-006)
 
-Two plans verify failure paths when storage class is invalid.
+The shipped `tr-stor-006-pvc-density-negative*.yaml` plans were removed.
+The three distinct failure paths today:
 
-## tr-stor-006-pvc-density-negative
+1. **Unknown backend name** — the run refuses to start (`backend %q not found
+   in %s`) before any cluster call.
+2. **Nonexistent storage class** — preflight's storage-class check (cached
+   via `CheckOnce`) fails for the TRs that need it; kube-burner itself would
+   time out waiting for PVCs to bind.
+3. **Failed/timed-out job** — `jobSummary.json` rows carry
+   `passed: false` + `executionErrors`, native grades fail, `jobs_passed`
+   fails, and the report is not certifiable.
 
-Source: `plans/tr-stor-006-pvc-density-negative.yaml`
+Parser behavior for path 3 is golden-tested with the fail fixture
+(`internal/tools/kubeburnerocp/testdata/pvc-density-results/jobSummary-fail.json`):
 
-| Field | Value |
-|-------|-------|
-| `backend` | `no-such-sc` |
-| `iterations` | `3` |
-| `claim_size` | `256Mi` |
-| `timeout` | `3m` |
-
-PVCs cannot bind → kube-burner times out → `jobSummary.passed: false`.
-
-## tr-stor-006-pvc-density-negative2
-
-Source: `plans/tr-stor-006-pvc-density-negative2.yaml`
-
-| Field | Value |
-|-------|-------|
-| `backend` | `typo-sc` (maps to typo'd class `ontap-sann`) |
-| `iterations` | `3` |
-| `timeout` | `2m` |
-
-## Expected harness behavior
-
-- Native outcome: **fail** (`jobs_passed` check fails)
-- `executionErrors` example: `timed out waiting for actions to be completed`
+```json
+{
+  "passed": false,
+  "executionErrors": "timed out waiting for actions to be completed",
+  "workloadFlags": { "storageClassName": "harness-nonexistent-sc" }
+}
+```
 
 ## Related
 

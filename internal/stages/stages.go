@@ -34,8 +34,9 @@ type Provisioner interface {
 	Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) error
 }
 
-// Runner drives the tool to execute the TRs (typically by launching the tool's
-// released container image as a Job/Pod).
+// Runner drives the tool to execute the TRs. Production integrations execute
+// host binaries from PATH (decisions/0024); the packaged harness image
+// provides them.
 type Runner interface {
 	Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (RunHandle, error)
 }
@@ -65,9 +66,9 @@ type Evaluator interface {
 }
 
 // ToolIntegration binds a named set of stage adapters into one pluggable tool.
-// Any field may reuse a shared/generic adapter. Image is the tool's released
-// container image (overridable); we run that image rather than compiling the
-// tool into the harness. See decisions/0003.
+// Any field may reuse a shared/generic adapter. Image is informational only —
+// production integrations leave it empty and execute host binaries from PATH
+// (decisions/0024); the packaged harness image provides them.
 type ToolIntegration struct {
 	Name                string
 	Image               string

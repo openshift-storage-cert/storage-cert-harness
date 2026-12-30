@@ -1,41 +1,57 @@
 ---
-type: plan
-title: tr-virt-019-parallel-vm-lifecycle-smoke
+type: test-plan
+title: TR-VIRT-019 smoke run
 description: >-
-  Smoke run of TR-VIRT-019: 3 VMs, 1 DataVolume each, 1 iteration — verifies the
-  full virt-parallel pipeline at smoke scale, including live migration.
-tags: [tr-virt-019, virt-parallel, smoke, vm, lifecycle]
-resource: plans/tr-virt-019-parallel-vm-lifecycle-smoke.yaml
-timestamp: 2026-09-03T00:00:00Z
+  TR-VIRT-019 wiring smoke — lives in the shipped harness-smoke-plan.yaml; a
+  clean run is not certifiable at smoke scale.
+tags: [plan, TR-VIRT-019, virt-parallel, smoke]
+timestamp: 2026-12-28T00:00:00Z
 ---
 
-# tr-virt-019-parallel-vm-lifecycle-smoke Plan
+# TR-VIRT-019 Smoke Run
 
-Smoke run of [TR-VIRT-019](../test-requirements/TR-VIRT-019.md) via
-[virt-parallel](../workloads/virt-parallel.md). Exercises the full lifecycle
-pipeline (create, resize, restart, snapshot, migrate, delete) at minimal scale
-to confirm end-to-end wiring before a progressive run.
+The TR-VIRT-019 smoke lives in the shipped `plans/harness-smoke-plan.yaml`
+(used by `make run-harness-smoke`); no dedicated smoke plan ships. Its
+TR-VIRT-019 override:
 
-## Key parameters
+```yaml
+TR-VIRT-019:
+  workload: virt-parallel
+  vms: 3
+  initial_vms: 3
+  increment: 0
+  data_volume_count: 1
+  max_iterations: 1
+  namespace: harness-smoke-virt-019
+  timeout: 20m
+  skip_migration_job: false
+```
 
-| Param | Value | Notes |
-|-------|-------|-------|
-| `vms` | 3 | smoke/catalog VM count |
-| `initial_vms` | 3 | must match `vms` |
-| `increment` | 0 | no scale-up |
-| `data_volume_count` | 1 | minimal DVs |
-| `max_iterations` | 1 | single iteration |
-| `skip_migration_job` | `false` | migration is required for TR-VIRT-019 |
+Expected outcome at smoke scale: a clean run grades the lifecycle evidence
+at 3 VMs but **skips** `parallel-lifecycle-20` and the `vms=20` timing bar —
+the run is not certifiable. Migration stays enabled
+(`skip_migration_job: false`); every `skip_*_job` must be absent or `false`.
 
-## Run
+CI's smoke job grades against `ci/config/smoke/thresholds-smoke.json`, which
+adds a smoke-scope bar (`lifecycle_completion_time ≤ 25 min` at `vms: 3`);
+the generic invocation below uses the root `thresholds.json`.
+
+Run via the shipped smoke plan:
 
 ```bash
-KUBECONFIG=~/.kube/config bin/harness run \
-  --catalog examples/catalog.tr-virt-019.json \
-  --thresholds thresholds.tr-virt-019.json \
-  --plan plans/tr-virt-019-parallel-vm-lifecycle-smoke.yaml \
-  --backends backends.yaml \
+make run-harness-smoke KUBECONFIG=~/kubeconfig
+```
+
+or the generic invocation:
+
+```bash
+bin/harness run --catalog catalog.json --thresholds thresholds.json \
+  --plan plans/harness-smoke-plan.yaml --backends backends.local.yaml \
   --workdir ./out --output ./out -v
 ```
 
-For the full progressive run see [tr-virt-019-parallel-vm-lifecycle](tr-virt-019-parallel-vm-lifecycle.md).
+## Related
+
+- TR: [TR-VIRT-019](../test-requirements/TR-VIRT-019.md)
+- Workload: [virt-parallel](../workloads/virt-parallel.md)
+- Certification scale: [bounded progressive + certification scale](tr-virt-019-parallel-vm-lifecycle.md)

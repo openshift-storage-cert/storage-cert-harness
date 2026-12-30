@@ -1,6 +1,6 @@
 # 0012. TR-VIRT-010 VM snapshot test with kube-burner
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-08-31
 
 ## Context
@@ -45,3 +45,21 @@ Related: [ADR-0003](0003-harness-architecture-ports-and-adapters.md),
 [ADR-0017](0017-thresholds-are-publicly-accessible.md),
 [ADR-0006](0006-adopt-kb-export-v2-contract.md),
 [ADR-0008](0008-scenario-table-and-unit-normalization.md).
+
+> **Accepted 2026-12-28:** shipped in harness v0.1.111 — `internal/tools/kubeburner` provides TR-VIRT-010 and TR-VIRT-027 with golden-tested parsing. Status
+> aligned with practice during the 2026-12 documentation revival; the decision
+> text is unchanged.
+
+## Implementation note (2026-12-28)
+
+The integration provides **TR-VIRT-010 and TR-VIRT-027** ("snapshot depth per
+volume"): `internal/tools/kubeburner` registers both, and
+`internal/tools/kubeburner/params.go` distinguishes total snapshot count from
+one-volume depth (TR-VIRT-027 requires `replicas=1`). Execution uses the host
+`kube-burner` binary from `PATH`, not a released image Job (see
+[ADR-0024](0024-tools-execute-as-host-binaries.md)). StorageClass handling
+grew beyond "take the class from the selected backend": preflight resolves a
+snapshot-compatible class (explicit config → profile selection → unique driver
+default), and provisioning may generate a StorageClass and patch its
+snapshot-class profile (`internal/clustercheck/snapshot.go`,
+`internal/tools/kubeburner/storage.go`).

@@ -15,7 +15,7 @@ import (
 const SupportedSchemaVersion = "2.0"
 
 // TR is one thresholds per-TR record. Bars may be when-scoped (multiple per
-// metric, disjoint). Post-ADR-0013 thresholds carries no checks (they moved to
+// metric, disjoint). Post-ADR-0023 thresholds carries no checks (they moved to
 // the catalog). List order is preserved.
 type TR struct {
 	ID  string     `json:"id"`

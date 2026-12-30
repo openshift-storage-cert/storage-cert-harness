@@ -52,3 +52,16 @@ smoke remain separate follow-ups.
 Related: [ADR-0010](0010-ci-scripts-and-multi-host.md),
 [ADR-0017](0017-thresholds-are-publicly-accessible.md),
 [ECOPROJECT-5274](https://redhat.atlassian.net/browse/ECOPROJECT-5274).
+
+## Implementation note (2026-12-28)
+
+The registry is `quay.io/virtarraycert/storage-cert-harness`
+(`ci/config/images.env`, `QUAY_IMAGE`), not the `eco-special-projects` org
+named above. Publication builds versioned architecture refs plus
+`version`/`main`/`latest` manifests (`ci/scripts/image-push.sh`). Live
+cluster smoke no longer runs from this repository: the in-repo
+`ci-live-smoke.yml` workflow was removed on 2026-12-27 and shared-cluster
+smoke is delegated to `storage-cert-harness-release-automation` (developer-
+local and Quay smoke entrypoints remain). The "multi-architecture manifests
+… live cluster smoke remain separate follow-ups" sentence is historical on
+both counts.

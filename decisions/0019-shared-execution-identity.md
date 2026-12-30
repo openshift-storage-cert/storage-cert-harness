@@ -1,6 +1,6 @@
 # 0019. Shared execution identity
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-15
 
 ## Context
@@ -39,3 +39,7 @@ and [ADR-0016](0016-named-plan-variants.md).
 Consumers must preserve the tuple when crossing scenario boundaries and extend it
 when identifying individual verdicts or measurements. Single-run consumers can
 omit the implicit scenario only within that scope.
+
+> **Accepted 2026-12-28:** shipped in harness v0.1.111 — `core.ExecutionKey` is used across resume, merge and storage selection. Status
+> aligned with practice during the 2026-12 documentation revival; the decision
+> text is unchanged.

@@ -1,53 +1,51 @@
 ---
 type: test-plan
-title: tr-stor-006-pvc-density
+title: TR-STOR-006 full-scale run
 description: >-
-  Full TR-STOR-006 pvc-density plan — 20 PVC/pod pairs, 256Mi claims, ontap-san
-  backend. SLA bars to-be-validated.
-tags: [plan, TR-STOR-006, pvc-density, ontap-san]
-resource: plans/tr-stor-006-pvc-density.yaml
-timestamp: 2026-08-26T12:00:00Z
+  How to run TR-STOR-006 at its certification scope (1000 PVCs) — no dedicated
+  plan ships; use the catalog defaults or a local plan file.
+tags: [plan, TR-STOR-006, pvc-density]
+timestamp: 2026-12-28T00:00:00Z
 ---
 
-# Plan: tr-stor-006-pvc-density
+# TR-STOR-006 Full-Scale Run
 
-Source: `plans/tr-stor-006-pvc-density.yaml`
+**No `plans/tr-stor-006-*.yaml` ships any more.** Certification scope comes
+from the catalog: `iterations: 1000` (required, default), `claim_size: 1Gi`
+(default). The SLA bar (`pvc_bind_latency@p99 ≤ 30 s`) applies exactly at
+that scope; the `pvc-1000-bound` check grades at any scale.
 
-## Intent
+Local plan file (never commit site backends):
 
-TR-STOR-006 pvc-density as authored in the KB: high-density PVC provisioning.
-**Do not invent thresholds** — KB `sla: []` until partner bars exist in
-`thresholds.json`.
+```yaml
+schema_version: "1"
+name: tr-stor-006-full
+backend: <your-backend>
+concurrency: 1
+select:
+  ids: [TR-STOR-006]
+overrides:
+  TR-STOR-006:
+    workload: pvc-density
+    iterations: 1000
+    claim_size: 1Gi
+```
 
-## Configuration
-
-| Key | Value |
-|-----|-------|
-| `schema_version` | `"1"` |
-| `name` | `tr-stor-006-pvc-density` |
-| `concurrency` | `1` |
-| `backend` | `ontap-san` |
-| `select.ids` | `TR-STOR-006` |
-
-## TR overrides (`TR-STOR-006`)
-
-| Param | Value |
-|-------|-------|
-| `workload` | `pvc-density` |
-| `iterations` | `20` |
-| `claim_size` | `256Mi` |
-
-## Run example
+Run:
 
 ```bash
-bin/harness run \
-  --catalog examples/catalog.tr-stor-006.json \
-  --thresholds examples/thresholds.example.json \
-  --plan plans/tr-stor-006-pvc-density.yaml \
-  --backends examples/backends.example.yaml
+bin/harness preflight --catalog catalog.json \
+  --plan tr-stor-006-full.yaml --backends backends.local.yaml
+bin/harness run --catalog catalog.json --thresholds thresholds.json \
+  --plan tr-stor-006-full.yaml --backends backends.local.yaml \
+  --workdir ./out --output ./out -v
 ```
+
+The run is certifiable only if both the 1000-scoped bar and the check pass.
+See the [playbook](../playbooks/run-live-pvc-density.md) for backend setup.
 
 ## Related
 
 - TR: [TR-STOR-006](../test-requirements/TR-STOR-006.md)
-- Smaller run: [tr-stor-006-pvc-density-smoke](tr-stor-006-pvc-density-smoke.md)
+- Smaller run: [smoke](tr-stor-006-pvc-density-smoke.md)
+- Failure paths: [negative testing](tr-stor-006-negative-plans.md)

@@ -36,3 +36,13 @@ versions, and build tooling are implementation choices. Container delivery is
 covered by [ADR-0011](0011-harness-ships-as-container-image.md).
 
 Related: [ECOPROJECT-5328](https://redhat.atlassian.net/browse/ECOPROJECT-5328).
+
+## Implementation note (2026-12-28)
+
+The in-process `client-go` cluster access described above was never
+implemented. Cluster access goes through `kubectl`/`oc` CLI discovery in
+`internal/clustercheck`; the only direct `k8s.io` dependency in `go.mod` is
+`k8s.io/apimachinery` (klog/v2 and utils are indirect; no client-go). Tool
+execution also left the image-Job model — see
+[ADR-0024](0024-tools-execute-as-host-binaries.md). The choice of Go itself is
+unchanged.

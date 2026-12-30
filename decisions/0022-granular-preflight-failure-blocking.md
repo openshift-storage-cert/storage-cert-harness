@@ -1,7 +1,7 @@
 # 0022. Granular preflight failure blocking
 
 - **Status:** Accepted
-- **Date:** 2026-12-08
+- **Date:** 2026-11-22
 
 ## Context
 

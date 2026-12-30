@@ -176,7 +176,7 @@ const (
 	CheckManual     = "manual"
 )
 
-// SLA is one quantitative gate within a TR. Post-ADR-0013 it serves two roles,
+// SLA is one quantitative gate within a TR. Post-ADR-0023 it serves two roles,
 // distinguished by which fields are set:
 //
 //   - a catalog **descriptor** (catalog.json sla[]): Metric, Type, Unit,
@@ -187,7 +187,7 @@ const (
 //
 // A TR carries its descriptors in SLAs and its bars in Bars; the grader pairs a
 // descriptor with the one bar whose When ⊆ run params. Value is a pointer so a
-// null bar is distinguishable from 0. See decisions/0006 and 0013.
+// null bar is distinguishable from 0. See decisions/0006 and 0023.
 type SLA struct {
 	Metric     string         `json:"metric"`
 	Type       string         `json:"type,omitempty"`     // latency|throughput|duration|count|ratio
@@ -202,7 +202,7 @@ type SLA struct {
 
 // ParamSpec is the catalog-declared spec for one run parameter: whether a run
 // must supply it and the KB-owned default. A required param with no default MUST
-// be provided by a plan override (preflight error otherwise). See decisions/0013.
+// be provided by a plan override (preflight error otherwise). See decisions/0023.
 type ParamSpec struct {
 	Required bool `json:"required,omitempty"`
 	Default  any  `json:"default,omitempty"`
@@ -239,11 +239,11 @@ type TestRequirement struct {
 	ChecksCount    int     `json:"checks_count,omitempty"`
 	SLAs           []SLA   `json:"sla,omitempty"`    // catalog metric descriptors
 	Bars           []SLA   `json:"-"`                // public grading bars joined at run time
-	Checks         []Check `json:"checks,omitempty"` // catalog check descriptors (ADR-0013)
+	Checks         []Check `json:"checks,omitempty"` // catalog check descriptors (ADR-0023)
 
 	// ParamSpec is the catalog-declared param spec (required/default) per name.
 	// Resolved run values live in Params (catalog defaults merged with plan
-	// overrides). See decisions/0013.
+	// overrides). See decisions/0023.
 	ParamSpec map[string]ParamSpec `json:"-"`
 
 	// Params are the resolved per-TR tool params: catalog defaults overlaid with a

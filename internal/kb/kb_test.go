@@ -17,7 +17,7 @@ func TestJoinMergesAndSorts(t *testing.T) {
 		SchemaVersion: "2.0",
 		Provenance:    prov("abc123"),
 		TestRequirements: []catalog.TR{
-			// TR-2 carries its check descriptors in the catalog (ADR-0013).
+			// TR-2 carries its check descriptors in the catalog (ADR-0023).
 			{ID: "TR-2", Title: "second", PartnerLevel: 2, AutomationTool: "fio",
 				Checks: []core.Check{{ID: "c1", Kind: core.CheckCapability}}},
 			// TR-1 carries its metric descriptor (no number) in the catalog.

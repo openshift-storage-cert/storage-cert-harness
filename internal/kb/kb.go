@@ -86,7 +86,7 @@ func trFromCatalog(c catalog.TR) core.TestRequirement {
 
 // descriptors returns the catalog SLA metric descriptors with measured_by
 // defaulted: absent ⇒ [automation_tool] (the TR's own tool measures it); an
-// explicit [] is kept (nothing measures it yet). See decisions/0013.
+// explicit [] is kept (nothing measures it yet). See decisions/0023.
 func descriptors(c catalog.TR) []core.SLA {
 	if len(c.SLA) == 0 {
 		return nil
