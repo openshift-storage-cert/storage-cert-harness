@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -50,7 +51,9 @@ type DiscoveryResult struct {
 type ExecutionInventory struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
+	id            string
 	tracker       *K8sTracker
+	logger        *slog.Logger
 	inbox         chan func(*executionLoop)
 	discoveryJobs chan inventoryJob
 	lifecycleJobs chan inventoryJob
@@ -70,7 +73,6 @@ type scopeLoss struct {
 
 type executionLoop struct {
 	*ExecutionInventory
-	id                string
 	label             string
 	cutoff            time.Time
 	workload          map[string]bool
@@ -97,7 +99,7 @@ type executionLoop struct {
 	covered  map[K8sKey]bool
 }
 
-func beginExecution(ctx context.Context, tracker *K8sTracker, id string, names []string, discovery DiscoveryFactory, label string, workloads WorkloadDiscovery) (*ExecutionInventory, error) {
+func beginExecution(ctx context.Context, tracker *K8sTracker, id string, names []string, discovery DiscoveryFactory, label string, workloads WorkloadDiscovery, logger *slog.Logger) (*ExecutionInventory, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -107,7 +109,7 @@ func beginExecution(ctx context.Context, tracker *K8sTracker, id string, names [
 
 	ctx, cancel := context.WithCancel(ctx)
 	e := &ExecutionInventory{
-		ctx: ctx, cancel: cancel, tracker: tracker,
+		ctx: ctx, cancel: cancel, id: id, tracker: tracker, logger: loggerOrDefault(logger),
 		inbox: make(chan func(*executionLoop), eventBufferSize), discoveryJobs: make(chan inventoryJob),
 		lifecycleJobs: make(chan inventoryJob), snapshotJobs: make(chan inventoryJob),
 		relatedEvents: make(chan relatedEvent, eventBufferSize),
@@ -119,7 +121,7 @@ func beginExecution(ctx context.Context, tracker *K8sTracker, id string, names [
 		return nil, fmt.Errorf("discovery factory returned no inventory brain")
 	}
 	loop := &executionLoop{
-		ExecutionInventory: e, id: id, label: label, supportsDiscovery: brain.Supports,
+		ExecutionInventory: e, label: label, supportsDiscovery: brain.Supports,
 		workload: make(map[string]bool), scopes: make(map[K8sKey]bool), named: make(map[K8sKey]bool),
 		ledger: newExecutionLedger(), outstanding: make(map[jobKey]bool), failures: make(map[jobKey]jobFailure),
 		gaps: make(map[string]struct{}), recovery: make(map[K8sKey]bool), passPending: make(map[jobKey]bool),
@@ -163,6 +165,13 @@ func (e *ExecutionInventory) Close() {
 func nilImplementation(value any) bool {
 	rv := reflect.ValueOf(value)
 	return !rv.IsValid() || (rv.Kind() == reflect.Pointer && rv.IsNil())
+}
+
+func loggerOrDefault(logger *slog.Logger) *slog.Logger {
+	if logger == nil {
+		return slog.Default()
+	}
+	return logger
 }
 
 func (e *ExecutionInventory) submit(ctx context.Context, command func(*executionLoop)) bool {
@@ -473,6 +482,9 @@ func (e *ExecutionInventory) WaitClean(ctx context.Context) (inventory.CleanupRe
 			return inventory.CleanupResult{}, e.ctx.Err()
 		}
 		if state.done {
+			e.logger.Debug("cleanup gate finished", "attempt", e.id, "expired", expired,
+				"not_deleted", len(state.result.NotDeleted), "excluded", len(state.result.ExcludedFromWait),
+				"gaps", state.result.Gaps)
 			if ctx.Err() == context.Canceled || (expired && len(state.result.NotDeleted) != 0) {
 				return state.result, ctx.Err()
 			}

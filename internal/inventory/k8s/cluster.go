@@ -20,6 +20,7 @@ type Cluster struct {
 	discovery DiscoveryFactory
 	workloads WorkloadDiscovery
 	sampleDir string
+	logger    *slog.Logger
 }
 
 func OpenCluster(ctx context.Context, cfg *rest.Config, logger *slog.Logger, factory DiscoveryFactory) (*Cluster, error) {
@@ -50,7 +51,7 @@ func OpenCluster(ctx context.Context, cfg *rest.Config, logger *slog.Logger, fac
 	if err := tracker.Start(ctx, slices.AppendSeq(slices.Clone(workloads.Kinds), maps.Keys(tracker.watchRules))); err != nil {
 		return nil, err
 	}
-	return &Cluster{tracker: tracker, discovery: factory, workloads: workloads}, nil
+	return &Cluster{tracker: tracker, discovery: factory, workloads: workloads, logger: logger}, nil
 }
 
 func (c *Cluster) WithInventorySamples(dir string) *Cluster {
@@ -60,7 +61,7 @@ func (c *Cluster) WithInventorySamples(dir string) *Cluster {
 }
 
 func (c *Cluster) BeginExecution(ctx context.Context, id string, names []string, executionLabel string) (inventory.Execution, error) {
-	execution, err := beginExecution(ctx, c.tracker, id, names, c.discovery, executionLabel, c.workloads)
+	execution, err := beginExecution(ctx, c.tracker, id, names, c.discovery, executionLabel, c.workloads, c.logger)
 	if err != nil {
 		return nil, err
 	}

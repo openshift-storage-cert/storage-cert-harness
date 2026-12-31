@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -39,7 +40,7 @@ func TestDiscoveryDispatchUsesResolverKinds(t *testing.T) {
 		},
 	}
 	tracker := NewTracker(nil, nil, nil, nil)
-	e, err := beginExecution(ctx, tracker, "attempt", []string{"work"}, factory, "", WorkloadDiscovery{})
+	e, err := beginExecution(ctx, tracker, "attempt", []string{"work"}, factory, "", WorkloadDiscovery{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,8 @@ func TestDiscoveryDispatchUsesResolverKinds(t *testing.T) {
 
 func ledgerLoop() *executionLoop {
 	return &executionLoop{
-		id: "attempt", cutoff: time.Now().Truncate(time.Second), workload: map[string]bool{"work": true},
+		ExecutionInventory: &ExecutionInventory{id: "attempt", logger: slog.Default()},
+		cutoff:             time.Now().Truncate(time.Second), workload: map[string]bool{"work": true},
 		ledger: newExecutionLedger(), gaps: make(map[string]struct{}), outstanding: make(map[jobKey]bool),
 		failures:          make(map[jobKey]jobFailure),
 		supportsDiscovery: func(schema.GroupVersionKind) bool { return false },
