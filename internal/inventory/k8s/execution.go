@@ -293,6 +293,20 @@ func describeKey(key K8sKey) string {
 	return strings.Trim(strings.Join([]string{key.GVK.Kind, key.Namespace, key.Name, string(key.UID)}, "/"), "/")
 }
 
+// ownership decides whether an observation belongs to this execution: a verified
+// relationship target, a workload-namespace member, or an execution-labelled object.
+func (l *executionLoop) ownership(key K8sKey, item observation, verified bool) (candidate, owned bool) {
+	namespace := key.Namespace
+	if key.GVK == namespaceKind {
+		namespace = key.Name
+	}
+	declared := l.workload[namespace]
+	labelled := item.evidence.Labels[kube.ExecutionLabel] == l.id || (l.label != "" && item.evidence.Labels[l.label] == l.id)
+	candidate = declared || labelled
+	owned = verified || (candidate && !item.created.IsZero() && !item.created.Before(l.cutoff))
+	return
+}
+
 func (l *executionLoop) observe(item observation, verified bool) {
 	key := item.item.Key
 	record, exists := l.ledger.resources[key]
@@ -304,17 +318,11 @@ func (l *executionLoop) observe(item observation, verified bool) {
 	}
 	wasOwned := record.owned
 	if !record.owned {
-		namespace := key.Namespace
-		if key.GVK == namespaceKind {
-			namespace = key.Name
-		}
-		declared := l.workload[namespace]
-		labelled := item.evidence.Labels[kube.ExecutionLabel] == l.id || (l.label != "" && item.evidence.Labels[l.label] == l.id)
-		candidate := declared || labelled
+		candidate, owned := l.ownership(key, item, verified)
 		if item.created.IsZero() && candidate && !verified {
 			l.gaps[fmt.Sprintf("missing creation timestamp for %s", describeKey(key))] = struct{}{}
 		}
-		record.owned = verified || (candidate && !item.created.IsZero() && !item.created.Before(l.cutoff))
+		record.owned = owned
 	}
 	if exists && record.item.State == core.StateDeleted {
 		if record.owned && !wasOwned {
@@ -438,16 +446,8 @@ func (l *executionLoop) cleanupResult(expired bool) inventory.CleanupResult {
 		// A current LIST can establish absence even when historical coverage is unresolved.
 		absent := make(map[K8sKey]bool)
 		for _, fence := range l.fences {
-			present := make(map[K8sKey]bool, len(fence.items))
-			for _, item := range fence.items {
-				present[item.item.Key] = true
-			}
-			for _, scope := range fence.scopes {
-				for _, key := range l.ledger.keys(scope) {
-					if !present[key] && snapshotCanConfirmAbsence(l.ledger.resources[key], fence.version) {
-						absent[key] = true
-					}
-				}
+			for key := range l.confirmedAbsence(fence) {
+				absent[key] = true
 			}
 		}
 		snapshot.Survivors = slices.DeleteFunc(snapshot.Survivors, func(record Record) bool { return absent[record.Item.Key] })

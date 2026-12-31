@@ -13,7 +13,8 @@ type resourceRecord struct {
 	discovered discoveryStamp
 }
 
-// discoveryStamp records the record state a discovery pass last fully resolved.
+// discoveryStamp captures the record state a discovery pass last fully resolved;
+// only Pods track resourceVersion because their spec is lazily fetched.
 type discoveryStamp struct {
 	revision uint64
 	version  string
@@ -22,10 +23,16 @@ type discoveryStamp struct {
 
 // matches reports whether re-running discovery on the record cannot produce new targets.
 func (s discoveryStamp) matches(record resourceRecord) bool {
-	if s.revision != record.revision || s.deleted != (record.item.State == core.StateDeleted) {
-		return false
+	return s == fingerprintOf(record)
+}
+
+// fingerprintOf captures the record state discovery results depend on.
+func fingerprintOf(record resourceRecord) discoveryStamp {
+	stamp := discoveryStamp{revision: record.revision, deleted: record.item.State == core.StateDeleted}
+	if record.item.Key.GVK.Kind == "Pod" {
+		stamp.version = record.resourceVersion
 	}
-	return record.item.Key.GVK.Kind != "Pod" || s.version == record.resourceVersion
+	return stamp
 }
 
 func (r resourceRecord) discoveryEvidence() Evidence {
