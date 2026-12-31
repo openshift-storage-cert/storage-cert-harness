@@ -11,7 +11,7 @@ import (
 )
 
 // prepareVMStorage creates isolated storage settings and returns the copy's name even on later failure.
-func prepareVMStorage(ctx context.Context, s clustercheck.SnapshotSelection) (created string, err error) {
+func prepareVMStorage(ctx context.Context, s clustercheck.SnapshotSelection, executionID string) (created string, err error) {
 	var sc map[string]any
 	sourceData, err := clustercheck.SnapshotCommand(ctx, s.Kubeconfig, nil, "get", "storageclass", s.StorageClass, "-o", "json")
 	if err != nil {
@@ -24,7 +24,7 @@ func prepareVMStorage(ctx context.Context, s clustercheck.SnapshotSelection) (cr
 	if err != nil {
 		return "", err
 	}
-	data, err := manifest.Render(manifest.GoTemplate{}, "storageclass.yaml", templateSource, map[string]any{"STORAGE_CLASS": sc})
+	data, err := manifest.Render(manifest.GoTemplate{}, "storageclass.yaml", templateSource, map[string]any{"STORAGE_CLASS": sc, "EXECUTION_ID": executionID})
 	if err != nil {
 		return "", err
 	}

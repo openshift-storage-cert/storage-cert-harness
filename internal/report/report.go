@@ -282,6 +282,7 @@ func Merge(base, next core.Report) (core.Report, error) {
 	merged.Executions = mergeExecutions(base.Executions, next.Executions)
 	merged.StorageSelections = mergeStorageSelections(base.StorageSelections, next.StorageSelections)
 	merged.Incidents = mergeIncidents(base.Incidents, next.Incidents)
+	merged.Cleanup = mergeCleanup(base.Cleanup, next.Cleanup)
 	merged.Warnings = append(append([]string{}, base.Warnings...), next.Warnings...)
 	merged.Status = next.Status
 	if merged.Status == "" {
@@ -299,6 +300,27 @@ func Merge(base, next core.Report) (core.Report, error) {
 	}
 	RefreshLifecycle(&merged)
 	return merged, nil
+}
+
+func mergeCleanup(base, next []core.CleanupResources) []core.CleanupResources {
+	result := append([]core.CleanupResources(nil), base...)
+	positions := make(map[string]int)
+	for i, entry := range result {
+		if entry.ExecutionID != "" {
+			positions[entry.ExecutionID] = i
+		}
+	}
+	for _, entry := range next {
+		if index, ok := positions[entry.ExecutionID]; ok && entry.ExecutionID != "" {
+			result[index] = entry
+			continue
+		}
+		if entry.ExecutionID != "" {
+			positions[entry.ExecutionID] = len(result)
+		}
+		result = append(result, entry)
+	}
+	return result
 }
 
 func mergeComposition(base, next core.Report) core.RunComposition {
@@ -528,6 +550,22 @@ func WriteMarkdown(w io.Writer, r core.Report) error {
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n", p.PartID, p.Kind, p.Status, p.StartedAt, p.EndedAt, p.Reason)
 		}
 		b.WriteString("\n")
+	}
+	if len(r.Cleanup) > 0 {
+		b.WriteString("## Cleanup\n\n")
+		for _, cleanup := range r.Cleanup {
+			fmt.Fprintf(&b, "### %s (%s)\n\nStatus: %s\n\n", core.ExecutionLabel(cleanup.TR, cleanup.Variant), cleanup.ExecutionID, cleanup.Status)
+			for _, resource := range cleanup.NotDeleted {
+				fmt.Fprintf(&b, "- Remaining: %s %s/%s (%s)\n", resource.Kind, resource.Namespace, resource.Name, resource.UID)
+			}
+			for _, excluded := range cleanup.ExcludedFromWait {
+				fmt.Fprintf(&b, "- Excluded: %s %s/%s (%s) — %s\n", excluded.Resource.Kind, excluded.Resource.Namespace, excluded.Resource.Name, excluded.Resource.UID, excluded.Reason)
+			}
+			for _, gap := range cleanup.Unknown {
+				fmt.Fprintf(&b, "- Coverage gap: %s\n", gap)
+			}
+			b.WriteString("\n")
+		}
 	}
 	if len(r.Incidents) > 0 {
 		b.WriteString("## Run incidents\n\n")
