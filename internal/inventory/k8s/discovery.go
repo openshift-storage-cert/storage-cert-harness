@@ -225,9 +225,15 @@ func (l *executionLoop) reconcile() {
 	l.pass++
 	clear(l.passPending)
 	for _, record := range l.ledger.resources {
-		if record.owned {
-			l.scheduleDiscovery(record)
+		if !record.owned {
+			continue
 		}
+		// A stamped record already resolved its relationships at this exact content;
+		// during cleanup that re-scan cannot add targets but keeps the queue never-idle.
+		if l.cleaning && record.discovered.matches(record) {
+			continue
+		}
+		l.scheduleDiscovery(record)
 	}
 	for key := range l.outstanding {
 		if key.kind == jobDiscover {
@@ -269,6 +275,17 @@ func (l *executionLoop) startCleanup() {
 	l.reconcile()
 }
 
+// markDiscovered stamps a record whose discovery pass matched its current content.
+func (l *executionLoop) markDiscovered(job inventoryJob) {
+	record := l.ledger.resources[job.key]
+	if record.revision != job.revision || (record.item.State == core.StateDeleted) != job.deleted ||
+		(job.key.GVK.Kind == "Pod" && record.resourceVersion != job.version) {
+		return
+	}
+	record.discovered = discoveryStamp{revision: job.revision, version: job.version, deleted: job.deleted}
+	l.ledger.put(record)
+}
+
 func (l *executionLoop) apply(result jobResult) {
 	job := result.job
 	delete(l.outstanding, job.jobKey)
@@ -297,6 +314,9 @@ func (l *executionLoop) apply(result jobResult) {
 		deleted := record.item.State == core.StateDeleted
 		if job.pass != l.pass || deleted != job.deleted || (job.key.GVK.Kind == "Pod" && record.resourceVersion != job.version) {
 			l.scheduleDiscovery(record)
+		}
+		if result.err == nil {
+			l.markDiscovered(job)
 		}
 	case jobLifecycle:
 		if record.item.State == core.StateDeleted || job.version != record.resourceVersion {

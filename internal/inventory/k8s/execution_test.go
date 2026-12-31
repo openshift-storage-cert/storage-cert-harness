@@ -383,6 +383,7 @@ type kubeFixture struct {
 	missingSnapshot     bool
 	forbidAppsDiscovery bool
 	pvRead              chan struct{}
+	getDelay            atomic.Int64
 
 	mu      sync.Mutex
 	items   map[types.UID]*unstructured.Unstructured
@@ -495,6 +496,9 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if name != "" {
 		f.reqGet.Add(1)
+		if delay := f.getDelay.Load(); delay > 0 {
+			time.Sleep(time.Duration(delay))
+		}
 	} else {
 		f.reqList.Add(1)
 		if kind.Kind == "VolumeAttachment" {
