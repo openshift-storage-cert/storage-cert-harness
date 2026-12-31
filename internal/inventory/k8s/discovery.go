@@ -276,14 +276,22 @@ func (l *executionLoop) startCleanup() {
 	l.reconcile()
 }
 
+// jobFingerprint captures the record state a discovery job was dispatched against.
+func jobFingerprint(job inventoryJob) discoveryStamp {
+	stamp := discoveryStamp{revision: job.revision, deleted: job.deleted}
+	if job.key.GVK.Kind == "Pod" {
+		stamp.version = job.version
+	}
+	return stamp
+}
+
 // markDiscovered stamps a record whose discovery pass matched its current content.
 func (l *executionLoop) markDiscovered(job inventoryJob) {
 	record := l.ledger.resources[job.key]
-	if record.revision != job.revision || (record.item.State == core.StateDeleted) != job.deleted ||
-		(job.key.GVK.Kind == "Pod" && record.resourceVersion != job.version) {
+	if fingerprintOf(record) != jobFingerprint(job) {
 		return
 	}
-	record.discovered = discoveryStamp{revision: job.revision, version: job.version, deleted: job.deleted}
+	record.discovered = jobFingerprint(job)
 	l.ledger.put(record)
 }
 
@@ -302,7 +310,8 @@ func (l *executionLoop) apply(result jobResult) {
 			record.revision++
 			l.ledger.put(record)
 		}
-		if job.revision != revision {
+		jobState := jobFingerprint(job)
+		if jobState.revision != revision {
 			l.scheduleDiscovery(record)
 			return
 		}
@@ -312,8 +321,7 @@ func (l *executionLoop) apply(result jobResult) {
 				l.observe(target, true)
 			}
 		}
-		deleted := record.item.State == core.StateDeleted
-		if job.pass != l.pass || deleted != job.deleted || (job.key.GVK.Kind == "Pod" && record.resourceVersion != job.version) {
+		if job.pass != l.pass || fingerprintOf(record) != jobState {
 			l.scheduleDiscovery(record)
 		}
 		if result.err == nil {
@@ -374,23 +382,33 @@ func (l *executionLoop) apply(result jobResult) {
 	}
 }
 
-func (l *executionLoop) applySnapshot(snapshot scopeSnapshot) {
+// confirmedAbsence returns the ledger keys a scope snapshot proves deleted.
+func (l *executionLoop) confirmedAbsence(snapshot scopeSnapshot) map[K8sKey]bool {
 	present := make(map[K8sKey]bool, len(snapshot.items))
 	for _, item := range snapshot.items {
 		present[item.item.Key] = true
-		l.observe(item, false)
 	}
+	absent := make(map[K8sKey]bool)
 	for _, scope := range snapshot.scopes {
 		for _, key := range l.ledger.keys(scope) {
-			record := l.ledger.resources[key]
-			if present[key] || !snapshotCanConfirmAbsence(record, snapshot.version) {
-				continue
+			if !present[key] && snapshotCanConfirmAbsence(l.ledger.resources[key], snapshot.version) {
+				absent[key] = true
 			}
-			gone := record.observation
-			gone.item.State = core.StateDeleted
-			gone.resourceVersion = snapshot.version
-			l.observe(gone, false)
 		}
+	}
+	return absent
+}
+
+func (l *executionLoop) applySnapshot(snapshot scopeSnapshot) {
+	for _, item := range snapshot.items {
+		l.observe(item, false)
+	}
+	for key := range l.confirmedAbsence(snapshot) {
+		record := l.ledger.resources[key]
+		gone := record.observation
+		gone.item.State = core.StateDeleted
+		gone.resourceVersion = snapshot.version
+		l.observe(gone, false)
 	}
 }
 
