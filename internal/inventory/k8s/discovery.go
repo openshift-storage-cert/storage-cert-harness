@@ -187,8 +187,9 @@ func (l *executionLoop) run(interval time.Duration) {
 			l.reconcileDue = true
 			l.retryReads()
 			l.expireRelated(time.Now())
+			// Alive owned records without watch coverage are polled every tick, during the run too.
+			l.recheckLifecycles()
 			if l.cleaning {
-				l.recheckLifecycles()
 				l.logGateStatus()
 			}
 		case <-progress.C:

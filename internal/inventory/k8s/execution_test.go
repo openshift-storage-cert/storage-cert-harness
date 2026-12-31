@@ -188,10 +188,21 @@ func testHarnessCleanup(t *testing.T, forbidDiscovery bool) {
 		if !ok {
 			return fmt.Errorf("fixture workload has no live execution inventory")
 		}
-		_, err := waitForInventory(ctx, execution, func(inventory k8s.Inventory) bool {
+		if _, err := waitForInventory(ctx, execution, func(inventory k8s.Inventory) bool {
 			return slices.ContainsFunc(inventory.Survivors, func(record k8s.Record) bool {
 				return record.Item.Key.UID == fixture.attachment.GetUID()
 			})
+		}); err != nil {
+			return err
+		}
+		// Teardown deletes the worker immediately; its spec is fetched lazily, so wait
+		// for the stored relationship or post-deletion discovery races the first pass.
+		_, err := waitForInventory(ctx, execution, func(k8s.Inventory) bool {
+			evidence, found := execution.Evidence(k8s.K8sKey{
+				GVK:       schema.GroupVersionKind{Version: "v1", Kind: "Pod"},
+				Namespace: namespace, Name: fixture.workload.GetName(), UID: types.UID(fixture.workload.GetUID()),
+			})
+			return found && evidence.Relationship != nil
 		})
 		return err
 	})

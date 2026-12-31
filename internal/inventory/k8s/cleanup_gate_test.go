@@ -3,10 +3,13 @@ package k8s_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/watch"
 )
@@ -144,5 +147,38 @@ func TestCleanupRetriesUnresolvedDiscoveryWhileCleaning(t *testing.T) {
 	}
 	if retried := api.reqGet.Load() - gets; retried < 1 {
 		t.Fatalf("failed discovery was not retried during cleanup: %d retries", retried)
+	}
+}
+
+// Un-watched owned records (cluster-scoped discovery targets like PVs) must be
+// liveness-polled during the run, not only after the cleanup gate opens;
+// otherwise a target deleted mid-run stays a phantom survivor until cleanup.
+func TestUnwatchedTargetsAreLivenessCheckedDuringRun(t *testing.T) {
+	gate := make(chan struct{})
+	close(gate)
+	api := newKubeFixture(t, gate)
+	execution := beginFixtureAttempt(t, openFixtureCluster(t, api), "liveness", "work")
+
+	claim := kubeObject("PersistentVolumeClaim", "work", "data", "claim-uid", map[string]any{"volumeName": "disk"})
+	volume := kubeObject("PersistentVolume", "", "disk", "pv-uid", map[string]any{
+		"claimRef": map[string]any{"namespace": "work", "name": "data", "uid": "claim-uid"},
+	})
+	api.publish(watch.Added, volume)
+	api.publish(watch.Added, claim)
+	waitForUIDs(t, execution, "claim-uid", "pv-uid")
+
+	// Both vanish mid-run; the PV has no watch, so only tick polling can see it.
+	api.publish(watch.Deleted, claim)
+	api.publish(watch.Deleted, volume)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	snapshot, err := waitForInventory(ctx, execution, func(inventory k8s.Inventory) bool {
+		return slices.ContainsFunc(inventory.History, func(record k8s.Record) bool {
+			return record.Item.Key.UID == "pv-uid" && record.Item.State == core.StateDeleted
+		})
+	})
+	if err != nil {
+		t.Fatalf("phantom PV survived the run: %+v", snapshot.History)
 	}
 }
