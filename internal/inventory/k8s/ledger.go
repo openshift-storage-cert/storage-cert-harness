@@ -8,8 +8,24 @@ import (
 
 type resourceRecord struct {
 	observation
-	owned    bool
+	owned      bool
+	revision   uint64
+	discovered discoveryStamp
+}
+
+// discoveryStamp records the record state a discovery pass last fully resolved.
+type discoveryStamp struct {
 	revision uint64
+	version  string
+	deleted  bool
+}
+
+// matches reports whether re-running discovery on the record cannot produce new targets.
+func (s discoveryStamp) matches(record resourceRecord) bool {
+	if s.revision != record.revision || s.deleted != (record.item.State == core.StateDeleted) {
+		return false
+	}
+	return record.item.Key.GVK.Kind != "Pod" || s.version == record.resourceVersion
 }
 
 func (r resourceRecord) discoveryEvidence() Evidence {

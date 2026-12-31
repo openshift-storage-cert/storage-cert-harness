@@ -318,6 +318,7 @@ func (l *executionLoop) observe(item observation, verified bool) {
 	}
 	if exists && record.item.State == core.StateDeleted {
 		if record.owned && !wasOwned {
+			record.revision++
 			l.ledger.put(record)
 			l.retryRelated(key)
 			l.scheduleDiscovery(record)
