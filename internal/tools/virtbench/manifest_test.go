@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,8 +107,12 @@ func TestManifestAdapterLoadsReleasedLegacyTemplates(t *testing.T) {
 
 func TestManifestAdapterSkipsNonProvisioningActions(t *testing.T) {
 	for _, args := range [][]string{{"failure-recovery"}, {"drain-nodes"}, {"fio", "--action", "cleanup"}, {"fio", "--action", "gather-results"}} {
-		if _, err := prepareManifest(t.Context(), manifestRequest{Directory: t.TempDir(), Args: args}); err != nil {
+		got, err := prepareManifest(t.Context(), manifestRequest{Directory: t.TempDir(), Args: args})
+		if err != nil {
 			t.Fatalf("%v: %v", args, err)
+		}
+		if slices.Contains(got, "--vm-cpus") || slices.Contains(got, "--vm-cpu-request") {
+			t.Errorf("%v: non-provisioning action must not carry CPU flags: %v", args, got)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -437,4 +442,148 @@ func embeddedTemplateForTest(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestPrepareManifestPassesTemplateCPUToVirtbench(t *testing.T) {
+	root := t.TempDir()
+	custom := func(t *testing.T, name, specYAML string) string {
+		t.Helper()
+		source := "apiVersion: kubevirt.io/v1\nkind: VirtualMachine\nmetadata:\n  name: {{ .VM_NAME | quote }}\nspec:\n" + specYAML
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// baseArgs is named to avoid shadowing the package-level fioArgs builder.
+	// A non-empty template path is passed as --vm-template; the empty string
+	// selects the embedded TR-STOR-002 template inside prepareManifest.
+	baseArgs := func(template string) []string {
+		args := []string{"fio", "--action", "run-all", "--storage-class", "fast"}
+		if template != "" {
+			args = append(args, "--vm-template", template)
+		}
+		return args
+	}
+	// Struct-literal fields evaluate in order, so each custom() call below
+	// writes its template file and returns the path that baseArgs consumes.
+	for _, tc := range []struct {
+		name        string
+		storageType string
+		args        []string
+		wantPairs   [][2]string
+		wantWarning string
+	}{
+		{
+			name:      "embedded template block mode",
+			args:      baseArgs(""),
+			wantPairs: [][2]string{{"--vm-cpus", "2"}, {"--vm-cpu-request", "1"}},
+		},
+		{
+			name:        "embedded template filesystem mode",
+			storageType: "file",
+			args:        baseArgs(""),
+			wantPairs:   [][2]string{{"--vm-cpus", "2"}, {"--vm-cpu-request", "1"}},
+		},
+		{
+			name: "custom template with cores and request",
+			args: baseArgs(custom(t, "sized.yaml", `  template:
+    spec:
+      domain:
+        cpu:
+          cores: 3
+        resources:
+          requests:
+            cpu: 1500m
+`)),
+			wantPairs: [][2]string{{"--vm-cpus", "3"}, {"--vm-cpu-request", "1500m"}},
+		},
+		{
+			name: "custom template with cores only",
+			args: baseArgs(custom(t, "cores-only.yaml", `  template:
+    spec:
+      domain:
+        cpu:
+          cores: 5
+`)),
+			wantPairs: [][2]string{{"--vm-cpus", "5"}},
+		},
+		{
+			name: "custom template with sockets and cores",
+			args: baseArgs(custom(t, "sockets.yaml", `  template:
+    spec:
+      domain:
+        cpu:
+          sockets: 2
+          cores: 2
+`)),
+			wantPairs: [][2]string{{"--vm-cpus", "4"}},
+		},
+		{
+			name: "template without cpu config warns and adds no flags",
+			args: baseArgs(custom(t, "unsized.yaml", `  template:
+    spec:
+      domain: {}
+`)),
+			wantWarning: "no CPU configuration",
+		},
+		{
+			name: "instancetype template adds no flags",
+			args: baseArgs(custom(t, "instancetype.yaml", `  instancetype:
+    name: small
+  template:
+    spec:
+      domain: {}
+`)),
+		},
+		{
+			name: "explicit vm-cpus is left untouched",
+			args: append(baseArgs(custom(t, "explicit.yaml", `  template:
+    spec:
+      domain:
+        cpu:
+          cores: 3
+`)), "--vm-cpus", "8"),
+			wantPairs: [][2]string{{"--vm-cpus", "8"}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logBuf strings.Builder
+			logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+			args := slices.Clone(tc.args)
+			got, err := prepareManifest(t.Context(), manifestRequest{
+				StorageType: tc.storageType,
+				Directory:   t.TempDir(),
+				Args:        args,
+				TR:          core.TestRequirement{ID: "TR-STOR-002"},
+				Logger:      logger,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Every expected flag must be present with its value; any other
+			// CPU flag must be absent.
+			wantFlags := map[string]string{}
+			for _, pair := range tc.wantPairs {
+				wantFlags[pair[0]] = pair[1]
+			}
+			for _, flag := range []string{"--vm-cpus", "--vm-cpu-request"} {
+				value, present := argument(got, flag)
+				want, wanted := wantFlags[flag]
+				if wanted && (!present || value != want) {
+					t.Errorf("missing %s %s: %v", flag, want, got)
+				}
+				if !wanted && present {
+					t.Errorf("unexpected %s: %v", flag, got)
+				}
+			}
+			if tc.wantWarning == "" {
+				if strings.Contains(logBuf.String(), "no CPU configuration") {
+					t.Errorf("unexpected warning: %s", logBuf.String())
+				}
+			} else if !strings.Contains(logBuf.String(), tc.wantWarning) {
+				t.Errorf("warning = %q, want containing %q", logBuf.String(), tc.wantWarning)
+			}
+		})
+	}
 }
