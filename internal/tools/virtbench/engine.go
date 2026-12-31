@@ -237,7 +237,7 @@ func (r runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []c
 		}
 	}
 	rc.Logger.Info("virtbench: exec", "cmd", binary, "args", args, "dir", root)
-	if err := execVirtbench(ctx, rc, manifestRequest{Directory: root, Args: args, TR: trs[0], Prepared: prepared}); err != nil {
+	if err := execVirtbench(ctx, rc, manifestRequest{Directory: root, Args: args, TR: trs[0], Prepared: prepared, Logger: rc.Logger}); err != nil {
 		// drain-nodes exits 1 on a timeout — a gradeable FAIL, not a crash. Keep
 		// going to Collect/Parse so the log is still scored (decisions/0013).
 		if !r.sc.TolerateRunError {
@@ -250,7 +250,7 @@ func (r runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []c
 
 func runVirtbench(ctx context.Context, rc *core.RunCtx, root string, args []string, tr core.TestRequirement) error {
 	rc.Logger.Info("virtbench: exec", "cmd", binary, "args", args, "dir", root)
-	if err := execVirtbench(ctx, rc, manifestRequest{Directory: root, Args: args, TR: tr}); err != nil {
+	if err := execVirtbench(ctx, rc, manifestRequest{Directory: root, Args: args, TR: tr, Logger: rc.Logger}); err != nil {
 		return fmt.Errorf("virtbench: run failed: %w", err)
 	}
 	return nil

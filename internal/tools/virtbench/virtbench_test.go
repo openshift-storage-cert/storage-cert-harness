@@ -799,6 +799,17 @@ fi
 						t.Errorf("%s missing %s %s: %v", action, pair[0], pair[1], args)
 					}
 				}
+				if action == fioActionRunAll {
+					// The embedded template sizes VMs at 2 vCPUs / request 1
+					// (ECOPROJECT-5701): virtbench must receive them explicitly.
+					for _, pair := range [][2]string{{"--vm-cpus", "2"}, {"--vm-cpu-request", "1"}} {
+						if !hasArgPair(args, pair[0], pair[1]) {
+							t.Errorf("%s missing %s %s: %v", action, pair[0], pair[1], args)
+						}
+					}
+				} else if slices.Contains(args, "--vm-cpus") || slices.Contains(args, "--vm-cpu-request") {
+					t.Errorf("%s must not carry CPU flags: %v", action, args)
+				}
 				if slices.Contains(args, "--cleanup") {
 					t.Errorf("%s must leave cleanup to the harness: %v", action, args)
 				}

@@ -3,6 +3,7 @@ package virtbench
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,9 @@ type manifestRequest struct {
 	TR          core.TestRequirement
 	Directory   string
 	Args        []string
+	// Logger receives best-effort warnings (for example an FIO template
+	// without CPU configuration). Optional; nil disables logging.
+	Logger *slog.Logger
 }
 
 // Legacy aliases allow released upstream templates to use the same Go template engine.
@@ -211,6 +215,16 @@ func prepareManifest(ctx context.Context, request manifestRequest) ([]string, er
 		}
 	}
 
+	if command == fioCommand {
+		flags, warning, err := fioCPUArgs(rendered, args)
+		if err != nil {
+			return nil, err
+		}
+		if warning != "" && request.Logger != nil {
+			request.Logger.Warn(warning, "tr_id", request.TR.ID)
+		}
+		args = append(args, flags...)
+	}
 	if command == "datasource-clone" {
 		args = removeArgument(args, "--storage-class")
 	}
