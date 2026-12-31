@@ -20,10 +20,6 @@ func commonChecks(ctx context.Context, rc *core.RunCtx, cli string) []core.Findi
 
 	// Storage class (if configured)
 	if rc.Backend != nil && rc.Backend.StorageClass != "" {
-		findings = append(findings, core.Finding{
-			Level:   core.FindingLevelInfo,
-			Message: "storage_class=" + rc.Backend.StorageClass,
-		})
 		findings = append(findings, rc.CheckOnce(ctx, "storageclass:"+rc.Backend.StorageClass,
 			func(ctx context.Context) core.Finding {
 				return clustercheck.CheckStorageClass(ctx, cli, rc.Backend.StorageClass)
@@ -42,6 +38,7 @@ func checkWorkloadPrereqs(ctx context.Context, tr core.TestRequirement, rc *core
 	spec, ok := workloadSpecs[workload]
 	if !ok {
 		findings = append(findings, core.Finding{
+			Check:     core.FindingCheckParameters,
 			Level:     core.FindingLevelError,
 			Message:   fmt.Sprintf("%s: unknown workload %q", tr.ID, workload),
 			BlocksTRs: []string{tr.ID},
@@ -66,6 +63,7 @@ func checkWorkloadPrereqs(ctx context.Context, tr core.TestRequirement, rc *core
 		var finding core.Finding
 		if cli == "" {
 			finding = core.Finding{
+				Check:   prereq.CheckName,
 				Level:   core.FindingLevelSkip,
 				Message: prereq.Name + ": neither kubectl nor oc found on PATH",
 			}

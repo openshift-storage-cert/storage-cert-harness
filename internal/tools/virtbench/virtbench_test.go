@@ -1,10 +1,12 @@
 package virtbench
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/plan"
 )
 
@@ -1150,8 +1153,90 @@ func TestExecVirtbenchStopsOnDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	err := execVirtbench(ctx, rc, manifestRequest{Directory: dir, Args: []string{"version"}})
+	err := execVirtbench(ctx, rc, manifestRequest{Directory: dir, Args: []string{"version"}}, nil)
 	if err == nil || ctx.Err() != context.DeadlineExceeded || time.Since(started) > 3*time.Second {
 		t.Fatalf("command not stopped by deadline: err=%v context=%v", err, ctx.Err())
+	}
+}
+
+func TestVirtbenchLogArgs(t *testing.T) {
+	for _, tc := range []struct{ level, fio string }{
+		{"debug", "DEBUG"}, {"info", "INFO"}, {"warn", "WARNING"}, {"error", "ERROR"},
+	} {
+		got := virtbenchLogArgs([]string{"fio", "--action", "run-all"}, tc.level)
+		want := []string{"--log-level", tc.level, "fio", "--action", "run-all", "--log-level", tc.fio}
+		if !slices.Equal(got, want) {
+			t.Errorf("level %s: got %v, want %v", tc.level, got, want)
+		}
+		disk := virtbenchLogArgs([]string{"disk-ops"}, tc.level)
+		if !slices.Equal(disk, []string{"--log-level", tc.level, "disk-ops", "--log-level", tc.fio}) {
+			t.Errorf("disk-ops level %s: got %v", tc.level, disk)
+		}
+	}
+	got := virtbenchLogArgs([]string{"datasource-clone"}, "warn")
+	if !slices.Equal(got, []string{"--log-level", "info", "datasource-clone"}) {
+		t.Errorf("datasource warning fallback: %v", got)
+	}
+}
+
+func TestScenarioLogLevelLimit(t *testing.T) {
+	info := slog.LevelInfo
+	warn := slog.LevelWarn
+	for _, tc := range []struct {
+		requested string
+		limit     *slog.Level
+		want      string
+	}{
+		{"debug", &info, "debug"}, {"info", &info, "info"},
+		{"warn", &info, "info"}, {"error", &info, "info"},
+		{"error", &warn, "warn"}, {"error", nil, "error"},
+	} {
+		if got := scenarioLogLevel(tc.requested, tc.limit); got != tc.want {
+			t.Errorf("requested %s with limit %v: got %s, want %s", tc.requested, tc.limit, got, tc.want)
+		}
+	}
+	sc, ok := scenarioFor(core.TestRequirement{ID: "TR-VIRT-008"})
+	if !ok || sc.MaxLogLevel == nil || *sc.MaxLogLevel != slog.LevelInfo {
+		t.Fatalf("drain scenario must retain INFO records: %+v", sc.MaxLogLevel)
+	}
+}
+
+func TestDrainRunnerAppliesScenarioLogLimit(t *testing.T) {
+	root := t.TempDir()
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > received-args\n"
+	if err := os.WriteFile(filepath.Join(root, "virtbench"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	tr := core.TestRequirement{ID: "TR-VIRT-008", Params: map[string]any{"target_node": "worker"}}
+	sc, ok := scenarioFor(tr)
+	if !ok {
+		t.Fatal("drain scenario missing")
+	}
+	for _, tc := range []struct {
+		level slog.Level
+		want  string
+	}{{slog.LevelDebug, "debug"}, {slog.LevelInfo, "info"}, {slog.LevelWarn, "info"}, {slog.LevelError, "info"}} {
+		t.Run(tc.level.String(), func(t *testing.T) {
+			var output bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: tc.level}))
+			ctx := logging.NewContext(t.Context(), logging.New(logger))
+			bag := core.NewBag()
+			bag.Set("results_root", root)
+			if _, err := (runner{sc: sc}).Run(ctx, &core.RunCtx{}, bag, []core.TestRequirement{tr}); err != nil {
+				t.Fatal(err)
+			}
+			args, err := os.ReadFile(filepath.Join(root, "received-args"))
+			if err != nil || !strings.HasPrefix(string(args), "--log-level\n"+tc.want+"\n") {
+				t.Fatalf("tool arguments = %q, error = %v", args, err)
+			}
+			if tc.level == slog.LevelWarn {
+				for _, want := range []string{"more verbose tool log level", "tr=TR-VIRT-008", "requested_level=warn", "tool_level=info"} {
+					if !strings.Contains(output.String(), want) {
+						t.Errorf("adjustment warning missing %q: %s", want, output.String())
+					}
+				}
+			}
+		})
 	}
 }

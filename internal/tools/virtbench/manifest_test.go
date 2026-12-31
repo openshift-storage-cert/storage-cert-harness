@@ -192,7 +192,7 @@ exit 1
 		t.Run(tc.name, func(t *testing.T) {
 			rc := &core.RunCtx{Backend: &core.ResolvedBackend{StorageType: tc.storageType}}
 			request := manifestRequest{Directory: root, Args: []string{fioCommand, "--storage-class", "fast"}}
-			if err := execVirtbench(t.Context(), rc, request); err != nil {
+			if err := execVirtbench(t.Context(), rc, request, nil); err != nil {
 				t.Fatal(err)
 			}
 			data, err := os.ReadFile(filepath.Join(root, "received.yaml"))
@@ -230,7 +230,7 @@ func TestInvalidManifestNeverStartsVirtbench(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tt.source), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			err := execVirtbench(t.Context(), &core.RunCtx{}, manifestRequest{Directory: root, Args: []string{"fio", "--storage-class", "fast", "--vm-template", path}})
+			err := execVirtbench(t.Context(), &core.RunCtx{}, manifestRequest{Directory: root, Args: []string{"fio", "--storage-class", "fast", "--vm-template", path}}, nil)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error=%v, want %s", err, tt.want)
 			}

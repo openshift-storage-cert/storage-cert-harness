@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"os/exec"
@@ -71,30 +72,30 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 	dir := replayDir(trs)
 	if dir != "" {
 		if _, err := os.Stat(dir); err != nil {
-			findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: replay results_dir %q not accessible: %v", dir, err)})
+			findings = append(findings, core.Finding{Check: "replay_results", Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: replay results_dir %q not accessible: %v", dir, err)})
 		} else {
-			findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: "virtbench: replay results_dir accessible: " + dir})
+			findings = append(findings, core.Finding{Check: "replay_results", Level: core.FindingLevelInfo, Message: "virtbench: replay results_dir accessible: " + dir})
 		}
 	}
 
 	if dir != "" {
-		findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "virtbench CLI on PATH: replay mode"})
+		findings = append(findings, core.Finding{Check: core.FindingCheckBinary, Level: core.FindingLevelSkip, Message: "virtbench CLI on PATH: replay mode"})
 		if len(p.sc.CommandCheck) > 0 {
-			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "virtbench command " + p.sc.CommandCheck[0] + ": replay mode"})
+			findings = append(findings, core.Finding{Check: "tool_command", Level: core.FindingLevelSkip, Message: "virtbench command " + p.sc.CommandCheck[0] + ": replay mode"})
 		}
 	} else if _, err := exec.LookPath(binary); err != nil {
-		findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: "virtbench CLI not found on PATH (install per https://portworx.github.io/kubevirt-benchmark/install/, or use replay mode via the results_dir param)"})
+		findings = append(findings, core.Finding{Check: core.FindingCheckBinary, Level: core.FindingLevelError, Message: "virtbench CLI not found on PATH (install per https://portworx.github.io/kubevirt-benchmark/install/, or use replay mode via the results_dir param)"})
 		if len(p.sc.CommandCheck) > 0 {
-			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "virtbench command " + p.sc.CommandCheck[0] + ": virtbench CLI not found on PATH"})
+			findings = append(findings, core.Finding{Check: "tool_command", Level: core.FindingLevelSkip, Message: "virtbench command " + p.sc.CommandCheck[0] + ": virtbench CLI not found on PATH"})
 		}
 	} else {
-		findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: "virtbench CLI found on PATH"})
+		findings = append(findings, core.Finding{Check: core.FindingCheckBinary, Level: core.FindingLevelInfo, Message: "virtbench CLI found on PATH"})
 		if len(p.sc.CommandCheck) > 0 {
 			cmd := exec.CommandContext(ctx, binary, p.sc.CommandCheck...) // #nosec G204 -- command checks are declared by built-in scenarios.
 			if output, err := cmd.CombinedOutput(); err != nil {
-				findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: required command %q unavailable: %v: %s", p.sc.CommandCheck[0], err, strings.TrimSpace(string(output)))})
+				findings = append(findings, core.Finding{Check: "tool_command", Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: required command %q unavailable: %v: %s", p.sc.CommandCheck[0], err, strings.TrimSpace(string(output)))})
 			} else {
-				findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: "virtbench command available: " + p.sc.CommandCheck[0]})
+				findings = append(findings, core.Finding{Check: "tool_command", Level: core.FindingLevelInfo, Message: "virtbench command available: " + p.sc.CommandCheck[0]})
 			}
 		}
 	}
@@ -102,10 +103,10 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 		if dir == "" {
 			refs, err := datasourcePreflight(ctx, rc, tr)
 			if err != nil {
-				findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: tr.ID + " datasource: " + err.Error()})
+				findings = append(findings, core.Finding{Check: "data_source", Level: core.FindingLevelError, Message: tr.ID + " datasource: " + err.Error()})
 			} else {
 				for _, ref := range refs {
-					findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: fmt.Sprintf("%s datasource=%s/%s", tr.ID, ref.Namespace, ref.Name)})
+					findings = append(findings, core.Finding{Check: "data_source", Level: core.FindingLevelInfo, Message: fmt.Sprintf("%s datasource=%s/%s", tr.ID, ref.Namespace, ref.Name)})
 				}
 			}
 		}
@@ -117,18 +118,18 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 		if dir == "" && usesSnapshot(tr) && strings.HasPrefix(p.sc.AutomationTool, "virtbench datasource-clone") {
 			clone, err := snapshotClonePreflight(ctx, rc, tr)
 			if err != nil {
-				findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: tr.ID + " snapshot clone: " + err.Error()})
+				findings = append(findings, core.Finding{Check: "snapshot_clone", Level: core.FindingLevelError, Message: tr.ID + " snapshot clone: " + err.Error()})
 			} else {
 				bag.Set("snapshot_clone", clone)
 				findings = append(findings, clone.Selection.Finding())
 			}
 		}
 		if dir != "" {
-			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: tr.ID + " storage_class: replay mode"})
+			findings = append(findings, core.Finding{Check: core.FindingCheckStorageClass, Level: core.FindingLevelSkip, Message: tr.ID + " storage_class: replay mode"})
 		} else if sc := storageClass(rc, tr); sc == "" && !p.sc.StorageClassOptional {
-			findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: %s has no storage_class (select a --backend or set the TR 'storage_class' param)", tr.ID)})
+			findings = append(findings, core.Finding{Check: core.FindingCheckStorageClass, Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: %s has no storage_class (select a --backend or set the TR 'storage_class' param)", tr.ID)})
 		} else {
-			findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: tr.ID + " storage_class=" + sc})
+			findings = append(findings, core.Finding{Check: core.FindingCheckStorageClass, Level: core.FindingLevelInfo, Message: tr.ID + " storage_class=" + sc})
 		}
 		if p.sc.Validate != nil {
 			validationTR := tr
@@ -138,11 +139,11 @@ func (p preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, tr
 			}
 			validationTR.Params["storage_class"] = storageClass(rc, tr)
 			if dir != "" {
-				findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: tr.ID + " scenario parameters: replay mode"})
+				findings = append(findings, core.Finding{Check: core.FindingCheckParameters, Level: core.FindingLevelSkip, Message: tr.ID + " scenario parameters: replay mode"})
 			} else if err := p.sc.Validate(validationTR); err != nil {
-				findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: tr.ID + " scenario parameters: " + err.Error()})
+				findings = append(findings, core.Finding{Check: core.FindingCheckParameters, Level: core.FindingLevelError, Message: tr.ID + " scenario parameters: " + err.Error()})
 			} else {
-				findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: tr.ID + " scenario parameters valid"})
+				findings = append(findings, core.Finding{Check: core.FindingCheckParameters, Level: core.FindingLevelInfo, Message: tr.ID + " scenario parameters valid"})
 			}
 		}
 	}
@@ -166,7 +167,7 @@ func (p provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.B
 	if dir := replayDir(trs); dir != "" {
 		bag.Set("replay", true)
 		bag.Set("results_root", dir)
-		log.Info("replay mode", "results_dir", dir)
+		log.Debug("using saved results", "mode", "replay", "dir", dir)
 		return nil
 	}
 	// A preceding test (notably node drain) may have evicted the shared helper.
@@ -213,7 +214,6 @@ func (r runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []c
 	replay, _ := core.GetAs[bool](bag, "replay")
 	root, _ := core.GetAs[string](bag, "results_root")
 	if replay {
-		log.Info("replay — skipping exec", "results_root", root)
 		return stages.RunHandle{ID: "virtbench-replay"}, nil
 	}
 	if len(trs) == 0 {
@@ -238,22 +238,21 @@ func (r runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []c
 			rc.RecordStorageSelection(core.StorageSelection{TR: trs[0].ID, Variant: trs[0].Variant, StorageClass: clone.Selection.StorageClass, SnapshotClass: clone.Selection.SnapshotClass})
 		}
 	}
-	log.Info("exec", "cmd", binary, "args", args, "dir", root)
-	if err := execVirtbench(ctx, rc, manifestRequest{Directory: root, Args: args, TR: trs[0], Prepared: prepared}); err != nil {
+	runLog := log.WithValues("operation", "run")
+	runCtx := logging.NewContext(ctx, runLog)
+	if err := execVirtbench(runCtx, rc, manifestRequest{Directory: root, Args: args, TR: trs[0], Prepared: prepared}, r.sc.MaxLogLevel); err != nil {
 		// drain-nodes exits 1 on a timeout — a gradeable FAIL, not a crash. Keep
 		// going to Collect/Parse so the log is still scored (decisions/0013).
 		if !r.sc.TolerateRunError {
 			return stages.RunHandle{}, fmt.Errorf("virtbench: run failed: %w", err)
 		}
-		log.Warn("CLI exited non-zero; grading from its output anyway", "err", err)
+		runLog.Warn("tool exited unsuccessfully", "action", "check available results", "err", err)
 	}
 	return stages.RunHandle{ID: "virtbench-" + rc.RunID}, nil
 }
 
 func runVirtbench(ctx context.Context, rc *core.RunCtx, root string, args []string, tr core.TestRequirement) error {
-	log := logging.FromContext(ctx)
-	log.Info("exec", "cmd", binary, "args", args, "dir", root)
-	if err := execVirtbench(ctx, rc, manifestRequest{Directory: root, Args: args, TR: tr}); err != nil {
+	if err := execVirtbench(ctx, rc, manifestRequest{Directory: root, Args: args, TR: tr}, nil); err != nil {
 		return fmt.Errorf("virtbench: run failed: %w", err)
 	}
 	return nil
@@ -275,7 +274,9 @@ func (c collector) Collect(ctx context.Context, _ *core.RunCtx, bag *core.Bag, h
 		if err != nil {
 			return core.LogBundle{}, err
 		}
-		log.Info("collected results", "paths", refs)
+		if len(refs) > 0 {
+			log.Debug("results collected", "files", len(refs), "paths", refs)
+		}
 		return core.LogBundle{
 			Refs: refs,
 			Data: map[string][]byte{c.sc.ResultFile: data},
@@ -289,7 +290,6 @@ func (c collector) Collect(ctx context.Context, _ *core.RunCtx, bag *core.Bag, h
 	if err != nil {
 		return core.LogBundle{}, fmt.Errorf("virtbench: read results: %w", err)
 	}
-	log.Info("collected results", "path", path)
 	refs := []string{path}
 	bundle := map[string][]byte{c.sc.ResultFile: data}
 	if c.sc.DetailFile != "" {
@@ -310,12 +310,15 @@ func (c collector) Collect(ctx context.Context, _ *core.RunCtx, bag *core.Bag, h
 			if readErr != nil && c.sc.DetailParse != nil {
 				return core.LogBundle{}, fmt.Errorf("virtbench: read detail results %s: %w", dp, readErr)
 			}
-			if readErr == nil {
+			if readErr != nil {
+				log.Warn("could not read optional detail results", "path", dp, "err", readErr)
+			} else {
 				bundle[c.sc.DetailFile] = dd
 				refs = append(refs, dp)
 			}
 		}
 	}
+	log.Debug("results collected", "files", len(refs), "paths", refs)
 	return core.LogBundle{Refs: refs, Data: bundle}, nil
 }
 
@@ -698,12 +701,15 @@ func runFIO(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.Test
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		defer cancel()
+		cleanupLog := log.WithValues("operation", "cleanup")
+		cleanupCtx = logging.NewContext(cleanupCtx, cleanupLog)
 		if err := runVirtbench(cleanupCtx, rc, root, cleanupArgs, tr); err != nil {
-			log.Warn("cleanup failed; teardown will retry", "err", err)
+			cleanupLog.Warn("cleanup failed", "action", "retry at teardown", "err", err)
 		}
 	}()
 
-	if err := runVirtbench(ctx, rc, root, runArgs, tr); err != nil {
+	runCtx := logging.NewContext(ctx, log.WithValues("operation", "run"))
+	if err := runVirtbench(runCtx, rc, root, runArgs, tr); err != nil {
 		return stages.RunHandle{}, fmt.Errorf("virtbench fio: run-all: %w", err)
 	}
 	return stages.RunHandle{ID: "virtbench-" + rc.RunID}, nil
@@ -804,7 +810,7 @@ func clusterArgs(tr core.TestRequirement) []string {
 // --- misc helpers ------------------------------------------------------------
 
 // execVirtbench runs the virtbench CLI in dir, forwarding output to the logger.
-func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest) error {
+func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest, maxLevel *slog.Level) error {
 	log := logging.FromContext(ctx)
 	if rc.Backend != nil {
 		request.StorageType = rc.Backend.StorageType
@@ -813,16 +819,56 @@ func execVirtbench(ctx context.Context, rc *core.RunCtx, request manifestRequest
 	if err != nil {
 		return err
 	}
+	level := log.LevelName()
+	effective := scenarioLogLevel(level, maxLevel)
+	if effective != level {
+		log.Warn("using more verbose tool log level required by scenario", "tr", request.TR.ID, "requested_level", level, "tool_level", effective)
+	}
+	args = virtbenchLogArgs(args, effective)
 	cmd := exec.CommandContext(ctx, binary, args...) // #nosec G204 -- arguments are assembled by the harness scenario.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = request.Directory
 	stdout := log.Stream("stdout")
 	stderr := log.Stream("stderr")
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	log.Debug("running tool command", "binary", cmd.Path, "dir", request.Directory)
 	err = cmd.Run()
 	stdout.Flush()
 	stderr.Flush()
 	return err
+}
+
+func virtbenchLogArgs(args []string, level string) []string {
+	command := virtbenchCommand(args)
+	ownsLevel := command == fioCommand || command == "disk-ops"
+	globalLevel := level
+	if level == "warn" && !ownsLevel {
+		// Some Virtbench scripts reject WARN; the harness filters the extra INFO records.
+		globalLevel = "info"
+	}
+	out := append([]string{"--log-level", globalLevel}, args...)
+	if ownsLevel {
+		scriptLevel := strings.ToUpper(level)
+		if level == "warn" {
+			scriptLevel = "WARNING"
+		}
+		out = append(out, "--log-level", scriptLevel)
+	}
+	return out
+}
+
+func scenarioLogLevel(requested string, maxLevel *slog.Level) string {
+	if maxLevel == nil {
+		return requested
+	}
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(strings.ToUpper(requested))); err != nil {
+		return requested
+	}
+	if level > *maxLevel {
+		return strings.ToLower(maxLevel.String())
+	}
+	return requested
 }
 
 // storageClass resolves the storage class: the active backend wins, else the

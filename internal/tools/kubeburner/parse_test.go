@@ -408,7 +408,7 @@ func TestBuildRunCmd_UsesHostBinaryRegardlessOfEnvironment(t *testing.T) {
 	if filepath.Base(cmd.Path) != "kube-burner" {
 		t.Fatalf("command path = %q, want kube-burner", cmd.Path)
 	}
-	if got, want := strings.Join(cmd.Args, " "), binary+" init -c "+filepath.Join(dir, "TR-VIRT-010", "config.yaml"); got != want {
+	if got, want := strings.Join(cmd.Args, " "), binary+" init -c "+filepath.Join(dir, "TR-VIRT-010", "config.yaml")+" --log-level info"; got != want {
 		t.Errorf("command args = %q, want %q", got, want)
 	}
 }

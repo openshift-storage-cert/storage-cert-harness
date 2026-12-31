@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -234,6 +235,7 @@ func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestReq
 			continue
 		}
 		if missing := missingRequiredParams(tr); len(missing) > 0 {
+			log.WithValues(testLogFields(tr)...).Error("required test parameters missing", "parameters", missing)
 			verdicts = append(verdicts, errTR(tr, fmt.Sprintf("required param(s) not supplied and have no default: %s (set them in the plan's overrides)", strings.Join(missing, ", ")))...)
 			progress.complete(tr, core.OutcomeError)
 			continue
@@ -248,9 +250,14 @@ func RunResolved(ctx context.Context, cfg config.Config, selected []core.TestReq
 	setups := activeSetups(scorable)
 	var ranSetups []scopedSetup
 	for _, s := range setups {
+		if ctx.Err() != nil {
+			break
+		}
 		rc.SetStage("setup:"+s.label, s.trs)
-		setupCtx := logging.NewContext(ctx, log.WithValues("setup", s.label, "stage", "setup"))
+		setupLog := log.WithValues("setup", s.label, "stage", "setup")
+		setupCtx := logging.NewContext(ctx, setupLog)
 		if err := s.provider.Setup(setupCtx, rc, s.trs); err != nil {
+			setupLog.Error("shared setup failed", "err", err)
 			verdicts = append(verdicts, errTRs(s.trs, "setup ["+s.label+"]: "+err.Error())...)
 			for _, tr := range s.trs {
 				if ctx.Err() != nil {
@@ -753,6 +760,28 @@ func toolLogName(integration stages.ToolIntegration) string {
 	return integration.Name
 }
 
+func findingLogRecord(f core.Finding) (slog.Level, string, []any) {
+	fields := []any{"detail", f.Message}
+	if f.Check != "" {
+		fields = append(fields, "check", f.Check)
+	}
+	switch f.Level {
+	case core.FindingLevelInfo:
+		return slog.LevelDebug, "preflight check passed", fields
+	case core.FindingLevelSkip:
+		return slog.LevelDebug, "preflight check skipped", fields
+	case core.FindingLevelWarn:
+		return slog.LevelWarn, "preflight warning", fields
+	case core.FindingLevelError:
+		if len(f.BlocksTRs) > 0 {
+			return slog.LevelError, "preflight blocked test execution", append(fields, "blocked_trs", f.BlocksTRs)
+		}
+		return slog.LevelError, "preflight failed", fields
+	default:
+		return 0, "", nil
+	}
+}
+
 func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader.Grader, progress *progressTracker, timeout time.Duration) (verdicts []core.Verdict, measurements []core.Measurement) {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
@@ -782,8 +811,11 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	enterStage := func(stage string) context.Context {
 		rc.SetStage(stage, j.trs)
 		stageLog = toolLogger(j.trs).WithName(stage).WithValues("stage", stage)
+		stageLog.Debug("stage started")
 		return logging.NewContext(ctx, stageLog)
 	}
+
+	timedOut := func() bool { return ctx.Err() == context.DeadlineExceeded && parent.Err() == nil }
 
 	if ti.Teardown != nil {
 		defer func() {
@@ -796,7 +828,8 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		}()
 	}
 	defer func() {
-		if ctx.Err() == context.DeadlineExceeded && parent.Err() == nil {
+		if timedOut() {
+			stageLog.Error("test timed out", "timeout", timeout, "err", ctx.Err())
 			verdicts = nil
 			measurements = nil
 			for _, tr := range j.trs {
@@ -809,6 +842,7 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		preflightCtx := enterStage("preflight")
 		findings, err := ti.Preflight.Check(preflightCtx, rc, bag, j.trs)
 		if err != nil {
+			stageLog.Error("preflight failed", "err", err)
 			return errTRs(j.trs, "preflight: "+err.Error()), nil
 		}
 		if err := ctx.Err(); err != nil {
@@ -818,16 +852,15 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		// Collect blocked TRs and warnings
 		blocked := map[string]string{} // TR ID -> reason
 		for _, f := range findings {
-			if f.Level == "warn" {
-				stageLog.Warn(f.Message)
+			if level, message, fields := findingLogRecord(f); message != "" {
+				stageLog.Log(context.WithoutCancel(ctx), level, message, fields...)
 			}
-			if f.Level == "error" {
-				if len(f.BlocksTRs) == 0 {
-					// Unscoped failure = environment-level breakage, so the whole job errors;
-					// scoped BlocksTRs failures below are per-TR skips even if they total all TRs.
-					stageLog.Error(f.Message)
-					return errTRs(j.trs, "preflight failed: "+f.Message), nil
-				}
+			if f.Level == core.FindingLevelError && len(f.BlocksTRs) == 0 {
+				// Unscoped failure = environment-level breakage, so the whole job errors;
+				// scoped BlocksTRs failures below are per-TR skips even if they total all TRs.
+				return errTRs(j.trs, "preflight failed: "+f.Message), nil
+			}
+			if f.Level == core.FindingLevelError {
 				for _, trID := range f.BlocksTRs {
 					if blocked[trID] == "" {
 						blocked[trID] = f.Message
@@ -835,7 +868,6 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 						blocked[trID] += "; " + f.Message
 					}
 				}
-				stageLog.Error(f.Message)
 			}
 		}
 
@@ -860,7 +892,9 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 		}
 	}
 	if ti.Provisioner != nil {
-		if err := ti.Provisioner.Provision(enterStage("provision"), rc, bag, j.trs); err != nil {
+		provisionCtx := enterStage("provision")
+		if err := ti.Provisioner.Provision(provisionCtx, rc, bag, j.trs); err != nil {
+			stageLog.Error("provisioning failed", "err", err)
 			verdicts = append(verdicts, errTRs(j.trs, "provision: "+err.Error())...)
 			return verdicts, nil
 		}
@@ -871,8 +905,10 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}
 	var handle stages.RunHandle
 	if ti.Runner != nil {
-		h, err := ti.Runner.Run(enterStage("run"), rc, bag, j.trs)
+		runCtx := enterStage("run")
+		h, err := ti.Runner.Run(runCtx, rc, bag, j.trs)
 		if err != nil {
+			stageLog.Error("test workload failed to execute", "err", err)
 			verdicts = append(verdicts, errTRs(j.trs, "run: "+err.Error())...)
 			return verdicts, nil
 		}
@@ -884,8 +920,10 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}
 	var logs core.LogBundle
 	if ti.LogCollector != nil {
-		lb, err := ti.LogCollector.Collect(enterStage("collect"), rc, bag, handle)
+		collectCtx := enterStage("collect")
+		lb, err := ti.LogCollector.Collect(collectCtx, rc, bag, handle)
 		if err != nil {
+			stageLog.Error("result collection failed", "err", err)
 			return errTRs(j.trs, "collect: "+err.Error()), nil
 		}
 		if err := ctx.Err(); err != nil {
@@ -909,8 +947,10 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	}
 	var results []core.TestResult
 	if ti.ResultParser != nil {
-		rs, err := ti.ResultParser.Parse(enterStage("parse"), rc, bag, logs)
+		parseCtx := enterStage("parse")
+		rs, err := ti.ResultParser.Parse(parseCtx, rc, bag, logs)
 		if err != nil {
+			stageLog.Error("result parsing failed", "err", err)
 			return errTRs(j.trs, "parse: "+err.Error()), nil
 		}
 		if err := ctx.Err(); err != nil {
@@ -926,12 +966,22 @@ func runJobWithTimeout(parent context.Context, j job, rc *core.RunCtx, g *grader
 	for _, tr := range j.trs {
 		r, ok := byID[tr.ID]
 		if !ok {
+			stageLog = toolLogger([]core.TestRequirement{tr}).WithName("parse").WithValues("stage", "parse")
+			stageLog.Error("test result missing")
 			verdicts = append(verdicts, errTR(tr, "no result produced for test requirement")...)
 			continue
 		}
+		stageLog = toolLogger([]core.TestRequirement{tr}).WithName("grade").WithValues("stage", "grade")
 		vs := g.GradeTR(ctx, tr, r, ti.Evaluators)
+		var gradingErrors []string
 		for i := range vs {
 			vs[i].Variant = tr.Variant
+			if vs[i].Outcome == core.OutcomeError {
+				gradingErrors = append(gradingErrors, vs[i].Item+": "+vs[i].Reason)
+			}
+		}
+		if len(gradingErrors) > 0 {
+			stageLog.Error("test grading failed", "details", gradingErrors)
 		}
 		verdicts = append(verdicts, vs...)
 		// Surface every measured metric, whether or not an SLA graded it (ADR-0014).
@@ -1045,6 +1095,9 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 	var vs []core.Verdict
 	var ms []core.Measurement
 	for _, tr := range ordinary {
+		if ctx.Err() != nil {
+			return vs, ms
+		}
 		batch := j
 		batch.trs = []core.TestRequirement{tr}
 		progress.start(tr)
@@ -1061,10 +1114,14 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 		if tr.Variant == "" {
 			continue
 		}
+		if ctx.Err() != nil {
+			return vs, ms
+		}
 		variantRC := *rc
 		// Encode both path components so even programmatically supplied IDs cannot escape.
 		variantRC.WorkDir = filepath.Join(rc.WorkDir, "variants", hex.EncodeToString([]byte(tr.ID)), hex.EncodeToString([]byte(tr.Variant)))
 		if err := os.MkdirAll(variantRC.WorkDir, 0o750); err != nil {
+			logging.FromContext(ctx).WithValues(executionLogFields(tr)...).Error("could not create variant work directory", "err", err)
 			vs = append(vs, errTR(tr, "variant workdir: "+err.Error())...)
 			if ctx.Err() != nil {
 				progress.abort(tr, core.OutcomeError)

@@ -60,7 +60,7 @@ func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.Tes
 	log := logging.FromContext(ctx)
 	// Replay grades pre-collected results with no cluster — no helper pod needed.
 	if allReplayTRs(trs) {
-		log.Info("SSH helper setup skipped in replay mode")
+		log.Debug("SSH helper setup skipped in replay mode")
 		return nil
 	}
 	s.mu.Lock()
@@ -96,7 +96,7 @@ func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.Tes
 		}
 		switch {
 		case pod == nil:
-			log.Info("creating shared SSH helper pod", "pod", sshPodNS+"/"+sshPodName)
+			log.Debug("creating shared SSH helper pod", "pod", sshPodNS+"/"+sshPodName)
 			// Create (not apply) so a pod another harness created between get and
 			// create is not patched with this run's annotations. Create can still
 			// commit before its command returns, so rollback reconciles by run-id/UID.
@@ -120,14 +120,14 @@ func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.Tes
 			// A terminating pod cannot be recreated until deletion finishes. Wait
 			// for it to disappear, then create a fresh pod on the next poll.
 		case pod.Status.Phase == "Failed" || pod.Status.Phase == "Succeeded":
-			log.Info("replacing stopped SSH helper pod", "phase", pod.Status.Phase)
+			log.Debug("replacing stopped SSH helper pod", "phase", pod.Status.Phase)
 			out, ok, err := runKubectl(ctx, kubeconfig, "delete", "pod", sshPodName, "-n", sshPodNS, "--wait=false", "--ignore-not-found")
 			if err != nil || !ok {
 				return fmt.Errorf("delete stopped ssh helper pod: %v: %s", err, strings.TrimSpace(out))
 			}
 			continue
 		case sshPodOnNode(pod, avoidNodeNames):
-			log.Info("replacing SSH helper for FAR target node", "node", pod.Spec.NodeName)
+			log.Debug("replacing SSH helper for FAR target node", "node", pod.Spec.NodeName)
 			out, ok, err := runKubectl(ctx, kubeconfig, "delete", "pod", sshPodName, "-n", sshPodNS, "--wait=false", "--ignore-not-found")
 			if err != nil || !ok {
 				return fmt.Errorf("delete ssh helper on FAR target node: %v: %s", err, strings.TrimSpace(out))
@@ -137,7 +137,7 @@ func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.Tes
 			if err := stampSSHPodHarness(ctx, kubeconfig, rc, pod); err != nil {
 				return err
 			}
-			log.Info("SSH helper pod ready", "pod", sshPodNS+"/"+sshPodName, "pod_ip", pod.Status.PodIP)
+			log.Debug("SSH helper pod ready", "pod", sshPodNS+"/"+sshPodName, "pod_ip", pod.Status.PodIP)
 			return nil
 		}
 		select {
@@ -158,7 +158,7 @@ func (s *sshPodSetup) Setup(ctx context.Context, rc *core.RunCtx, trs []core.Tes
 // runs.
 func rollbackFailedSSHSetup(ctx context.Context, kubeconfig string, rc *core.RunCtx, createdPodUID string) {
 	log := logging.FromContext(ctx)
-	log.Info("rolling back SSH helper pod after failed setup", "pod", sshPodNS+"/"+sshPodName)
+	log.Debug("rolling back SSH helper pod after failed setup", "pod", sshPodNS+"/"+sshPodName)
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownBudget)
 	defer cancel()
 	if err := rollbackSSHPod(cleanupCtx, kubeconfig, rc.RunID, createdPodUID); err != nil {
@@ -312,10 +312,10 @@ func logExistingSSHPodAtStartup(ctx context.Context, rc *core.RunCtx, pod *sshPo
 	}
 	existingRunID := sshPodHarnessRunID(pod)
 	if existingRunID == rc.RunID {
-		log.Info("SSH helper pod already exists for this run", attrs...)
+		log.Debug("SSH helper pod already exists for this run", attrs...)
 		return
 	}
-	log.Info("found orphan SSH helper pod to remove at teardown", attrs...)
+	log.Debug("found orphan SSH helper pod to remove at teardown", attrs...)
 	if existingRunID != "" && existingRunID != rc.RunID {
 		other := []any{
 			"pod", sshPodNS + "/" + sshPodName,
@@ -378,9 +378,9 @@ func (s *sshPodSetup) Teardown(ctx context.Context, _ *core.RunCtx, trs []core.T
 	if err != nil {
 		log.Warn("could not inspect SSH helper pod before teardown", "pod", sshPodNS+"/"+sshPodName, "err", err)
 	} else if pod == nil {
-		log.Info("SSH helper pod already absent", "pod", sshPodNS+"/"+sshPodName)
+		log.Debug("SSH helper pod already absent", "pod", sshPodNS+"/"+sshPodName)
 	} else {
-		log.Info("deleting SSH helper pod", sshPodLogAttrs(pod, pod.Metadata.Labels["managed-by"])...)
+		log.Debug("deleting SSH helper pod", sshPodLogAttrs(pod, pod.Metadata.Labels["managed-by"])...)
 	}
 	// Cleanup must still run if the benchmark was cancelled.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownBudget)

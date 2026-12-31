@@ -3,12 +3,14 @@ package kubeburnerocp
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/registry"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/stages"
 )
@@ -339,12 +341,18 @@ func TestRunnerRetryDoesNotCollectPreviousEvidence(t *testing.T) {
 	if runs[0].Subdir == first || runs[0].RunErr != "" {
 		t.Fatalf("retry: %+v", runs)
 	}
-	logs, err := (collector{}).Collect(context.Background(), rc, bag, handle)
+	var records strings.Builder
+	ctx := logging.NewContext(t.Context(), logging.New(slog.New(slog.NewTextHandler(&records, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+	logs, err := (collector{}).Collect(ctx, rc, bag, handle)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(logs.Data) != 0 {
 		t.Fatalf("collected stale evidence: %v", logs.Data)
+	}
+	if !strings.Contains(records.String(), `level=ERROR msg="result collection failed" workload=virt-parallel`) ||
+		strings.Contains(records.String(), `msg="results collected"`) {
+		t.Fatalf("empty retry must log a collection failure with workload identity: %s", records.String())
 	}
 	results, err := (parser{}).Parse(context.Background(), rc, bag, logs)
 	if err != nil || len(results) != 1 || results[0].Native == core.OutcomePass {

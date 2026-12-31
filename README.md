@@ -120,7 +120,7 @@ results for submission:
   --backends /path/to/backends.yaml \
   --workdir ./out/certification-run \
   --output ./out/certification-run \
-  --verbose
+  --log-level debug
 ```
 
 The output directory contains `report.junit.xml`, `report.junit.flat.xml`, `report.json`, `report.md`, `report.html`,
@@ -132,11 +132,25 @@ structured text logs to stderr and mirrors those records to `run.log`.
 Adapter records use `logger=harness.run.<tool>.<stage>` for the stages
 `preflight`, `provision`, `run`, `collect`, `parse`, and `teardown`.
 Records include the emitting source location and carry the run ID, TR, and
-variant where applicable. Each line from a tool's stdout or stderr gets its own
-record with a `tool_output` field and a `stream` label. Lines longer than
+variant where applicable. Tool stdout and stderr lines are logged at INFO, with
+the original text in a `tool_output` field and a `stream` label. The harness
+filters these records at WARN and ERROR, even when the tool text reports an error. Lines longer than
 1,014 bytes include `tool_output_omitted_bytes` to mark how much was truncated.
-During a run, progress messages show completed and remaining plan executions.
-Add `--verbose` (or `-v`) to include running and queued test lists. Submit `report.junit.xml` and
+The default INFO level shows run and test milestones, outcomes, and artifact
+locations. A test that completes and misses a criterion reports `outcome=fail`
+at INFO. Warnings flag degraded conditions where work can continue, and errors
+identify operations that could not complete.
+
+Use `--log-level error|warn|info|debug` with `run` or `preflight` to set the minimum level.
+The selected level is also passed to kube-burner, kube-burner-ocp, and virtbench.
+For Virtbench commands whose scripts reject WARN, the tool receives INFO and the
+harness filters INFO records from the output.
+DEBUG adds stage activity, queued tests, and tool diagnostics. The example above
+saves those records in `./out/certification-run/run.log` and shows them on stderr.
+`--verbose` (or `-v`) still selects DEBUG when `--log-level` is omitted.
+An invalid `--log-level` emits a warning and falls back to INFO.
+
+Submit `report.junit.xml` and
 `report.json` together. The JUnit file carries the clean/degraded/incomplete
 summary and points to the JSON file for incident details. Include `run.log` and the work directory's
 tool-generated result artifacts as supporting evidence.

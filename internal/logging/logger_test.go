@@ -16,6 +16,18 @@ func TestFromContextFallsBackToDefault(t *testing.T) {
 	}
 }
 
+func TestLevelName(t *testing.T) {
+	for _, tc := range []struct {
+		level slog.Level
+		want  string
+	}{{slog.LevelDebug, "debug"}, {slog.LevelInfo, "info"}, {slog.LevelWarn, "warn"}, {slog.LevelError, "error"}} {
+		logger := New(slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: tc.level})))
+		if got := logger.LevelName(); got != tc.want {
+			t.Errorf("level %v: got %q, want %q", tc.level, got, tc.want)
+		}
+	}
+}
+
 func TestContextLoggerInheritsNameAndFields(t *testing.T) {
 	var output bytes.Buffer
 	root := New(slog.New(slog.NewTextHandler(&output, nil))).WithName("harness").WithName("run").WithValues("run_id", "run-1")
@@ -88,5 +100,25 @@ func TestStreamCapsLongLinesAndCountsOmittedBytes(t *testing.T) {
 	var extra record
 	if err := decoder.Decode(&extra); err != io.EOF {
 		t.Fatalf("expected end of log, got %v", err)
+	}
+}
+
+func TestStreamLogsToolOutputAtInfo(t *testing.T) {
+	for _, tc := range []struct {
+		level slog.Level
+		want  bool
+	}{
+		{slog.LevelDebug, true}, {slog.LevelInfo, true},
+		{slog.LevelWarn, false}, {slog.LevelError, false},
+	} {
+		t.Run(tc.level.String(), func(t *testing.T) {
+			var out bytes.Buffer
+			stream := New(slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: tc.level}))).Stream("stderr")
+			_, _ = io.WriteString(stream, "level=error msg=problem\n")
+			stream.Flush()
+			if got := strings.Contains(out.String(), "level=INFO"); got != tc.want {
+				t.Fatalf("tool record present = %v, want %v: %s", got, tc.want, out.String())
+			}
+		})
 	}
 }

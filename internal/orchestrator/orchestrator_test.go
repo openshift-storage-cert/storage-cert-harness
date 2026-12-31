@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -196,7 +197,34 @@ func TestApplyOverridesDoesNotMutateCatalog(t *testing.T) {
 type storageFindingProbe struct{ level core.FindingLevel }
 
 func (p storageFindingProbe) Check(context.Context, *core.RunCtx, *core.Bag, []core.TestRequirement) ([]core.Finding, error) {
-	return []core.Finding{{Level: p.level, Message: "source and target StorageClasses differ"}}, nil
+	return []core.Finding{{Check: core.FindingCheckStorageClass, Level: p.level, Message: "source and target StorageClasses differ"}}, nil
+}
+
+type failedProvisioner struct{}
+
+func (failedProvisioner) Provision(context.Context, *core.RunCtx, *core.Bag, []core.TestRequirement) error {
+	return os.ErrPermission
+}
+
+func TestProvisioningFailureKeepsStageFieldsAtError(t *testing.T) {
+	const tool = "log-provision-probe"
+	registry.Register(stages.ToolIntegration{Name: tool, Provisioner: failedProvisioner{}})
+	var output strings.Builder
+	handler := slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelError})
+	ctx := logging.NewContext(t.Context(), logging.New(slog.New(handler)))
+	tr := core.TestRequirement{ID: "TR-PROVISION", AutomationTool: tool, Variant: "small"}
+	rc := &core.RunCtx{RunID: "run-1", WorkDir: t.TempDir()}
+	if _, err := RunResolved(ctx, config.Config{}, []core.TestRequirement{tr}, core.Provenance{}, "2.0", rc); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{
+		`level=ERROR msg="provisioning failed"`, "logger=harness.run." + tool + ".provision",
+		"run_id=run-1", "tr=TR-PROVISION", "variant=small", "stage=provision", `err="permission denied"`,
+	} {
+		if !strings.Contains(output.String(), field) {
+			t.Errorf("log is missing %q: %s", field, output.String())
+		}
+	}
 }
 
 func TestRunResolvedScopesStageAndProgressLogs(t *testing.T) {
@@ -224,7 +252,7 @@ func TestRunResolvedScopesStageAndProgressLogs(t *testing.T) {
 			t.Fatalf("execution fields missing from %s", line)
 		}
 		stage = stage || strings.Contains(line, "logger=harness.run."+tool+".preflight")
-		progress = progress || strings.Contains(line, `msg="test progress"`)
+		progress = progress || (strings.Contains(line, `msg="test progress"`) && strings.Contains(line, "status=completed"))
 	}
 	if !stage || !progress {
 		t.Fatalf("missing stage or progress logs: %s", output.String())
@@ -242,7 +270,9 @@ func TestPreflightStorageFindingsAreLogged(t *testing.T) {
 			rc := &core.RunCtx{SetStage: func(string, []core.TestRequirement) {}}
 			tr := core.TestRequirement{ID: "storage-test", AutomationTool: name}
 			runJob(ctx, job{tool: name, trs: []core.TestRequirement{tr}}, rc, nil)
-			if !strings.Contains(output.String(), "level="+strings.ToUpper(string(level))) || !strings.Contains(output.String(), "source and target StorageClasses differ") {
+			if !strings.Contains(output.String(), "level="+strings.ToUpper(string(level))) ||
+				!strings.Contains(output.String(), "source and target StorageClasses differ") ||
+				!strings.Contains(output.String(), "check=storage_class") {
 				t.Fatalf("missing finding: %s", output.String())
 			}
 			wantRuns := 1
@@ -267,7 +297,7 @@ func (p *timeoutProbe) Run(ctx context.Context, _ *core.RunCtx, _ *core.Bag, trs
 		return stages.RunHandle{}, fmt.Errorf("second test ran")
 	}
 	<-ctx.Done()
-	return stages.RunHandle{}, ctx.Err()
+	return stages.RunHandle{}, fmt.Errorf("workload interrupted while draining node: %w", ctx.Err())
 }
 
 func (p *timeoutProbe) Teardown(ctx context.Context, _ *core.RunCtx, _ *core.Bag) error {
@@ -287,11 +317,52 @@ func TestTimeoutFailsTestAndAllowsNextJob(t *testing.T) {
 		t.Fatalf("expected tests to share a scheduling lock, got %+v", jobs)
 	}
 	rc := &core.RunCtx{SetStage: func(string, []core.TestRequirement) {}}
-	verdicts, _ := runToolExecutionsWithTimeout(t.Context(), jobs[0], rc, nil, nil, 20*time.Millisecond)
+	var output strings.Builder
+	log := logging.New(slog.New(slog.NewTextHandler(&output, nil)))
+	ctx := logging.NewContext(t.Context(), log)
+	verdicts, _ := runToolExecutionsWithTimeout(ctx, jobs[0], rc, nil, nil, 20*time.Millisecond)
 	if len(verdicts) != 2 || verdicts[0].Outcome != core.OutcomeError || !strings.Contains(verdicts[0].Reason, "limit") || !strings.Contains(verdicts[1].Reason, "second test ran") {
 		t.Fatalf("got verdicts %+v", verdicts)
 	}
 	if len(probe.runs) != 2 || probe.runs[1] != "b" || probe.cleaned != 2 {
 		t.Fatalf("runs=%v cleanups=%d", probe.runs, probe.cleaned)
+	}
+	if strings.Count(output.String(), `msg="test timed out"`) != 1 || !strings.Contains(output.String(), "stage=run timeout=20ms") {
+		t.Fatalf("expected one scoped timeout: %s", output.String())
+	}
+	if !strings.Contains(output.String(), "workload interrupted while draining node") {
+		t.Fatalf("missing underlying stage failure: %s", output.String())
+	}
+	if strings.Count(output.String(), `msg="test workload failed to execute"`) != 2 {
+		t.Fatalf("expected both workload failures: %s", output.String())
+	}
+}
+
+type cancelingRunner struct{ cancel context.CancelFunc }
+
+func (r cancelingRunner) Run(ctx context.Context, _ *core.RunCtx, _ *core.Bag, _ []core.TestRequirement) (stages.RunHandle, error) {
+	r.cancel()
+	return stages.RunHandle{}, ctx.Err()
+}
+
+func TestInterruptedRunLogsAbortedProgress(t *testing.T) {
+	const tool = "log-cancel-probe"
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	registry.Register(stages.ToolIntegration{Name: tool, Runner: cancelingRunner{cancel: cancel}})
+	var output strings.Builder
+	ctx = logging.NewContext(ctx, logging.New(slog.New(slog.NewTextHandler(&output, nil))))
+	rc := &core.RunCtx{RunID: "interrupted", WorkDir: t.TempDir()}
+	trs := []core.TestRequirement{{ID: "a", AutomationTool: tool}, {ID: "b", AutomationTool: tool}}
+	rep, err := RunResolved(ctx, config.Config{}, trs, core.Provenance{}, "2.0", rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Status != core.RunStatusPartial || len(rep.Executions) != 2 ||
+		rep.Executions[0].State != core.ExecutionAborted || rep.Executions[1].State != core.ExecutionQueued {
+		t.Fatalf("unexpected interrupted run state: %s, %+v", rep.Status, rep.Executions)
+	}
+	if !strings.Contains(output.String(), `msg="test progress"`) || !strings.Contains(output.String(), "status=aborted") || !strings.Contains(output.String(), "remaining=2") {
+		t.Fatalf("missing aborted progress: %s", output.String())
 	}
 }

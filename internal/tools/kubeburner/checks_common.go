@@ -25,6 +25,7 @@ func commonChecks(ctx context.Context, rc *core.RunCtx, cli string, trs []core.T
 	}
 	if sc == "" {
 		findings = append(findings, core.Finding{
+			Check:   core.FindingCheckStorageClass,
 			Level:   core.FindingLevelError,
 			Message: "kube-burner: storage_class required (pass --backends/--backend)",
 		})
@@ -33,7 +34,6 @@ func commonChecks(ctx context.Context, rc *core.RunCtx, cli string, trs []core.T
 			func(ctx context.Context) core.Finding {
 				return clustercheck.CheckStorageClass(ctx, cli, sc)
 			}))
-		findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: "storage_class=" + sc})
 	}
 
 	// Cluster capabilities needed by all kubeburner TRs

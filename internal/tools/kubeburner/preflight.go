@@ -43,12 +43,14 @@ func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs 
 		// Parameter validation (all TRs)
 		if err := params.validateFor(tr.ID); err != nil {
 			findings = append(findings, core.Finding{
+				Check:     core.FindingCheckParameters,
 				Level:     core.FindingLevelError,
 				Message:   tr.ID + " parameters: " + err.Error(),
 				BlocksTRs: []string{tr.ID},
 			})
 		} else {
 			findings = append(findings, core.Finding{
+				Check:   core.FindingCheckParameters,
 				Level:   core.FindingLevelInfo,
 				Message: tr.ID + " parameters valid",
 			})
@@ -92,6 +94,7 @@ func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs 
 		selection, err := clustercheck.ResolveSnapshot(ctx, sc, rc.Backend.SnapshotClass, "", true)
 		if err != nil {
 			findings = append(findings, core.Finding{
+				Check:     core.FindingCheckSnapshotClass,
 				Level:     core.FindingLevelError,
 				Message:   err.Error(),
 				BlocksTRs: snapshotTRs,
@@ -114,8 +117,7 @@ func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag
 		created, err := prepareVMStorage(ctx, selection)
 		bag.Set("snapshot_storage_class", created)
 		if err != nil {
-			log.Error("storage setup failed", "storage_class", selection.StorageClass, "storage_profile", created, "err", err)
-			return fmt.Errorf("prepare snapshot storage: %w", err)
+			return fmt.Errorf("prepare snapshot storage for %q: %w", selection.StorageClass, err)
 		}
 	}
 	dir := rc.WorkDir
@@ -127,6 +129,6 @@ func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag
 		return fmt.Errorf("kube-burner: results dir: %w", err)
 	}
 	bag.Set("results_dir", resultsDir)
-	log.Info("provisioned results dir", "dir", resultsDir)
+	log.Debug("results directory ready", "dir", resultsDir)
 	return nil
 }

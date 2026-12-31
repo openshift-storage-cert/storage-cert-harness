@@ -529,20 +529,20 @@ func TestLogExistingSSHPodAtStartupOrphanAndConcurrent(t *testing.T) {
 	pod.Status.PodIP = "10.0.0.1"
 	logExistingSSHPodAtStartup(ctx, rc, pod)
 	got := log.String()
-	if !strings.Contains(got, "found orphan SSH helper pod to remove at teardown") {
+	if !strings.Contains(got, `level=DEBUG msg="found orphan SSH helper pod to remove at teardown"`) {
 		t.Fatalf("missing orphan log: %s", got)
 	}
-	if !strings.Contains(got, "another run may be using the SSH helper pod scheduled for teardown") {
+	if !strings.Contains(got, `level=WARN msg="another run may be using the SSH helper pod scheduled for teardown"`) {
 		t.Fatalf("missing concurrent harness warning: %s", got)
 	}
-	if !strings.Contains(got, "run-old") || !strings.Contains(got, "run-new") {
+	if !strings.Contains(got, " other_run_id=run-old") || strings.Count(got, " run_id=run-new") != 2 {
 		t.Fatalf("missing run ids: %s", got)
 	}
 }
 
 func TestLogExistingSSHPodAtStartupSameRunNoOrphan(t *testing.T) {
 	var log bytes.Buffer
-	ctx := logging.NewContext(t.Context(), logging.New(slog.New(slog.NewTextHandler(&log, nil))))
+	ctx := logging.NewContext(t.Context(), logging.New(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))))
 	rc := &core.RunCtx{RunID: "run-same"}
 	pod := &sshPodState{}
 	pod.Metadata.Labels = map[string]string{"managed-by": "storage-cert-harness"}
@@ -554,7 +554,7 @@ func TestLogExistingSSHPodAtStartupSameRunNoOrphan(t *testing.T) {
 	if strings.Contains(got, "orphan") {
 		t.Fatalf("same run should not be logged as orphan: %s", got)
 	}
-	if !strings.Contains(got, "already exists for this run") {
+	if !strings.Contains(got, `level=DEBUG msg="SSH helper pod already exists for this run"`) {
 		t.Fatalf("missing reuse log: %s", got)
 	}
 }

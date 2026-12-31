@@ -46,6 +46,7 @@ import (
 
 const (
 	runIDLayout         = "20060102-150405"
+	runLogName          = "run.log"
 	reportFileMode      = 0o600
 	reportJSONName      = "report.json"
 	reportMarkdownName  = "report.md"
@@ -62,7 +63,7 @@ func main() {
 	if err != nil {
 		var logged loggedRunError
 		if !errors.As(err, &logged) {
-			newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).Error("error", "err", err)
+			newLoggerTo(slog.LevelInfo, cmd.Name(), cmd.ErrOrStderr()).Error("command failed", "err", err)
 		}
 		os.Exit(1)
 	}
@@ -83,13 +84,37 @@ func newRootCmd() *cobra.Command {
 	return root
 }
 
-func newLoggerTo(verbose bool, command string, outputs ...io.Writer) logging.Logger {
-	lvl := slog.LevelInfo
-	if verbose {
-		lvl = slog.LevelDebug
+type logOptions struct {
+	minimum string
+	verbose bool
+}
+
+func (opts *logOptions) addFlags(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&opts.minimum, "log-level", "info", "minimum log level (error, warn, info, debug)")
+	cmd.Flags().BoolVarP(&opts.verbose, "verbose", "v", false, "enable debug logging (overridden by --log-level)")
+}
+
+func (opts logOptions) level(cmd *cobra.Command) (slog.Level, bool) {
+	if opts.verbose && !cmd.Flags().Changed("log-level") {
+		return slog.LevelDebug, false
 	}
+	switch opts.minimum {
+	case "error":
+		return slog.LevelError, false
+	case "warn":
+		return slog.LevelWarn, false
+	case "info":
+		return slog.LevelInfo, false
+	case "debug":
+		return slog.LevelDebug, false
+	default:
+		return slog.LevelInfo, true
+	}
+}
+
+func newLoggerTo(level slog.Level, command string, outputs ...io.Writer) logging.Logger {
 	opts := &slog.HandlerOptions{
-		Level:     lvl,
+		Level:     level,
 		AddSource: true,
 		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
 			if attr.Key == slog.MessageKey && attr.Value.Equal(slog.StringValue("")) {
@@ -200,12 +225,16 @@ func newPreflightCmd() *cobra.Command {
 		backendsPath string
 		backendName  string
 	)
-	var verbose bool
+	var logOpts logOptions
 	cmd := &cobra.Command{
 		Use:   "preflight",
 		Short: "Run preflight checks for the tools selected by the catalog/filter",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			logger := newLoggerTo(verbose, cmd.Name(), cmd.ErrOrStderr())
+			level, invalid := logOpts.level(cmd)
+			logger := newLoggerTo(level, cmd.Name(), cmd.ErrOrStderr())
+			if invalid {
+				logger.Warn("invalid log level; using info", "log_level", logOpts.minimum)
+			}
 			cfg := config.Config{Filter: filter}
 			resolved, err := configureExecution(cmd, &cfg, planPath, backendsPath, &backendName, false, logger.Logger)
 			if err != nil {
@@ -287,7 +316,7 @@ func newPreflightCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&filter.Tools, "tool", nil, "restrict to these automation tools")
 	cmd.Flags().StringSliceVar(&filter.IDs, "id", nil, "restrict to these TR ids")
 	cmd.Flags().IntSliceVar(&filter.PartnerLevels, "partner-level", nil, "restrict to these partner levels (1|2|3)")
-	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "debug logging")
+	logOpts.addFlags(cmd)
 	_ = cmd.MarkFlagRequired("catalog")
 	return cmd
 }
@@ -297,7 +326,7 @@ func newRunCmd() *cobra.Command {
 		cfg              config.Config
 		thresholdsPath   string
 		outputDir        string
-		verbose          bool
+		logOpts          logOptions
 		planPath         string
 		backendsPath     string
 		backendName      string
@@ -314,6 +343,7 @@ func newRunCmd() *cobra.Command {
 		Use:   "run",
 		Short: "Run selected certification tests and emit a report",
 		RunE: func(cmd *cobra.Command, _ []string) (runErr error) {
+			level, invalid := logOpts.level(cmd)
 			terminal := cmd.ErrOrStderr()
 			outputs := []io.Writer{terminal}
 			var logFile *os.File
@@ -322,7 +352,7 @@ func newRunCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				f, err := root.OpenFile("run.log", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+				f, err := root.OpenFile(runLogName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 				if err != nil {
 					_ = root.Close()
 					return err
@@ -332,16 +362,20 @@ func newRunCmd() *cobra.Command {
 				outputs = []io.Writer{logFile, terminal}
 			}
 			runID := time.Now().UTC().Format(runIDLayout)
-			commandLog := newLoggerTo(verbose, cmd.Name(), outputs...)
+			commandLog := newLoggerTo(level, cmd.Name(), outputs...)
 			logger := commandLog.WithValues("run_id", runID)
+			if invalid {
+				logger.Warn("invalid log level; using info", "log_level", logOpts.minimum)
+			}
 			defer func() {
-				if runErr != nil {
-					logger.Error("error", "err", runErr)
+				var logged loggedRunError
+				if runErr != nil && !errors.As(runErr, &logged) {
+					logger.Error("run failed", "err", runErr)
 				}
 				if logFile != nil {
 					if err := logFile.Close(); err != nil {
 						logErr := fmt.Errorf("close run log %q: %w", logFile.Name(), err)
-						newLoggerTo(verbose, cmd.Name(), terminal).Error("could not close run log", "run_id", runID, "err", logErr)
+						newLoggerTo(level, cmd.Name(), terminal).Error("could not close run log", "run_id", runID, "err", logErr)
 						runErr = errors.Join(runErr, logErr)
 					}
 				}
@@ -432,7 +466,7 @@ func newRunCmd() *cobra.Command {
 			if prior != nil {
 				before := len(executions)
 				executions = orchestrator.ResumeExecutionsWithOptions(executions, *prior, cfg.Scenario, retryFailed)
-				logger.Info("continue-from: selecting incomplete executions", "previously_selected", before, "resuming", len(executions), "skipped_completed", before-len(executions), "scenario", cfg.Scenario)
+				logger.Info("resuming previous run", "previously_selected", before, "resuming", len(executions), "skipped_completed", before-len(executions), "scenario", cfg.Scenario)
 			}
 			rc.Metadata.HarnessVersion = version
 			if resolved != nil {
@@ -444,7 +478,7 @@ func newRunCmd() *cobra.Command {
 			var attestations []core.Attestation
 			switch {
 			case prior != nil && len(prior.Attestations) > 0:
-				logger.Info("continue-from: inheriting attestations from prior report", "count", len(prior.Attestations))
+				logger.Debug("reusing attestations from prior report", "count", len(prior.Attestations))
 			case attestationsPath != "":
 				atts, err := loadAttestations(attestationsPath)
 				if err != nil {
@@ -463,7 +497,7 @@ func newRunCmd() *cobra.Command {
 				}
 				attestations = atts
 			default:
-				logger.Warn("no attestations provided and not interactive; skipping (use --attestations or --no-attestations to silence)")
+				logger.Warn("attestations skipped", "reason", "non-interactive session", "hint", "use --attestations or --no-attestations")
 			}
 
 			partKind := "initial"
@@ -531,9 +565,9 @@ func newRunCmd() *cobra.Command {
 			// or when --skip-env is set.
 			switch {
 			case prior != nil:
-				logger.Info("continue-from: reusing environment from prior report", "path", continueFrom)
+				logger.Debug("reusing environment from prior report", "path", continueFrom)
 			case skipEnv:
-				logger.Info("skipping environment collection (--skip-env)")
+				logger.Debug("environment collection skipped", "reason", "--skip-env")
 			default:
 				scUnderTest := ""
 				if resolved != nil {
@@ -566,6 +600,7 @@ func newRunCmd() *cobra.Command {
 					return err
 				}
 				finalOutputWritten = true
+				logger.Info("run artifacts saved", "report", filepath.Join(outputDir, reportJSONName), "log", logFile.Name())
 			}
 			if err := report.WriteMarkdown(cmd.OutOrStdout(), rep); err != nil {
 				return err
@@ -575,7 +610,12 @@ func newRunCmd() *cobra.Command {
 				return fmt.Errorf("run did not complete: status=%s reason=%s", rep.Status, rep.CompletionReason)
 			}
 			if rep.Summary.Fail > 0 || rep.Summary.Error > 0 {
-				return fmt.Errorf("certification failed: %d fail, %d error", rep.Summary.Fail, rep.Summary.Error)
+				err := fmt.Errorf("certification failed: %d fail, %d error", rep.Summary.Fail, rep.Summary.Error)
+				if rep.Summary.Error == 0 {
+					logger.Info("certification criteria not met", "failed_verdicts", rep.Summary.Fail)
+					return loggedRunError{err}
+				}
+				return err
 			}
 			return nil
 		},
@@ -600,7 +640,7 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&cfg.Filter.Tools, "tool", nil, "restrict to these automation tools")
 	cmd.Flags().StringSliceVar(&cfg.Filter.IDs, "id", nil, "restrict to these TR ids")
 	cmd.Flags().IntSliceVar(&cfg.Filter.PartnerLevels, "partner-level", nil, "restrict to these partner levels (1|2|3)")
-	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "debug logging")
+	logOpts.addFlags(cmd)
 	_ = cmd.MarkFlagRequired("catalog")
 	return cmd
 }
@@ -649,7 +689,7 @@ func newAttestCmd() *cobra.Command {
 			if outputDir == "" {
 				outputDir = filepath.Dir(reportPath)
 			}
-			logger := newLoggerTo(false, cmd.Name(), cmd.ErrOrStderr()).WithValues("run_id", rep.RunID)
+			logger := newLoggerTo(slog.LevelInfo, cmd.Name(), cmd.ErrOrStderr()).WithValues("run_id", rep.RunID)
 			if err := writeReportFiles(outputDir, rep, attestations, logger.Logger); err != nil {
 				return err
 			}
@@ -768,7 +808,7 @@ func configureExecution(cmd *cobra.Command, cfg *config.Config, planPath, backen
 		cfg.Variants = p.Variants
 		cfg.Scheduling = p.SchedulingOverrides()
 		cfg.ReportMetrics = p.ReportMetrics
-		logger.Info("loaded plan", "name", p.Name, "path", planPath)
+		logger.Info("plan loaded", "plan", p.Name, "path", planPath)
 	}
 	if *backendName == "" {
 		return nil, nil
@@ -788,6 +828,6 @@ func configureExecution(cmd *cobra.Command, cfg *config.Config, planPath, backen
 	if err != nil {
 		return nil, err
 	}
-	logger.Info("using backend", "name", resolved.Name, "vendor", resolved.Vendor, "storage_class", resolved.StorageClass)
+	logger.Info("backend selected", "backend", resolved.Name, "vendor", resolved.Vendor, "storage_class", resolved.StorageClass)
 	return resolved, nil
 }

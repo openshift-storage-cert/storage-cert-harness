@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"strings"
 )
 
 type Logger struct {
@@ -35,6 +36,16 @@ func (l Logger) WithValues(values ...any) Logger {
 	l.base = l.base.With(values...)
 	l.Logger = l.With(values...)
 	return l
+}
+
+// LevelName returns the lowest standard level enabled by the logger.
+func (l Logger) LevelName() string {
+	for _, level := range []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError} {
+		if l.Enabled(context.Background(), level) {
+			return strings.ToLower(level.String())
+		}
+	}
+	return "error"
 }
 
 type contextKey struct{}
