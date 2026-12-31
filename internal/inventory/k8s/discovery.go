@@ -189,6 +189,7 @@ func (l *executionLoop) run(interval time.Duration) {
 			l.expireRelated(time.Now())
 			if l.cleaning {
 				l.recheckLifecycles()
+				l.logGateStatus()
 			}
 		case <-progress.C:
 			l.checkFences()
@@ -256,6 +257,7 @@ func (l *executionLoop) startCleanup() {
 		return
 	}
 	l.cleaning = true
+	l.logger.Debug("cleanup gate opened", "attempt", l.id, "ledger", len(l.ledger.resources), "scopes", len(l.scopes))
 	l.recheckLifecycles()
 	pending := l.snapshotQueue
 	l.snapshotQueue = nil
@@ -374,6 +376,20 @@ func (l *executionLoop) applySnapshot(snapshot scopeSnapshot) {
 func snapshotCanConfirmAbsence(record resourceRecord, version string) bool {
 	rv := record.resourceVersion
 	return record.item.State != core.StateDeleted && (rv == version || olderVersion(rv, version))
+}
+
+// logGateStatus exposes the gate's queue state each tick so stalls are diagnosable from run logs.
+func (l *executionLoop) logGateStatus() {
+	outstanding := make(map[jobKind]int)
+	for job := range l.outstanding {
+		outstanding[job.kind]++
+	}
+	l.logger.Debug("cleanup gate status",
+		"attempt", l.id, "pass", l.pass, "reconcile_due", l.reconcileDue,
+		"ledger", len(l.ledger.resources), "outstanding", len(l.outstanding), "outstanding_kinds", outstanding,
+		"pass_pending", len(l.passPending), "discovery_queue", len(l.discoveryQueue),
+		"lifecycle_queue", len(l.lifecycleQueue), "snapshot_queue", len(l.snapshotQueue),
+		"failures", len(l.failures), "covered", len(l.covered), "scopes", len(l.scopes))
 }
 
 func (l *executionLoop) checkFences() {

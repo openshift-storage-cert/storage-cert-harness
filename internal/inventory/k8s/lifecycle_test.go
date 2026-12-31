@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -60,7 +61,7 @@ func TestCleanupRechecksWhileDiscoveryAndAnotherLifecycleReadAreBlocked(t *testi
 	})
 
 	e := &ExecutionInventory{
-		ctx: ctx, cancel: cancel, tracker: tracker,
+		ctx: ctx, cancel: cancel, id: "attempt", tracker: tracker, logger: slog.Default(),
 		inbox: make(chan func(*executionLoop), 16), discoveryJobs: make(chan inventoryJob), lifecycleJobs: make(chan inventoryJob),
 	}
 	l := ledgerLoop()
@@ -147,7 +148,7 @@ func TestCleanupSnapshotRetriesWhileDiscoveryIsBlocked(t *testing.T) {
 	tracker.streams[claimKind] = stream
 
 	e := &ExecutionInventory{
-		ctx: ctx, cancel: cancel, tracker: tracker,
+		ctx: ctx, cancel: cancel, id: "attempt", tracker: tracker, logger: slog.Default(),
 		inbox: make(chan func(*executionLoop), 16), discoveryJobs: make(chan inventoryJob), snapshotJobs: make(chan inventoryJob),
 	}
 	scope := K8sKey{GVK: claimKind, Namespace: "work"}
