@@ -80,14 +80,3 @@ func TestDiscoverWorkloadKinds(t *testing.T) {
 		})
 	}
 }
-
-func TestDiscoveryGapIsReportedWithoutBlockingCleanup(t *testing.T) {
-	e := &ExecutionInventory{
-		ctx: t.Context(), tracker: &failingTracker{}, ledger: newExecutionLedger(),
-		discoveryGaps: []string{"discover snapshot.kubevirt.io/v1beta1: forbidden"}, changed: make(chan struct{}),
-	}
-	result, err := e.WaitClean(t.Context())
-	if err != nil || len(result.Gaps) != 1 || !strings.Contains(result.Gaps[0], "forbidden") {
-		t.Fatalf("discovery failure not reported: %+v, %v", result, err)
-	}
-}

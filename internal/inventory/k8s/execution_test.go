@@ -2,7 +2,6 @@ package k8s_test
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,8 +37,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
-	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/metadata"
 )
 
 type provisionFunc func(context.Context, *core.RunCtx, *core.Bag, []core.TestRequirement) error
@@ -77,37 +74,24 @@ func TestWatchCollectionUsesExecutionOwnership(t *testing.T) {
 	close(gate)
 	api := newKubeFixture(t, gate)
 	const namespace, id, toolLabel = "shared", "attempt", "kube-burner.io/uuid"
-	api.publish(watch.Added, kubeObject("Namespace", "", namespace, "ns-uid", nil))
-	cfg, err := kube.Config(api.config)
+	session, err := openFixtureCluster(t, api).BeginExecution(ctx, id, []string{namespace}, toolLabel)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := dynamic.NewForConfig(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	metaClient, err := metadata.NewForConfig(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	factory := discovery.Factory{}
-	tracker := k8s.NewTracker(client, metaClient, api.mapper, factory.Projector(), kube.ExecutionLabel, toolLabel)
-	execution, err := k8s.BeginExecution(ctx, tracker, id, []string{namespace}, factory, toolLabel, k8s.WorkloadDiscovery{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	execution := session.(*k8s.ExecutionInventory)
 	defer execution.Close()
 
-	harness := kubeObject("PersistentVolumeClaim", namespace, "harness", "harness-uid", nil)
+	const external = "external"
+	harness := kubeObject("PersistentVolumeClaim", external, "harness", "harness-uid", nil)
 	harness.SetLabels(map[string]string{kube.ExecutionLabel: id})
-	tool := kubeObject("PersistentVolumeClaim", namespace, "tool", "tool-uid", nil)
+	tool := kubeObject("PersistentVolumeClaim", external, "tool", "tool-uid", nil)
 	tool.SetLabels(map[string]string{toolLabel: id})
-	unrelated := kubeObject("PersistentVolumeClaim", namespace, "unrelated", "unrelated-uid", nil)
+	unrelated := kubeObject("PersistentVolumeClaim", external, "unrelated", "unrelated-uid", nil)
 	for _, item := range []*unstructured.Unstructured{harness, tool, unrelated} {
 		api.publish(watch.Added, item)
 	}
 	if err := execution.WatchCollection(core.Resource{
-		Source: "kubernetes", APIVersion: "v1", Kind: "PersistentVolumeClaim", Namespace: namespace,
+		Source: "kubernetes", APIVersion: "v1", Kind: "PersistentVolumeClaim", Namespace: external,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -135,13 +119,13 @@ func TestWatchCollectionUsesExecutionOwnership(t *testing.T) {
 }
 
 func TestHarnessCleanupUsesTypedDiscovery(t *testing.T) {
-	t.Run("complete coverage", func(t *testing.T) { testHarnessCleanup(t, false) })
-	t.Run("unverified coverage", func(t *testing.T) { testHarnessCleanup(t, true) })
+	t.Run("complete coverage", func(t *testing.T) { t.Parallel(); testHarnessCleanup(t, false) })
+	t.Run("unverified coverage", func(t *testing.T) { t.Parallel(); testHarnessCleanup(t, true) })
 }
 
 func testHarnessCleanup(t *testing.T, forbidDiscovery bool) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	watchGate := make(chan struct{})
 	api := newKubeFixture(t, watchGate)
@@ -149,7 +133,7 @@ func testHarnessCleanup(t *testing.T, forbidDiscovery bool) {
 	api.forbidAppsDiscovery = forbidDiscovery
 	work := t.TempDir()
 	api.pvRead = make(chan struct{}, 1)
-	attachmentName := fmt.Sprintf("csi-%x", sha256.Sum256([]byte("handle-astorage.examplenode-a")))
+	attachmentName := "custom-attachment"
 	var fixture struct {
 		ns, claim, pv, pod, workload, attachment *unstructured.Unstructured
 	}
@@ -164,6 +148,7 @@ func testHarnessCleanup(t *testing.T, forbidDiscovery bool) {
 		namespace := "run-" + id
 		baseline := kubeObject("Pod", namespace, "baseline", "baseline-uid", nil)
 		baseline.SetUID(types.UID("baseline-" + id))
+		baseline.SetCreationTimestamp(metav1.NewTime(time.Now().Add(-time.Hour)))
 		baseline.SetLabels(map[string]string{kube.ExecutionLabel: id})
 		api.publish(watch.Added, baseline)
 		return []string{namespace}, nil
@@ -171,6 +156,9 @@ func testHarnessCleanup(t *testing.T, forbidDiscovery bool) {
 	attempts := make(chan string, 2)
 	first := make(chan string, 1)
 	tool.Provisioner = provisionFunc(func(ctx context.Context, run *core.RunCtx, _ *core.Bag, trs []core.TestRequirement) error {
+		if opened, _, _, _ := api.requestStats(); opened == 0 || api.watchOpen.Load() < 10 {
+			t.Error("tool started before the shared watches opened")
+		}
 		attempts <- trs[0].ID
 		if trs[0].ID != "EX-006" {
 			return nil
@@ -254,7 +242,7 @@ func testHarnessCleanup(t *testing.T, forbidDiscovery bool) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		report, err := runner.Run(ctx, config.Config{Concurrency: 2, Cleanup: config.Cleanup{Timeout: 10 * time.Second}}, []core.TestRequirement{
+		report, err := runner.Run(ctx, config.Config{Concurrency: 2, Cleanup: config.Cleanup{Timeout: 35 * time.Second}}, []core.TestRequirement{
 			{ID: "EX-006", AutomationTool: tool.Name, Params: map[string]any{"sample_value": 8}},
 			{ID: "EX-001", AutomationTool: tool.Name},
 			{ID: "EX-002", AutomationTool: offline.Name},
@@ -390,6 +378,8 @@ type kubeFixture struct {
 	mapper              meta.RESTMapper
 	config              string
 	watchGate           <-chan struct{}
+	expirePVC           <-chan struct{}
+	pvcWatchExpired     atomic.Bool
 	missingSnapshot     bool
 	forbidAppsDiscovery bool
 	pvRead              chan struct{}
@@ -400,11 +390,12 @@ type kubeFixture struct {
 	changed chan struct{}
 
 	// Request accounting for the scale baseline; atomics, no lock needed.
-	reqList   atomic.Int64
-	reqGet    atomic.Int64
-	reqWatch  atomic.Int64
-	watchOpen atomic.Int64
-	watchPeak atomic.Int64
+	reqList         atomic.Int64
+	reqGet          atomic.Int64
+	attachmentLists atomic.Int64
+	reqWatch        atomic.Int64
+	watchOpen       atomic.Int64
+	watchPeak       atomic.Int64
 }
 
 func newKubeFixture(t *testing.T, watchGate <-chan struct{}) *kubeFixture {
@@ -426,6 +417,7 @@ func kubeObject(kind, namespace, name, uid string, spec map[string]any) *unstruc
 	object.SetNamespace(namespace)
 	object.SetName(name)
 	object.SetUID(types.UID(uid))
+	object.SetCreationTimestamp(metav1.Now())
 	return object
 }
 
@@ -457,8 +449,11 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 	var version schema.GroupVersion
 	if parts[0] == "api" {
 		version.Version, parts = parts[1], parts[2:]
-	} else {
+	} else if len(parts) >= 4 && parts[0] == "apis" {
 		version, parts = schema.GroupVersion{Group: parts[1], Version: parts[2]}, parts[3:]
+	} else {
+		http.NotFound(w, r)
+		return
 	}
 	var namespace, name string
 	if len(parts) > 2 && parts[0] == "namespaces" {
@@ -495,13 +490,16 @@ func (f *kubeFixture) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Query().Get("watch") == "true" {
 		f.reqWatch.Add(1)
-		f.serveWatch(w, r, matches, strings.Contains(r.Header.Get("Accept"), "as=PartialObjectMetadata"))
+		f.serveWatch(w, r, kind, matches, strings.Contains(r.Header.Get("Accept"), "as=PartialObjectMetadata"))
 		return
 	}
 	if name != "" {
 		f.reqGet.Add(1)
 	} else {
 		f.reqList.Add(1)
+		if kind.Kind == "VolumeAttachment" {
+			f.attachmentLists.Add(1)
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -571,7 +569,7 @@ func (f *kubeFixture) serveDiscovery(w http.ResponseWriter, parts []string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"apiVersion": "v1", "kind": "APIResourceList", "groupVersion": gv.String(), "resources": resources})
 }
 
-func (f *kubeFixture) serveWatch(w http.ResponseWriter, r *http.Request, matches func(*unstructured.Unstructured) bool, metadataRequested bool) {
+func (f *kubeFixture) serveWatch(w http.ResponseWriter, r *http.Request, gvk schema.GroupVersionKind, matches func(*unstructured.Unstructured) bool, metadataRequested bool) {
 	// A metadata watch must carry PartialObjectMetadata envelopes, like the
 	// real apiserver does; full-object watches stream the whole item.
 	envelope := func(kind watch.EventType, item *unstructured.Unstructured) map[string]any {
@@ -585,10 +583,10 @@ func (f *kubeFixture) serveWatch(w http.ResponseWriter, r *http.Request, matches
 		return map[string]any{"type": kind, "object": object}
 	}
 	bookmark := func(rv string) map[string]any {
-		object := map[string]any{"metadata": map[string]any{
-			"resourceVersion": rv,
-			"annotations":     map[string]string{"k8s.io/initial-events-end": "true"},
-		}}
+		object := map[string]any{
+			"apiVersion": gvk.GroupVersion().String(), "kind": gvk.Kind,
+			"metadata": map[string]any{"resourceVersion": rv},
+		}
 		if metadataRequested {
 			object["apiVersion"] = "meta.k8s.io/v1"
 			object["kind"] = "PartialObjectMetadata"
@@ -596,15 +594,10 @@ func (f *kubeFixture) serveWatch(w http.ResponseWriter, r *http.Request, matches
 		return map[string]any{"type": "BOOKMARK", "object": object}
 	}
 	query := r.URL.Query()
-	rawVersion := query.Get("resourceVersion")
-	sendInitial := query.Get("sendInitialEvents") == "true"
-	version, err := strconv.Atoi(rawVersion)
-	if err != nil || version < 1 {
-		if !(sendInitial && (rawVersion == "" || rawVersion == "0")) {
-			http.Error(w, "invalid resource version", http.StatusBadRequest)
-			return
-		}
-		version = 1
+	version, err := strconv.Atoi(query.Get("resourceVersion"))
+	if err != nil || version < 1 || query.Has("sendInitialEvents") {
+		http.Error(w, "invalid watch options", http.StatusBadRequest)
+		return
 	}
 	if open := f.watchOpen.Add(1); open > f.watchPeak.Load() {
 		for {
@@ -618,6 +611,10 @@ func (f *kubeFixture) serveWatch(w http.ResponseWriter, r *http.Request, matches
 	flush := w.(http.Flusher)
 	flush.Flush()
 	cursor := version - 1
+	var expiry <-chan struct{}
+	if gvk.Kind == "PersistentVolumeClaim" && !f.pvcWatchExpired.Load() {
+		expiry = f.expirePVC
+	}
 	encode := func(events []fixtureEvent) bool {
 		for _, event := range events {
 			if matches(event.item) {
@@ -629,21 +626,7 @@ func (f *kubeFixture) serveWatch(w http.ResponseWriter, r *http.Request, matches
 		}
 		return true
 	}
-	if sendInitial {
-		// Like the real apiserver, the initial snapshot streams immediately;
-		// the fixture's watch gate applies only to the live phase below.
-		f.mu.Lock()
-		events := append([]fixtureEvent(nil), f.events[cursor:]...)
-		cursor = len(f.events)
-		f.mu.Unlock()
-		if !encode(events) {
-			return
-		}
-		if err := json.NewEncoder(w).Encode(bookmark(strconv.Itoa(cursor + 1))); err != nil {
-			return
-		}
-		flush.Flush()
-	}
+
 	select {
 	case <-r.Context().Done():
 		return
@@ -655,13 +638,22 @@ func (f *kubeFixture) serveWatch(w http.ResponseWriter, r *http.Request, matches
 		cursor = len(f.events)
 		changed := f.changed
 		f.mu.Unlock()
-		if !encode(events) {
+		if !encode(events) || json.NewEncoder(w).Encode(bookmark(strconv.Itoa(cursor+1))) != nil {
 			return
 		}
+		flush.Flush()
 		select {
 		case <-r.Context().Done():
 			return
 		case <-changed:
+		case <-expiry:
+			f.pvcWatchExpired.Store(true)
+			_ = json.NewEncoder(w).Encode(map[string]any{"type": "ERROR", "object": metav1.Status{
+				TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Status"}, Status: metav1.StatusFailure,
+				Code: http.StatusGone, Reason: metav1.StatusReasonExpired,
+			}})
+			flush.Flush()
+			return
 		}
 	}
 }

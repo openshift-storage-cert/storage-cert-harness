@@ -1012,8 +1012,10 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 		}
 		batch := j
 		batch.trs = []core.TestRequirement{tr}
-		progress.start(tr)
 		v, m := batch.runAttempt(ctx, rc, g, progress, timeout)
+		if v == nil && m == nil && j.cleanup.stopReason() != "" {
+			return vs, ms
+		}
 		if ctx.Err() != nil {
 			progress.abort(tr, core.OutcomeError)
 		} else {
@@ -1043,8 +1045,10 @@ func runToolExecutionsWithTimeout(ctx context.Context, j job, rc *core.RunCtx, g
 		}
 		batch := j
 		batch.trs = []core.TestRequirement{tr}
-		progress.start(tr)
 		v, m := batch.runAttempt(ctx, &variantRC, g, progress, timeout)
+		if v == nil && m == nil && j.cleanup.stopReason() != "" {
+			return vs, ms
+		}
 		if ctx.Err() != nil {
 			progress.abort(tr, core.OutcomeError)
 		} else {

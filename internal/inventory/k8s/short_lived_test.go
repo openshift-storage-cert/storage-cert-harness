@@ -2,168 +2,246 @@ package k8s_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/discovery"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/kube"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
-	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/metadata"
 )
 
-// TestShortLivedChainLazyGet pins the no-cluster-watch design: PVCs live and
-// die at shrinking lifetimes (5ms → sub-ms), and the discovery chain still
-// resolves PVC → PV → VA through retained evidence plus lazy GETs. No
-// cluster-scoped stream exists — the PV and VA are only reachable by name.
-func TestShortLivedChainLazyGet(t *testing.T) {
-	const (
-		id        = "short-lived"
-		namespace = "work"
-		pvcName   = "disk"
-		pvName    = "pv-disk"
-	)
-	vaName := fmt.Sprintf("csi-%x", sha256.Sum256([]byte("handle-astorage.examplenode-a")))
-
-	gate := make(chan struct{})
-	close(gate)
-	api := newKubeFixture(t, gate)
-
-	// The PV and VA exist on the "cluster" (the fixture's item map) but are
-	// never watched — discovery must reach them by lazy GET.
-	pv := kubeObject("PersistentVolume", "", pvName, "pv-uid", map[string]any{
-		"claimRef": map[string]any{"namespace": namespace, "name": pvcName, "uid": "pvc-uid"},
-		"csi":      map[string]any{"driver": "storage.example", "volumeHandle": "handle-a"},
-	})
-	va := kubeObject("VolumeAttachment", "", vaName, "va-uid", map[string]any{
-		"nodeName": "node-a", "attacher": "storage.example",
-		"source": map[string]any{"persistentVolumeName": pvName},
-	})
-	va.SetAPIVersion("storage.k8s.io/v1")
-	for _, item := range []*unstructured.Unstructured{pv, va} {
-		api.publish(watch.Added, item)
-	}
-
-	// Tracker: namespaced streams only (PVC + Pod), metadata mode where
-	// possible. No cluster-scoped kinds are registered.
+func openFixtureCluster(t *testing.T, api *kubeFixture) *k8s.Cluster {
+	t.Helper()
 	cfg, err := kube.Config(api.config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := dynamic.NewForConfig(cfg)
+	cfg.QPS, cfg.Burst = 500, 500
+	cluster, err := k8s.OpenCluster(t.Context(), cfg, nil, discovery.Factory{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	metaClient, err := metadata.NewForConfig(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	factory := discovery.Factory{}
-	tracker := k8s.NewTracker(client, metaClient, api.mapper, factory.Projector(), kube.ExecutionLabel)
+	t.Cleanup(cluster.Close)
+	return cluster
+}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+func beginFixtureAttempt(t *testing.T, cluster *k8s.Cluster, id string, names ...string) *k8s.ExecutionInventory {
+	t.Helper()
+	execution, err := cluster.BeginExecution(t.Context(), id, names, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(execution.Close)
+	return execution.(*k8s.ExecutionInventory)
+}
+
+func waitForUIDs(t *testing.T, execution *k8s.ExecutionInventory, uids ...string) k8s.Inventory {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	trackedKinds := []schema.GroupVersionKind{
-		{Version: "v1", Kind: "PersistentVolumeClaim"},
-		{Version: "v1", Kind: "Pod"},
-	}
-	if err := tracker.TrackRule(ctx, k8s.K8sRule{Namespace: namespace, GVKs: trackedKinds}); err != nil {
-		t.Fatal(err)
-	}
-	discovered := k8s.WorkloadDiscovery{Kinds: trackedKinds}
-	execution, err := k8s.BeginExecution(ctx, tracker, id, []string{namespace}, factory, "", discovered)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer execution.Close()
-
-	// Verify: no cluster-scoped streams leaked into the tracker.
-	for _, gvk := range tracker.StreamKinds() {
-		for _, banned := range []string{"PersistentVolume", "VolumeAttachment", "StorageClass", "StorageProfile", "VolumeSnapshotContent"} {
-			if gvk.Kind == banned {
-				t.Fatalf("cluster-scoped stream %s leaked (should be lazy-GET only)", gvk.Kind)
+	result, err := waitForInventory(ctx, execution, func(inventory k8s.Inventory) bool {
+		for _, uid := range uids {
+			if !slices.ContainsFunc(inventory.History, func(record k8s.Record) bool {
+				return string(record.Item.Key.UID) == uid
+			}) {
+				return false
 			}
 		}
-	}
-	t.Logf("streams: %d kinds (namespaced only)", len(tracker.StreamKinds()))
-
-	// Shrinking-lifetime race: the SAME PVC is recreated and deleted at each
-	// lifetime (same name, same UID — the claimRef always matches). Each
-	// cycle: publish → wait for observation → delete → verify evidence
-	// retains volumeName for the lazy-GET chain.
-	lifetimes := []time.Duration{
-		5 * time.Millisecond, 2500 * time.Microsecond, 1250 * time.Microsecond,
-		625 * time.Microsecond, 312 * time.Microsecond, 156 * time.Microsecond,
-	}
-	pvcGVK := schema.GroupVersionKind{Version: "v1", Kind: "PersistentVolumeClaim"}
-	for i, lifetime := range lifetimes {
-		pvc := kubeObject("PersistentVolumeClaim", namespace, pvcName, "pvc-uid",
-			map[string]any{"volumeName": pvName})
-		pvc.SetLabels(map[string]string{kube.ExecutionLabel: id})
-		api.publish(watch.Added, pvc)
-		time.Sleep(lifetime)
-		api.publish(watch.Deleted, pvc)
-
-		// Wait for the DELETED event on the namespaced stream.
-		if !waitForPVCObserved(execution, pvcGVK, namespace, pvcName, "pvc-uid", 5*time.Second) {
-			t.Fatalf("lifetime %s: PVC %s deletion not observed", lifetime, pvcName)
-		}
-
-		// Verify: the ledger retains the PVC's evidence (volumeName) even
-		// after deletion — this is what the lazy-GET chain depends on.
-		key := k8s.K8sKey{GVK: pvcGVK, Namespace: namespace, Name: pvcName, UID: "pvc-uid"}
-		evidence, found := execution.Evidence(key)
-		if !found {
-			t.Fatalf("lifetime %s: PVC %s not in ledger after deletion", lifetime, pvcName)
-		}
-		if evidence.Relationship == nil {
-			t.Fatalf("lifetime %s: PVC %s lost its relationship payload after deletion", lifetime, pvcName)
-		}
-		volumeName, _, _ := unstructured.NestedString(evidence.Relationship.Object, "spec", "volumeName")
-		if volumeName != pvName {
-			t.Fatalf("lifetime %s: evidence lost volumeName (got %q, want %q)", lifetime, volumeName, pvName)
-		}
-		t.Logf("lifetime %7s: PVC deleted, evidence retains volumeName=%s", lifetime, volumeName)
-		_ = i
-	}
-
-	// Final chain resolution: the brain resolves PVC → PV → VA entirely
-	// through retained evidence + lazy GET, with no PV/VA stream.
-	brain := discovery.NewBrain(execution, tracker)
-	pass := brain.Pass()
-	lastPVC := k8s.K8sKey{GVK: pvcGVK, Namespace: namespace, Name: pvcName, UID: "pvc-uid"}
-	targets, err := pass.Related(ctx, lastPVC)
+		return true
+	})
 	if err != nil {
-		t.Fatalf("chain resolution failed for short-lived PVC: %v", err)
+		t.Fatalf("missing ledger UIDs %v: %+v: %v", uids, execution.Inventory(), err)
 	}
-	if len(targets) == 0 {
-		t.Fatal("chain resolution returned no targets — lazy GET broken?")
+	return result
+}
+
+func TestDelayedWatchKeepsShortLivedClaimAndReplacement(t *testing.T) {
+	gate := make(chan struct{})
+	api := newKubeFixture(t, gate)
+	cluster := openFixtureCluster(t, api)
+	execution := beginFixtureAttempt(t, cluster, "attempt", "work")
+	other := beginFixtureAttempt(t, cluster, "other", "other")
+	other.Close()
+	startupLists, _, initialWatches, _ := api.requestStats()
+	if initialWatches < 2 || startupLists != initialWatches || api.watchOpen.Load() != initialWatches {
+		t.Fatalf("startup lists=%d watches=%d active=%d", startupLists, initialWatches, api.watchOpen.Load())
 	}
-	for _, target := range targets {
-		t.Logf("chain target: %s/%s (%s)", target.GVK.Kind, target.Name, target.UID)
+
+	claim := kubeObject("PersistentVolumeClaim", "work", "data", "short-lived", map[string]any{"volumeName": "retained"})
+	retained := kubeObject("PersistentVolume", "", "retained", "pv-retained", map[string]any{
+		"claimRef": map[string]any{"namespace": "work", "name": "data", "uid": "short-lived"},
+	})
+	replacement := kubeObject("PersistentVolumeClaim", "work", "data", "replacement", nil)
+	foreign := kubeObject("PersistentVolumeClaim", "unregistered", "data", "foreign", nil)
+	api.publish(watch.Modified, claim)
+	api.publish(watch.Added, retained)
+	api.publish(watch.Deleted, claim)
+	api.publish(watch.Modified, replacement)
+	api.publish(watch.Added, foreign)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	out, err := execution.WaitClean(ctx)
+	cancel()
+	if err == nil || len(out.NotDeleted) != 1 || out.NotDeleted[0].UID != "replacement" || len(out.Gaps) == 0 {
+		t.Fatalf("snapshot left a surviving PVC or watch history unaccounted for: %+v, %v", out, err)
+	}
+	close(gate)
+	result := waitForUIDs(t, execution, "short-lived", "pv-retained", "replacement")
+	if len(result.History) != 3 {
+		t.Fatalf("unregistered object entered ledger: %+v", result.History)
+	}
+	api.publish(watch.Deleted, replacement)
+	api.publish(watch.Deleted, retained)
+	ctx, cancel = context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	out, err = execution.WaitClean(ctx)
+	if err != nil || len(out.Gaps) != 0 || len(out.NotDeleted) != 0 {
+		t.Fatalf("cleanup did not settle after delayed delivery: %+v, %v", out, err)
+	}
+	_, _, total, _ := api.requestStats()
+	if total != initialWatches {
+		t.Fatalf("attempts changed watch count: %d -> %d", initialWatches, total)
 	}
 }
 
-func waitForPVCObserved(execution *k8s.ExecutionInventory, gvk schema.GroupVersionKind,
-	namespace, name, uid string, timeout time.Duration) bool {
-	key := k8s.K8sKey{GVK: gvk, Namespace: namespace, Name: name, UID: types.UID(uid)}
-	deadline := time.After(timeout)
-	for {
-		select {
-		case <-deadline:
-			return false
-		default:
-			evidence, found := execution.Evidence(key)
-			if found && evidence.Deleted {
-				return true
-			}
-			time.Sleep(10 * time.Millisecond)
+func TestCleanupRequiresWatchProgressForDeletedObjects(t *testing.T) {
+	gate := make(chan struct{})
+	api := newKubeFixture(t, gate)
+	execution := beginFixtureAttempt(t, openFixtureCluster(t, api), "coverage", "work")
+	claim := kubeObject("PersistentVolumeClaim", "work", "data", "short-lived", nil)
+	api.publish(watch.Added, claim)
+	api.publish(watch.Deleted, claim)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	result, err := execution.WaitClean(ctx)
+	if err != nil || len(result.Gaps) == 0 || len(result.NotDeleted) != 0 {
+		t.Fatalf("expected unverified historical coverage: %+v, %v", result, err)
+	}
+	close(gate)
+	waitForUIDs(t, execution, "short-lived")
+	result, err = execution.WaitClean(t.Context())
+	if err != nil || len(result.Gaps) != 0 || len(result.NotDeleted) != 0 {
+		t.Fatalf("coverage did not settle after watch progress: %+v, %v", result, err)
+	}
+}
+
+func TestLateBindingAndAttachment(t *testing.T) {
+	t.Parallel()
+	gate := make(chan struct{})
+	close(gate)
+	api := newKubeFixture(t, gate)
+	execution := beginFixtureAttempt(t, openFixtureCluster(t, api), "late-attachment", "work")
+	claim := kubeObject("PersistentVolumeClaim", "work", "data", "claim", nil)
+	pod := kubeObject("Pod", "work", "app", "pod", map[string]any{
+		"volumes": []any{map[string]any{"persistentVolumeClaim": map[string]any{"claimName": "data"}}},
+	})
+	api.publish(watch.Added, claim)
+	api.publish(watch.Added, pod)
+	waitForUIDs(t, execution, "claim", "pod")
+
+	pv := kubeObject("PersistentVolume", "", "pv", "pv", map[string]any{
+		"claimRef": map[string]any{"namespace": "work", "name": "data", "uid": "claim"},
+		"csi":      map[string]any{"driver": "storage.example", "volumeHandle": "disk"},
+	})
+	api.publish(watch.Added, pv)
+	claim.Object["spec"] = map[string]any{"volumeName": "pv"}
+	api.publish(watch.Modified, claim)
+	waitForUIDs(t, execution, "pv")
+
+	_ = unstructured.SetNestedField(pod.Object, "node-b", "spec", "nodeName")
+	api.publish(watch.Modified, pod)
+	attachment := kubeObject("VolumeAttachment", "", "custom", "va", map[string]any{
+		"source": map[string]any{"persistentVolumeName": "pv"}, "nodeName": "node-b", "attacher": "storage.example",
+	})
+	attachment.SetAPIVersion("storage.k8s.io/v1")
+	attachment.SetFinalizers([]string{"test/hold"})
+	api.publish(watch.Added, attachment)
+	result := waitForUIDs(t, execution, "va")
+	for _, record := range result.History {
+		if record.Item.Key.UID == "va" && !slices.Equal(record.Item.Diagnostics, []string{"test/hold"}) {
+			t.Fatalf("attachment watch lost finalizers: %+v", record)
 		}
+	}
+}
+
+func TestStorageClassDiscoversProfile(t *testing.T) {
+	gate := make(chan struct{})
+	close(gate)
+	api := newKubeFixture(t, gate)
+	execution := beginFixtureAttempt(t, openFixtureCluster(t, api), "named", "work")
+	class := kubeObject("StorageClass", "", "sc", "sc", nil)
+	class.SetAPIVersion("storage.k8s.io/v1")
+	class.SetLabels(map[string]string{kube.ExecutionLabel: "named"})
+	profile := kubeObject("StorageProfile", "", "sc", "profile", nil)
+	profile.SetAPIVersion("cdi.kubevirt.io/v1beta1")
+	profile.Object["metadata"].(map[string]any)["ownerReferences"] = []any{map[string]any{
+		"apiVersion": class.GetAPIVersion(), "kind": class.GetKind(), "name": class.GetName(), "uid": string(class.GetUID()),
+	}}
+	api.publish(watch.Added, class)
+	api.publish(watch.Added, profile)
+	if err := execution.TrackNamed(core.Resource{Source: "kubernetes", APIVersion: class.GetAPIVersion(), Kind: class.GetKind(), Name: class.GetName()}); err != nil {
+		t.Fatal(err)
+	}
+	waitForUIDs(t, execution, "sc", "profile")
+	for _, item := range []*unstructured.Unstructured{class, profile} {
+		api.publish(watch.Deleted, item)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	result, err := execution.WaitClean(ctx)
+	if err != nil || len(result.Gaps) != 0 || len(result.NotDeleted) != 0 {
+		t.Fatalf("unwatched resources did not settle: %+v, %v", result, err)
+	}
+}
+
+func TestExpiredWatchReconcilesCurrentScopeAndRetainsGap(t *testing.T) {
+	gate := make(chan struct{})
+	close(gate)
+	expiry := make(chan struct{})
+	api := newKubeFixture(t, gate)
+	api.expirePVC = expiry
+	execution := beginFixtureAttempt(t, openFixtureCluster(t, api), "recovery", "work")
+	watches := api.reqWatch.Load()
+	close(expiry)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, err := waitForInventory(ctx, execution, func(i k8s.Inventory) bool {
+		return strings.Contains(strings.Join(i.Gaps, " "), "watch history lost")
+	}); err != nil {
+		t.Fatal("watch expiry did not produce a coverage gap", err)
+	}
+	claim := kubeObject("PersistentVolumeClaim", "work", "data", "recovered", nil)
+	api.publish(watch.Added, claim)
+	waitForUIDs(t, execution, "recovered")
+	api.publish(watch.Deleted, claim)
+	result, err := execution.WaitClean(ctx)
+	if err != nil || len(result.Gaps) != 1 || !strings.Contains(result.Gaps[0], "watch history lost") || len(result.NotDeleted) != 0 {
+		t.Fatalf("history-loss recovery did not keep the historical gap: %+v, %v", result, err)
+	}
+	if count := api.reqWatch.Load(); count != watches+1 {
+		t.Fatalf("watch expiry reopened %d streams, want 1", count-watches)
+	}
+}
+
+func TestUnresolvedRelationshipDoesNotBecomeTimeout(t *testing.T) {
+	gate := make(chan struct{})
+	close(gate)
+	api := newKubeFixture(t, gate)
+	execution := beginFixtureAttempt(t, openFixtureCluster(t, api), "unresolved", "work")
+	claim := kubeObject("PersistentVolumeClaim", "work", "data", "claim", map[string]any{"volumeName": "never-seen"})
+	api.publish(watch.Added, claim)
+	api.publish(watch.Deleted, claim)
+	waitForUIDs(t, execution, "claim")
+	ctx, cancel := context.WithTimeout(t.Context(), 350*time.Millisecond)
+	defer cancel()
+	result, err := execution.WaitClean(ctx)
+	if err != nil || len(result.NotDeleted) != 0 || !strings.Contains(strings.Join(result.Gaps, " "), "expected PersistentVolume never-seen") {
+		t.Fatalf("unresolved relationship did not settle as unverified: %+v, %v", result, err)
 	}
 }

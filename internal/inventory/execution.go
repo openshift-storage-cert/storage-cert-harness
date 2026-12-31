@@ -15,7 +15,8 @@ type Execution interface {
 	Close()
 }
 
-// Cluster opens per-attempt inventory sessions on one cluster.
+// Cluster owns the plan run’s watches and opens per-attempt inventory sessions.
 type Cluster interface {
 	BeginExecution(ctx context.Context, id string, names []string, executionLabel string) (Execution, error)
+	Close()
 }

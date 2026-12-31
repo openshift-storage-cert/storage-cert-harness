@@ -271,7 +271,11 @@ func openK8sInventory(ctx context.Context, path string, logger *slog.Logger) (in
 	if err != nil {
 		return nil, err
 	}
-	return k8s.OpenCluster(ctx, cfg, logger, discovery.Factory{})
+	cluster, err := k8s.OpenCluster(ctx, cfg, logger, discovery.Factory{})
+	if err != nil {
+		return nil, err
+	}
+	return cluster.WithInventorySamples(os.Getenv("HARNESS_INVENTORY_SAMPLES")), nil
 }
 
 func newRunCmd() *cobra.Command {

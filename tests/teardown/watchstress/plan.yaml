@@ -1,0 +1,17 @@
+schema_version: "1"
+name: live-watch-stress
+select:
+  ids: [TR-STOR-006]
+overrides:
+  TR-STOR-006:
+    workload: pvc-density
+    iterations: 1000
+    claim_size: 256Mi
+    container_image: registry.k8s.io/pause:3.9
+    qps: 30
+    burst: 40
+    gc: true
+    timeout: 8m
+cleanup:
+  timeout: 30m
+  on_timeout: stop

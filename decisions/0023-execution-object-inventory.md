@@ -35,10 +35,10 @@ The tracker owns Kubernetes API access, resource mapping, and pagination.
 Live reads leave watch registration and ledger updates to the execution.
 The relationships are fixed, named lookups, so they use direct Kubernetes reads.
 
-Discovery uses a named GET for standard CSI VolumeAttachments. It adds a
-paginated cluster LIST when a volume can attach across nodes or a required
-attachment is missing by name. One PV-name index serves each discovery pass.
-A denied read or incomplete LIST leaves a discovery gap.
+One cluster-wide watch observes VolumeAttachments. Its registered rule extracts the
+referenced PV name, and the execution ledger attributes the attachment when it
+owns that PV. The execution briefly queues events whose PV has not appeared
+yet. This best-effort path covers events observed during the attempt.
 
 ### Kubernetes permissions
 
@@ -48,13 +48,12 @@ and tracking. Grant `list` and `watch` for declared workload collections and
 applies to discovered resources once the execution registers them. The live
 discovery reads themselves require these cluster-scoped permissions.
 
-| API group | Resource | Discovery verbs |
+| API group | Resource | Verbs |
 | --- | --- | --- |
 | Core | `persistentvolumes` | `get` |
 | `snapshot.storage.k8s.io` | `volumesnapshotcontents` | `get` |
 | `cdi.kubevirt.io` | `storageprofiles` | `get` |
-| `storage.k8s.io` | `csidrivers` | `get` |
-| `storage.k8s.io` | `volumeattachments` | `get`, `list` |
+| `storage.k8s.io` | `volumeattachments` | `get`, `list`, `watch` |
 
 Storage classes enter discovery through tracker observations of the source.
 

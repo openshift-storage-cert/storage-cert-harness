@@ -7,7 +7,7 @@ type RelationshipProjector struct{}
 // Project retains only the fields needed for relationship discovery.
 func (RelationshipProjector) Project(object *unstructured.Unstructured) *unstructured.Unstructured {
 	switch object.GetKind() {
-	case "Pod", "PersistentVolumeClaim", "PersistentVolume", "VolumeAttachment", "VolumeSnapshot", "VolumeSnapshotContent", "StorageClass", "StorageProfile", "CSIDriver":
+	case "Pod", "PersistentVolumeClaim", "PersistentVolume", "VolumeAttachment", "VolumeSnapshot", "VolumeSnapshotContent", "StorageClass", "StorageProfile":
 	default:
 		return nil
 	}
@@ -17,7 +17,6 @@ func (RelationshipProjector) Project(object *unstructured.Unstructured) *unstruc
 	evidence.SetNamespace(object.GetNamespace())
 	evidence.SetUID(object.GetUID())
 	evidence.SetOwnerReferences(object.GetOwnerReferences())
-	evidence.SetResourceVersion(object.GetResourceVersion())
 	switch object.GetKind() {
 	case "Pod":
 		copyField(evidence, object, "spec", "nodeName")
@@ -51,8 +50,6 @@ func (RelationshipProjector) Project(object *unstructured.Unstructured) *unstruc
 		copyField(evidence, object, "status", "boundVolumeSnapshotContentName")
 	case "VolumeSnapshotContent":
 		copyField(evidence, object, "spec", "volumeSnapshotRef")
-	case "CSIDriver":
-		copyField(evidence, object, "spec", "attachRequired")
 	}
 	return evidence
 }

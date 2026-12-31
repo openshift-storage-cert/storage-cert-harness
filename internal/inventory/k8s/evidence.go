@@ -3,7 +3,6 @@ package k8s
 import (
 	"fmt"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -18,13 +17,12 @@ const (
 )
 
 type Evidence struct {
-	Relationship  *unstructured.Unstructured
-	Labels        map[string]string
-	Annotations   map[string]string
-	Deleted       bool
-	Baseline      bool
-	OriginUnknown bool
-	LastSeen      time.Time
+	Relationship *unstructured.Unstructured
+	Labels       map[string]string
+	Annotations  map[string]string
+	Deleted      bool
+	Excluded     bool
+	LastSeen     time.Time
 }
 
 func (e Evidence) DeepCopy() Evidence {
@@ -40,37 +38,13 @@ func keyFor(object *unstructured.Unstructured) K8sKey {
 	return K8sKey{GVK: object.GroupVersionKind(), Namespace: object.GetNamespace(), Name: object.GetName(), UID: object.GetUID()}
 }
 
-func toItem(object *unstructured.Unstructured) core.Item[K8sKey] {
-	item := core.Item[K8sKey]{Key: keyFor(object), Diagnostics: object.GetFinalizers()}
-	if deleted := object.GetDeletionTimestamp(); deleted != nil {
-		item.State = core.StateTerminating
-		at := deleted.Time
-		item.DeletionTimestamp = &at
-	}
-	return item
-}
-
 // projectObservation builds an observation from a full object.
 func (t *K8sTracker) projectObservation(object *unstructured.Unstructured) observation {
-	item := toItem(object)
-	labels := make(map[string]string)
-	for _, name := range append(slices.Clone(t.labels), skipCleanupWaitLabel) {
-		if value := object.GetLabels()[name]; value != "" {
-			labels[name] = value
-		}
-	}
-	annotations := make(map[string]string)
-	if value := object.GetAnnotations()[cleanupWaitReasonAnnotation]; value != "" {
-		annotations[cleanupWaitReasonAnnotation] = value
-	}
-	relationship, _ := t.projectRelationship(object)
-	evidence := Evidence{Labels: labels, Annotations: annotations, Relationship: relationship}
-	return observation{item: item, resourceVersion: object.GetResourceVersion(), evidence: evidence}
+	result := t.projectMeta(object.GroupVersionKind(), object)
+	result.evidence.Relationship, _ = t.projectRelationship(object)
+	return result
 }
 
-// projectMeta builds an observation from PartialObjectMetadata: only
-// allowlisted labels and annotations survive, and metadata kinds never
-// contribute relationship payloads.
 func (t *K8sTracker) projectMeta(gvk schema.GroupVersionKind, object metav1.Object) observation {
 	key := K8sKey{GVK: gvk, Namespace: object.GetNamespace(), Name: object.GetName(), UID: object.GetUID()}
 	item := core.Item[K8sKey]{Key: key, Diagnostics: object.GetFinalizers()}
@@ -79,17 +53,14 @@ func (t *K8sTracker) projectMeta(gvk schema.GroupVersionKind, object metav1.Obje
 		at := deleted.Time
 		item.DeletionTimestamp = &at
 	}
-	labels := make(map[string]string)
-	for _, name := range append(slices.Clone(t.labels), skipCleanupWaitLabel) {
-		if value := object.GetLabels()[name]; value != "" {
-			labels[name] = value
-		}
-	}
 	annotations := make(map[string]string)
 	if value := object.GetAnnotations()[cleanupWaitReasonAnnotation]; value != "" {
 		annotations[cleanupWaitReasonAnnotation] = value
 	}
-	return observation{item: item, resourceVersion: object.GetResourceVersion(), evidence: Evidence{Labels: labels, Annotations: annotations}}
+	return observation{
+		item: item, resourceVersion: object.GetResourceVersion(), created: object.GetCreationTimestamp().Time,
+		evidence: Evidence{Labels: object.GetLabels(), Annotations: annotations},
+	}
 }
 
 func (t *K8sTracker) projectRelationship(object *unstructured.Unstructured) (*unstructured.Unstructured, error) {

@@ -39,7 +39,6 @@ func (r records) FindEvidence(kind schema.GroupVersionKind, namespace, name stri
 type objectReadFixture struct {
 	byName map[k8s.K8sKey]*unstructured.Unstructured
 	gets   []k8s.K8sKey
-	list   func(schema.GroupVersionKind, string) ([]*unstructured.Unstructured, error)
 }
 
 func fixtureObjects(items ...*unstructured.Unstructured) *objectReadFixture {
@@ -52,7 +51,7 @@ func fixtureObjects(items ...*unstructured.Unstructured) *objectReadFixture {
 	return f
 }
 
-func (f *objectReadFixture) GetObject(_ context.Context, key k8s.K8sKey) (*unstructured.Unstructured, bool, error) {
+func (f *objectReadFixture) GetObject(_ context.Context, key k8s.K8sKey) (*k8s.DiscoveryObject, bool, error) {
 	f.gets = append(f.gets, key)
 	uid := key.UID
 	key.UID = ""
@@ -60,14 +59,7 @@ func (f *objectReadFixture) GetObject(_ context.Context, key k8s.K8sKey) (*unstr
 	if item == nil || (uid != "" && item.GetUID() != uid) {
 		return nil, false, nil
 	}
-	return item, true, nil
-}
-
-func (f *objectReadFixture) ListObjects(_ context.Context, kind schema.GroupVersionKind, namespace string) ([]*unstructured.Unstructured, error) {
-	if f.list == nil {
-		return nil, fmt.Errorf("unexpected LIST for %s in %q", kind, namespace)
-	}
-	return f.list(kind, namespace)
+	return &k8s.DiscoveryObject{Relationship: item}, true, nil
 }
 
 func TestBoundVerifiesBackReference(t *testing.T) {
@@ -105,15 +97,16 @@ func TestBoundVerifiesBackReference(t *testing.T) {
 						objects = fixtureObjects(target)
 					}
 					brain := NewBrain(records{key: {Relationship: source, Deleted: tc.deleted}}, objects)
-					got, err := brain.Pass().Related(t.Context(), key)
+					result, err := brain.Pass().Related(t.Context(), key)
+					got := result.Targets
 					switch {
 					case tc.want:
-						if err != nil || len(got) != 1 || got[0].UID != "target-uid" {
+						if err != nil || len(got) != 1 || got[0].Key().UID != "target-uid" {
 							t.Fatalf("expected the verified target, got %+v, %v", got, err)
 						}
 					case tc.missing:
-						if err != nil || len(got) != 0 {
-							t.Fatalf("expected a clean absence, got %+v, %v", got, err)
+						if err == nil || len(got) != 0 {
+							t.Fatalf("expected an unresolved target, got %+v, %v", got, err)
 						}
 					default:
 						if !errors.Is(err, errUnverifiedTarget) || len(got) != 0 {
@@ -141,7 +134,7 @@ func TestPodVolumeDisambiguatesReusedClaimName(t *testing.T) {
 			brain := NewBrain(evidence, fixtureObjects(target))
 			got, err := brain.podVolume(t.Context(), "work", "claim")
 			if uid == "live-uid" {
-				if err != nil || got == nil || got.GetUID() != "pv-uid" {
+				if err != nil || got == nil || got.Key().UID != "pv-uid" {
 					t.Fatalf("did not find the live claim's PV: %+v, %v", got, err)
 				}
 			} else if err == nil || got != nil {
@@ -160,14 +153,82 @@ func TestRelatedVerifiesStorageProfileOwner(t *testing.T) {
 			profile := testResource(r.kind, "", r.name, "profile-uid", nil)
 			profile.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: class.GetAPIVersion(), Kind: class.GetKind(), Name: class.GetName(), UID: uid}})
 			brain := NewBrain(records{key: {Relationship: class}}, fixtureObjects(profile))
-			got, err := brain.Pass().Related(t.Context(), key)
+			result, err := brain.Pass().Related(t.Context(), key)
+			got := result.Targets
 			if uid == key.UID {
-				if err != nil || len(got) != 1 || got[0] != relatedKey(profile) {
+				if err != nil || len(got) != 1 || got[0].Key() != relatedKey(profile) {
 					t.Fatalf("expected the verified profile, got %+v, %v", got, err)
 				}
 			} else if !errors.Is(err, errUnverifiedTarget) || len(got) != 0 {
 				t.Fatalf("accepted a profile owned by a replacement class: %+v, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestBoundVerifiesReplacementOfDeletedPV(t *testing.T) {
+	claim := testResource(claimKind, "work", "claim", "claim-uid", map[string]any{"volumeName": "disk"})
+	source := relatedKey(claim)
+	for _, uid := range []string{"claim-uid", "another-claim"} {
+		t.Run(uid, func(t *testing.T) {
+			makePV := func(pv, claim string) *unstructured.Unstructured {
+				return testResource(pvKind, "", "disk", pv, map[string]any{
+					"claimRef": map[string]any{"name": "claim", "namespace": "work", "uid": claim},
+				})
+			}
+			old := makePV("old-pv", "claim-uid")
+			replacement := makePV("new-pv", uid)
+			brain := NewBrain(records{source: {Relationship: claim}, relatedKey(old): {Relationship: old, Deleted: true}}, fixtureObjects(replacement))
+			result, err := brain.Pass().Related(t.Context(), source)
+			keys := result.Targets
+			want := relatedKey(old)
+			if uid == "claim-uid" {
+				want = relatedKey(replacement)
+			}
+			if err != nil || len(keys) != 1 || keys[0].Key() != want {
+				t.Fatalf("discovered %+v, %v, want %v", keys, err, want)
+			}
+		})
+	}
+}
+
+func testResource(kind schema.GroupVersionKind, ns, name, uid string, spec map[string]any) *unstructured.Unstructured {
+	object := &unstructured.Unstructured{Object: make(map[string]any)}
+	if spec != nil {
+		object.Object["spec"] = spec
+	}
+	object.SetGroupVersionKind(kind)
+	object.SetNamespace(ns)
+	object.SetName(name)
+	object.SetUID(types.UID(uid))
+	return object
+}
+
+func TestPodDiscoveryReturnsSourceAndResumesFromLedger(t *testing.T) {
+	pod := testResource(podKind, "work", "app", "pod-uid", map[string]any{
+		"nodeName": "node-a", "volumes": []any{map[string]any{"persistentVolumeClaim": map[string]any{"claimName": "claim"}}},
+	})
+	key := relatedKey(pod)
+	evidence := records{key: {}}
+	firstReads := fixtureObjects(pod)
+	result, err := NewBrain(evidence, firstReads).Related(t.Context(), key)
+	if err == nil || result.Source == nil || len(result.Targets) != 0 || !slices.Equal(firstReads.gets, []k8s.K8sKey{key}) {
+		t.Fatalf("expected Pod evidence alongside unresolved claim, got %+v, %v", result, err)
+	}
+
+	evidence[key] = k8s.Evidence{Relationship: result.Source.Relationship, Deleted: true}
+	claim := testResource(claimKind, "work", "claim", "claim-uid", map[string]any{"volumeName": "disk"})
+	pv := testResource(pvKind, "", "disk", "pv-uid", map[string]any{
+		"claimRef": map[string]any{"name": "claim", "namespace": "work", "uid": "claim-uid"},
+		"csi":      map[string]any{"driver": "storage.example", "volumeHandle": "volume-a"},
+	})
+	evidence[relatedKey(claim)] = k8s.Evidence{Relationship: claim}
+	nextReads := fixtureObjects(pv)
+	result, err = NewBrain(evidence, nextReads).Related(t.Context(), key)
+	if err != nil || len(result.Targets) != 1 || result.Targets[0].Key() != relatedKey(pv) {
+		t.Fatalf("expected verified PV from saved Pod evidence, got %+v, %v", result, err)
+	}
+	if want := (k8s.K8sKey{GVK: pvKind, Name: pv.GetName()}); !slices.Equal(nextReads.gets, []k8s.K8sKey{want}) {
+		t.Fatalf("expected only a PV GET after Pod deletion, got %v", nextReads.gets)
 	}
 }

@@ -45,6 +45,8 @@ func (f fakeCluster) BeginExecution(context.Context, string, []string, string) (
 	return f.execution, f.err
 }
 
+func (fakeCluster) Close() {}
+
 func runCtx(recorder func(core.Incident)) *core.RunCtx {
 	return &core.RunCtx{
 		RunID: "cleanup-plan-test", ExecutionID: "exec-1",
@@ -143,7 +145,7 @@ func TestCleanupHandleResultIncidents(t *testing.T) {
 
 	t.Run("unverified records the gaps", func(t *testing.T) {
 		var incidents []core.Incident
-		p := &planCleanup{policy: config.Cleanup{}}
+		p := &planCleanup{policy: config.Cleanup{OnTimeout: config.CleanupStop}}
 		p.handleResult(newAttempt(func(i core.Incident) { incidents = append(incidents, i) }),
 			core.CleanupResources{Status: core.CleanupStatusUnverified, Unknown: []string{"gap-a"}})
 		if len(incidents) != 1 || !strings.Contains(incidents[0].Message, "gap-a") {
@@ -222,6 +224,7 @@ func TestPrepareAttemptIncidentPaths(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer attempt.release()
 		defer attempt.execution.Close()
 		if attempt.rc.Resources == nil {
 			t.Fatal("expected the registrar wired into the run context")
@@ -242,4 +245,59 @@ func TestPrepareAttemptIncidentPaths(t *testing.T) {
 			t.Fatalf("expected the resolver error: %v", err)
 		}
 	})
+}
+
+func TestNamespaceReservationWaitsForCleanupPolicy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	p := &planCleanup{policy: config.Cleanup{OnTimeout: config.CleanupStop}}
+	first, err := p.reserve(ctx, "cluster", []string{"one", "two"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disjoint, err := p.reserve(ctx, "cluster", []string{"three"})
+	if err != nil {
+		t.Fatal("disjoint namespace blocked", err)
+	}
+	disjoint()
+	other, err := p.reserve(ctx, "other-cluster", []string{"two"})
+	if err != nil {
+		t.Fatal("another cluster blocked", err)
+	}
+	other()
+
+	finished := make(chan error, 1)
+	go func() {
+		release, err := p.reserve(ctx, "cluster", []string{"two", "three"})
+		if release != nil {
+			release()
+		}
+		finished <- err
+	}()
+	for {
+		p.stopMu.Lock()
+		waiting := p.released != nil
+		p.stopMu.Unlock()
+		if waiting {
+			break
+		}
+		select {
+		case err := <-finished:
+			t.Fatalf("overlapping reservation returned before cleanup: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(time.Millisecond):
+		}
+	}
+	third, err := p.reserve(ctx, "cluster", []string{"three"})
+	if err != nil {
+		t.Fatal("waiting attempt held a partial reservation", err)
+	}
+	third()
+	p.handleResult(&cleanupAttempt{rc: runCtx(func(core.Incident) {}), tr: core.TestRequirement{ID: "EX-001"}},
+		core.CleanupResources{Status: core.CleanupStatusTimeout})
+	first()
+	if err := <-finished; !errors.Is(err, errCleanupStopped) {
+		t.Fatalf("waiting attempt missed stop policy: %v", err)
+	}
 }

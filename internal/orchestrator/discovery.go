@@ -39,7 +39,8 @@ func (s *discoverySetup) Setup(ctx context.Context, rc *core.RunCtx, _ []core.Te
 	return nil
 }
 
-func (*discoverySetup) Teardown(context.Context, *core.RunCtx, []core.TestRequirement) error {
+func (s *discoverySetup) Teardown(context.Context, *core.RunCtx, []core.TestRequirement) error {
+	s.clusters[s.path].Close()
 	return nil
 }
 

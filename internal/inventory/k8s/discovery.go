@@ -2,134 +2,443 @@ package k8s
 
 import (
 	"context"
-	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// discoveryRetryInterval is how often failed discovery passes retry; a var
-// for tests.
-var discoveryRetryInterval = 10 * time.Second
+const (
+	reconcileInterval     = 10 * time.Second
+	discoveryFailureLimit = 5
+)
 
-// discoveryFailureLimit is how many consecutive failed passes a discovery
-// error survives before it promotes to gap evidence: an unresolvable
-// relation (e.g. an ambiguous claim→PV match) must surface as "unverified",
-// not block the cleanup gate until the deadline.
-const discoveryFailureLimit = 5
+type jobKind string
 
-func (e *ExecutionInventory) discover() {
-	e.discoverWith(e.ctx)
+const (
+	jobDiscover  jobKind = "unresolved discovery"
+	jobLifecycle jobKind = "unresolved lifecycle"
+	jobNamed     jobKind = "unresolved named read"
+	jobCatchup   jobKind = "unresolved scope catch-up"
+	jobRecovery  jobKind = "unresolved scope recovery"
+	jobCoverage  jobKind = "unresolved cleanup snapshot"
+)
+
+type jobKey struct {
+	kind jobKind
+	key  K8sKey
 }
 
-// hasStream reports whether the kind has an active watch stream; targets
-// without one are lazy-GET and need observation from the discovery pass.
-func (t *K8sTracker) hasStream(gvk schema.GroupVersionKind) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	_, exists := t.streams[gvk]
-	return exists
+type inventoryJob struct {
+	jobKey
+	pass     uint64
+	revision uint64
+	version  string
+	deleted  bool
+	scopes   []K8sKey
 }
 
-// observeLazyTarget GETs a streamless owned target and records the obser-
-// vation so state (finalizers, deletion timestamp) stays current. A 404
-// marks the target deleted; a failed GET is a discovery error, not silent.
-// Stream-watched targets are skipped (their events already observe them).
-func (e *ExecutionInventory) observeLazyTarget(ctx context.Context, key K8sKey) {
-	tracker, ok := e.tracker.(*K8sTracker)
-	if !ok || tracker.hasStream(key.GVK) {
-		return
-	}
-	item, found, err := tracker.GetObject(ctx, key)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	record := e.ledger.resources[key]
-	if err != nil {
-		record.discoveryError = err.Error()
-		e.ledger.put(key, record)
-		return
-	}
-	if !found {
-		record.item.State = core.StateDeleted
-		record.observed = true
-		e.ledger.put(key, record)
-		return
-	}
-	record.observation = tracker.projectObservation(item)
-	record.observed = true
-	e.ledger.put(key, record)
+type jobFailure struct {
+	message string
+	count   int
 }
 
-func (e *ExecutionInventory) discoverWith(ctx context.Context) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	var retryAfter time.Time
+type jobResult struct {
+	job                inventoryJob
+	sourceRelationship *unstructured.Unstructured
+	targets            []observation
+	snapshot           scopeSnapshot
+	err                error
+}
+
+func (e *ExecutionInventory) workDiscovery(brain BrainFactory) {
+	var pass DiscoveryPass
+	var generation uint64
 	for {
 		select {
-		case <-ctx.Done():
+		case <-e.ctx.Done():
 			return
-		case now := <-ticker.C:
-			e.mu.Lock()
-			if !e.discoveryDirty && (now.Before(retryAfter) || (len(e.ledger.discoveryErrors()) == 0 && !e.ledger.hasDiscoveryGaps())) {
-				e.mu.Unlock()
+		case job := <-e.discoveryJobs:
+			if pass == nil || job.pass != generation {
+				pass = brain.Pass()
+				generation = job.pass
+			}
+			result := e.discoverJob(job, pass)
+			if !e.submit(e.ctx, func(l *executionLoop) { l.apply(result) }) {
+				return
+			}
+		}
+	}
+}
+
+func (e *ExecutionInventory) workReads(jobs <-chan inventoryJob, read func(inventoryJob) jobResult) {
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case job := <-jobs:
+			result := read(job)
+			if !e.submit(e.ctx, func(l *executionLoop) { l.apply(result) }) {
+				return
+			}
+		}
+	}
+}
+
+func (e *ExecutionInventory) readJob(job inventoryJob) jobResult {
+	item, found, err := e.tracker.getObservation(e.ctx, job.key.nameKey())
+	result := jobResult{job: job, err: err}
+	if found {
+		result.targets = []observation{item}
+	} else if err == nil && job.kind == jobNamed {
+		result.err = fmt.Errorf("registered name was absent")
+	}
+	return result
+}
+
+func (e *ExecutionInventory) discoverJob(job inventoryJob, pass DiscoveryPass) jobResult {
+	ctx, cancel := context.WithTimeout(e.ctx, 30*time.Second)
+	defer cancel()
+	discovered, err := pass.Related(ctx, job.key)
+	result := jobResult{job: job, err: err}
+	if source := discovered.Source; source != nil && source.observed != nil && source.observed.item.Key == job.key {
+		result.sourceRelationship = source.observed.evidence.Relationship
+	}
+	for _, target := range discovered.Targets {
+		if target.observed != nil {
+			result.targets = append(result.targets, *target.observed)
+		}
+	}
+	return result
+}
+
+func (e *ExecutionInventory) snapshotJob(job inventoryJob) jobResult {
+	snapshot, err := e.tracker.streams[job.key.GVK].snapshot(e.ctx, job.scopes)
+	return jobResult{job: job, snapshot: snapshot, err: err}
+}
+
+func (l *executionLoop) enqueue(key jobKey) {
+	if l.outstanding[key] {
+		return
+	}
+	l.outstanding[key] = true
+	switch key.kind {
+	case jobLifecycle, jobNamed:
+		l.lifecycleQueue = append(l.lifecycleQueue, key)
+	case jobCatchup, jobRecovery, jobCoverage:
+		l.snapshotQueue = append(l.snapshotQueue, key)
+	case jobDiscover:
+		l.discoveryQueue = append(l.discoveryQueue, key)
+	}
+}
+
+func (l *executionLoop) run(interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	progress := time.NewTicker(50 * time.Millisecond)
+	defer progress.Stop()
+	for l.ctx.Err() == nil {
+		l.takeLosses()
+		if l.reconcileDue && len(l.passPending) == 0 {
+			l.reconcile()
+		}
+		var sendDiscovery chan inventoryJob
+		var nextDiscovery inventoryJob
+		if len(l.discoveryQueue) != 0 {
+			nextDiscovery = l.nextJob(l.discoveryQueue[0])
+			sendDiscovery = l.discoveryJobs
+		}
+		var sendLifecycle chan inventoryJob
+		var nextLifecycle inventoryJob
+		if len(l.lifecycleQueue) != 0 {
+			nextLifecycle = l.nextJob(l.lifecycleQueue[0])
+			sendLifecycle = l.lifecycleJobs
+		}
+		var sendSnapshot chan inventoryJob
+		var nextSnapshot inventoryJob
+		if len(l.snapshotQueue) != 0 {
+			nextSnapshot = l.nextJob(l.snapshotQueue[0])
+			sendSnapshot = l.snapshotJobs
+		}
+		select {
+		case <-l.ctx.Done():
+			return
+		case message := <-l.inbox:
+			message(l)
+		case event := <-l.relatedEvents:
+			l.observeRelated(event)
+		case sendDiscovery <- nextDiscovery:
+			l.discoveryQueue[0] = jobKey{}
+			l.discoveryQueue = l.discoveryQueue[1:]
+		case sendSnapshot <- nextSnapshot:
+			l.snapshotQueue[0] = jobKey{}
+			l.snapshotQueue = l.snapshotQueue[1:]
+			if nextSnapshot.kind == jobRecovery {
+				for _, scope := range nextSnapshot.scopes {
+					delete(l.recovery, scope)
+				}
+			}
+		case sendLifecycle <- nextLifecycle:
+			l.lifecycleQueue[0] = jobKey{}
+			l.lifecycleQueue = l.lifecycleQueue[1:]
+		case <-ticker.C:
+			l.reconcileDue = true
+			l.retryReads()
+			l.expireRelated(time.Now())
+			if l.cleaning {
+				l.recheckLifecycles()
+			}
+		case <-progress.C:
+			l.checkFences()
+		}
+	}
+}
+
+func (l *executionLoop) nextJob(key jobKey) inventoryJob {
+	record := l.ledger.resources[key.key]
+	job := inventoryJob{
+		jobKey: key, pass: l.pass, revision: record.revision,
+		version: record.resourceVersion, deleted: record.item.State == core.StateDeleted,
+	}
+	switch key.kind {
+	case jobCatchup:
+		job.scopes = []K8sKey{key.key}
+	case jobRecovery, jobCoverage:
+		scopes := l.scopes
+		if key.kind == jobRecovery {
+			scopes = l.recovery
+		}
+		for scope := range scopes {
+			if scope.GVK == key.key.GVK {
+				job.scopes = append(job.scopes, scope)
+			}
+		}
+	}
+	return job
+}
+
+func (l *executionLoop) reconcile() {
+	l.reconcileDue = false
+	l.pass++
+	clear(l.passPending)
+	for _, record := range l.ledger.resources {
+		if record.owned {
+			l.scheduleDiscovery(record)
+		}
+	}
+	for key := range l.outstanding {
+		if key.kind == jobDiscover {
+			l.passPending[key] = true
+		}
+	}
+}
+
+func (l *executionLoop) retryReads() {
+	for key := range l.failures {
+		if key.kind == jobCatchup || key.kind == jobNamed || key.kind == jobRecovery || key.kind == jobCoverage {
+			l.enqueue(key)
+		}
+	}
+}
+
+func (l *executionLoop) recheckLifecycles() {
+	for _, record := range l.ledger.resources {
+		if record.owned {
+			l.scheduleLifecycle(record)
+		}
+	}
+}
+
+func (l *executionLoop) startCleanup() {
+	if l.cleaning {
+		return
+	}
+	l.cleaning = true
+	l.recheckLifecycles()
+	pending := l.snapshotQueue
+	l.snapshotQueue = nil
+	for scope := range l.scopes {
+		l.enqueue(jobKey{kind: jobCoverage, key: K8sKey{GVK: scope.GVK}})
+	}
+	l.snapshotQueue = append(l.snapshotQueue, pending...)
+	l.retryReads()
+	l.reconcile()
+}
+
+func (l *executionLoop) apply(result jobResult) {
+	job := result.job
+	delete(l.outstanding, job.jobKey)
+	if job.kind == jobDiscover && job.pass == l.pass {
+		delete(l.passPending, job.jobKey)
+	}
+	record := l.ledger.resources[job.key]
+	switch job.kind {
+	case jobDiscover:
+		revision := record.revision
+		if result.sourceRelationship != nil && record.owned && record.evidence.Relationship == nil {
+			record.evidence.Relationship = result.sourceRelationship
+			record.revision++
+			l.ledger.put(record)
+		}
+		if job.revision != revision {
+			l.scheduleDiscovery(record)
+			return
+		}
+		for _, target := range result.targets {
+			current, known := l.ledger.resources[target.item.Key]
+			if !known || !current.owned || olderVersion(current.resourceVersion, target.resourceVersion) {
+				l.observe(target, true)
+			}
+		}
+		deleted := record.item.State == core.StateDeleted
+		if job.pass != l.pass || deleted != job.deleted || (job.key.GVK.Kind == "Pod" && record.resourceVersion != job.version) {
+			l.scheduleDiscovery(record)
+		}
+	case jobLifecycle:
+		if record.item.State == core.StateDeleted || job.version != record.resourceVersion {
+			delete(l.failures, job.jobKey)
+			return
+		}
+		if result.err == nil && (len(result.targets) == 0 || result.targets[0].item.Key != job.key) {
+			gone := record.observation
+			gone.item.State = core.StateDeleted
+			l.observe(gone, false)
+			if len(result.targets) != 0 {
+				l.reconcileDue = true
+			}
+		}
+		for _, target := range result.targets {
+			l.observe(target, false)
+		}
+	case jobNamed:
+		for _, target := range result.targets {
+			l.observe(target, false)
+		}
+	case jobCatchup, jobRecovery, jobCoverage:
+		if result.err == nil {
+			if job.kind == jobCoverage {
+				// Leave absence reconciliation to the fence so delayed source updates can enter the ledger.
+				for _, item := range result.snapshot.items {
+					l.observe(item, false)
+				}
+				l.fences[job.key.GVK] = result.snapshot
+			} else {
+				l.applySnapshot(result.snapshot)
+			}
+		} else if job.kind == jobRecovery {
+			for _, scope := range job.scopes {
+				l.recovery[scope] = true
+			}
+		}
+		if job.kind == jobRecovery && result.err == nil {
+			for scope := range l.recovery {
+				if scope.GVK == job.key.GVK {
+					l.enqueue(job.jobKey)
+					break
+				}
+			}
+		}
+	}
+	if result.err == nil {
+		delete(l.failures, job.jobKey)
+	} else {
+		failure := l.failures[job.jobKey]
+		failure.count++
+		failure.message = result.err.Error()
+		l.failures[job.jobKey] = failure
+	}
+}
+
+func (l *executionLoop) applySnapshot(snapshot scopeSnapshot) {
+	present := make(map[K8sKey]bool, len(snapshot.items))
+	for _, item := range snapshot.items {
+		present[item.item.Key] = true
+		l.observe(item, false)
+	}
+	for _, scope := range snapshot.scopes {
+		for _, key := range l.ledger.keys(scope) {
+			record := l.ledger.resources[key]
+			if present[key] || !snapshotCanConfirmAbsence(record, snapshot.version) {
 				continue
 			}
-			e.discoveryBusy = true
-			e.discoveryDirty = false
-			keys := e.ledger.discoveryKeys()
-			e.mu.Unlock()
-			pass := e.brain.Pass()
-			for _, key := range keys {
-				ctx, cancel := context.WithTimeout(e.ctx, 15*time.Second)
-				targets, err := pass.Related(ctx, key)
-				e.mu.Lock()
-				for _, target := range targets {
-					if target.UID != "" {
-						e.ledger.verify(target)
-					}
-					err = errors.Join(err, e.ledger.track(ctx, e.tracker, target))
-				}
-			record := e.ledger.resources[key]
-			record.discoveryError = ""
-			if errors.Is(err, core.ErrTargetGone) {
-				// Lazy-GET liveness: a 404 on an owned cluster-scoped
-				// target is confirmed absence, not a discovery failure.
-				record.item.State = core.StateDeleted
-				record.observed = true
-				record.discoveryFailures = 0
-				record.discoveryGap = ""
-				err = nil
-			} else if err != nil {
-				record.discoveryFailures++
-				if record.discoveryFailures >= discoveryFailureLimit {
-					record.discoveryGap = err.Error()
-				} else {
-					record.discoveryError = err.Error()
-				}
-			} else {
-				record.discoveryFailures = 0
-				record.discoveryGap = ""
-			}
-			e.ledger.put(key, record)
-			// Targets without a stream never receive observation events:
-			// the GET that verified them IS the observation. Re-observe
-			// each pass so state (finalizers, deletion timestamp) stays
-			// current and deletions are detected without a watcher.
-			if err == nil && record.owned {
-				e.observeLazyTarget(ctx, key)
-			}
-				e.mu.Unlock()
-				cancel()
-			}
-			// Reconcile once per pass: verify() flips above are picked up
-			// here or by the next tick; per-key scans are quadratic at scale.
-			e.mu.Lock()
-			e.reconcileOwnership()
-			e.discoveryBusy = false
-			retryAfter = time.Now().Add(discoveryRetryInterval)
-			e.signal()
-			e.mu.Unlock()
+			gone := record.observation
+			gone.item.State = core.StateDeleted
+			gone.resourceVersion = snapshot.version
+			l.observe(gone, false)
 		}
+	}
+}
+
+func snapshotCanConfirmAbsence(record resourceRecord, version string) bool {
+	rv := record.resourceVersion
+	return record.item.State != core.StateDeleted && (rv == version || olderVersion(rv, version))
+}
+
+func (l *executionLoop) checkFences() {
+	for kind, snapshot := range l.fences {
+		if !l.tracker.covered(kind, snapshot.version) {
+			continue
+		}
+		// The fence command follows all inbox deliveries made before the cursor advanced.
+		select {
+		case l.inbox <- func(l *executionLoop) {
+			l.applySnapshot(snapshot)
+			for _, scope := range snapshot.scopes {
+				l.covered[scope] = true
+			}
+			for scope := range l.scopes {
+				if scope.GVK == kind && !l.covered[scope] {
+					l.enqueue(jobKey{kind: jobCoverage, key: K8sKey{GVK: kind}})
+					break
+				}
+			}
+		}:
+			delete(l.fences, kind)
+		default:
+		}
+	}
+}
+
+func (l *executionLoop) coverageComplete() bool {
+	for scope := range l.scopes {
+		if !l.covered[scope] {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *executionLoop) settled() bool {
+	if !l.cleaning || len(l.outstanding) != 0 || !l.coverageComplete() {
+		return false
+	}
+	for _, failure := range l.failures {
+		if failure.count < discoveryFailureLimit {
+			return false
+		}
+	}
+	for _, record := range l.ledger.resources {
+		if record.owned && record.item.State != core.StateDeleted && !strings.EqualFold(record.evidence.Labels[skipCleanupWaitLabel], "true") {
+			return false
+		}
+	}
+	return true
+}
+
+func hasRelationship(object *unstructured.Unstructured) bool {
+	if object == nil {
+		return false
+	}
+	switch object.GetKind() {
+	case "PersistentVolumeClaim":
+		name, _, _ := unstructured.NestedString(object.Object, "spec", "volumeName")
+		return name != ""
+	case "VolumeSnapshot":
+		name, _, _ := unstructured.NestedString(object.Object, "status", "boundVolumeSnapshotContentName")
+		return name != ""
+	default:
+		return true
 	}
 }

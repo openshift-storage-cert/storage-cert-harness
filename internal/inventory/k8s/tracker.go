@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -18,41 +17,17 @@ import (
 	"k8s.io/client-go/metadata"
 )
 
-// eventBufferSize backs the tracker's event channel. Large enough that a
-// boot storm never backpressures stream readers into apiserver slow-watch
-// termination while the single consumer catches up.
-const eventBufferSize = 4096
-
-type ExecutionTracker interface {
-	Start(context.Context) (<-chan Observation, error)
-	TrackObject(context.Context, K8sKey) error
-	TrackRule(context.Context, K8sRule) error
-}
-
-type K8sRule struct {
-	Namespace string
-	GVKs      []schema.GroupVersionKind
-}
-
 type RelationshipProjector interface {
 	Project(*unstructured.Unstructured) *unstructured.Unstructured
 }
 
 type EvidenceReader interface {
 	Evidence(K8sKey) (Evidence, bool)
-	// FindEvidence returns discovery evidence for a kind; an empty name
-	// matches every observed record of that kind and namespace.
 	FindEvidence(schema.GroupVersionKind, string, string) []Evidence
 }
 
 type ObjectReader interface {
-	GetObject(context.Context, K8sKey) (*unstructured.Unstructured, bool, error)
-	ListObjects(context.Context, schema.GroupVersionKind, string) ([]*unstructured.Unstructured, error)
-}
-
-type Tracker interface {
-	ExecutionTracker
-	ObjectReader
+	GetObject(context.Context, K8sKey) (*DiscoveryObject, bool, error)
 }
 
 type K8sKey struct {
@@ -62,167 +37,125 @@ type K8sKey struct {
 	UID       types.UID
 }
 
+func (k K8sKey) nameKey() K8sKey {
+	k.UID = ""
+	return k
+}
+
+func (k K8sKey) collection() K8sKey {
+	return K8sKey{GVK: k.GVK, Namespace: k.Namespace}
+}
+
 type target struct {
-	key             K8sKey
-	client          dynamic.ResourceInterface
-	selector        string
-	baseline        bool
-	baselineUnknown bool
-	versionWarned   bool
+	key      K8sKey
+	client   dynamic.ResourceInterface
+	selector string
 }
 
 type K8sTracker struct {
 	client    dynamic.Interface
 	meta      metadata.Interface
 	mapper    meta.RESTMapper
-	events    chan Observation
 	logger    *slog.Logger
-	labels    []string
 	projector RelationshipProjector
-
-	mu      sync.Mutex
-	ctx     context.Context
-	streams map[schema.GroupVersionKind]*kindStream
-	workers sync.WaitGroup
-
 	projectMu sync.Mutex
+
+	mu              sync.Mutex
+	cancel          context.CancelFunc
+	streams         map[schema.GroupVersionKind]*kindStream
+	routes          map[K8sKey]map[*ExecutionInventory]struct{}
+	watchRules      map[schema.GroupVersionKind]ParentReference
+	relatedAttempts map[*ExecutionInventory]struct{}
+	workers         sync.WaitGroup
 }
 
-var _ Tracker = (*K8sTracker)(nil)
-
-func NewTracker(client dynamic.Interface, metaClient metadata.Interface, mapper meta.RESTMapper, projector RelationshipProjector, labels ...string) *K8sTracker {
+func NewTracker(client dynamic.Interface, metaClient metadata.Interface, mapper meta.RESTMapper, projector RelationshipProjector) *K8sTracker {
 	return &K8sTracker{
 		client: client, meta: metaClient, mapper: mapper, projector: projector,
-		labels: append([]string(nil), labels...),
-		events: make(chan Observation, eventBufferSize), logger: slog.Default(),
-		streams: make(map[schema.GroupVersionKind]*kindStream),
+		logger:          slog.Default(),
+		streams:         make(map[schema.GroupVersionKind]*kindStream),
+		routes:          make(map[K8sKey]map[*ExecutionInventory]struct{}),
+		relatedAttempts: make(map[*ExecutionInventory]struct{}),
 	}
 }
 
-func (t *K8sTracker) Start(ctx context.Context) (<-chan Observation, error) {
+func (t *K8sTracker) Start(ctx context.Context, kinds []schema.GroupVersionKind) error {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if t.ctx != nil {
-		return nil, fmt.Errorf("tracker already started")
-	}
-	t.ctx = ctx
-	for _, stream := range t.streams {
-		stream := stream
-		t.workers.Go(func() { stream.follow(ctx) })
-	}
-	go func() {
-		<-ctx.Done()
-		t.mu.Lock()
-		t.streams = nil
+	if t.cancel != nil {
 		t.mu.Unlock()
-		t.workers.Wait()
-		close(t.events)
-	}()
-	return t.events, nil
-}
-
-func (t *K8sTracker) TrackRule(ctx context.Context, rule K8sRule) error {
-	if rule.Namespace == "" || len(rule.GVKs) == 0 {
-		return fmt.Errorf("tracking rule requires a namespace and at least one kind")
+		return fmt.Errorf("tracker already started")
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := t.registerable(); err != nil {
-		return err
-	}
-	for _, kind := range rule.GVKs {
-		stream, err := t.streamFor(kind)
+	for _, kind := range append([]schema.GroupVersionKind{namespaceKind}, kinds...) {
+		stream, err := t.newStream(kind)
 		if err != nil {
+			t.mu.Unlock()
 			return err
 		}
-		stream.addNamespace(ctx, rule.Namespace)
+		t.streams[kind] = stream
 	}
-	return nil
-}
+	run, cancel := context.WithCancel(ctx)
+	t.cancel = cancel
+	for _, stream := range t.streams {
+		t.workers.Go(func() { stream.follow(run) })
+	}
+	t.mu.Unlock()
 
-func (t *K8sTracker) TrackObject(ctx context.Context, key K8sKey) error {
-	if key.Name == "" {
-		return fmt.Errorf("tracking an object requires a name")
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := t.registerable(); err != nil {
-		return err
-	}
-	// Cluster-scoped kinds (except the Namespace root) get no watch stream:
-	// their lifecycle is owned by the discovery pass's re-GET. The lookup
-	// is satisfied immediately — there is nothing to wait for.
-	mapping, err := t.mapper.RESTMapping(key.GVK.GroupKind(), key.GVK.Version)
-	if err != nil {
-		return err
-	}
-	if mapping.Scope.Name() == meta.RESTScopeNameRoot && key.GVK != namespaceKind {
-		t.emit(ctx, lookupDone(key))
-		return nil
-	}
-	stream, err := t.streamFor(key.GVK)
-	if err != nil {
-		return err
-	}
-	if stream.namespaced {
-		// A named namespaced target rides its kind's collection scope; the
-		// ledger treats the named lookup as redundant once covered.
-		stream.addNamespace(ctx, key.Namespace)
-		return nil
-	}
-	stream.addTarget(key)
-	return nil
-}
-
-// preRegisterKinds starts streams whose evidence discovery depends on
-// before any scope needs them. With cluster-scoped kinds on lazy-GET, there
-// is nothing to pre-register: those streams appear only when discovery
-// registers a named target on them (lazy creation via TrackObject).
-func (t *K8sTracker) preRegisterKinds() []schema.GroupVersionKind {
-	return nil
-}
-
-// startupDiagnostics reports kinds that never completed their first sync,
-// with the last error each saw, so the startup timeout names the cause.
-// StreamKinds reports the kinds that have active watch streams; for tests
-// verifying no cluster-scoped streams leaked.
-func (t *K8sTracker) StreamKinds() []schema.GroupVersionKind {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	kinds := make([]schema.GroupVersionKind, 0, len(t.streams))
-	for gvk := range t.streams {
-		kinds = append(kinds, gvk)
-	}
-	return kinds
-}
-
-func (t *K8sTracker) startupDiagnostics() []string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	var lines []string
-	for _, s := range t.streams {
-		s.mu.Lock()
-		if !s.everSynced && s.lastSyncErr != "" {
-			lines = append(lines, fmt.Sprintf("%s: %s", s.gvk.Kind, s.lastSyncErr))
+	startup, stop := context.WithTimeout(ctx, startupSyncTimeout)
+	defer stop()
+	for _, stream := range t.streams {
+		select {
+		case <-stream.ready:
+		case <-startup.Done():
+			t.Close()
+			t.mu.Lock()
+			var pending []string
+			for kind, stream := range t.streams {
+				select {
+				case <-stream.ready:
+				default:
+					pending = append(pending, fmt.Sprintf("%s: %v", kind, stream.lastError))
+				}
+			}
+			t.mu.Unlock()
+			return fmt.Errorf("inventory watch startup: %w (pending: %v)", startup.Err(), pending)
 		}
-		s.mu.Unlock()
-	}
-	slices.Sort(lines)
-	return lines
-}
-
-func (t *K8sTracker) registerable() error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.ctx != nil && t.ctx.Err() != nil {
-		return t.ctx.Err()
 	}
 	return nil
+}
+
+func (t *K8sTracker) Close() {
+	t.mu.Lock()
+	if t.cancel != nil {
+		t.cancel()
+	}
+	t.mu.Unlock()
+	t.workers.Wait()
+}
+
+func (t *K8sTracker) register(e *ExecutionInventory, scopes ...K8sKey) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.watchRules) > 0 {
+		t.relatedAttempts[e] = struct{}{}
+	}
+	for _, scope := range scopes {
+		if t.routes[scope] == nil {
+			t.routes[scope] = make(map[*ExecutionInventory]struct{})
+		}
+		t.routes[scope][e] = struct{}{}
+	}
+}
+
+func (t *K8sTracker) unregister(e *ExecutionInventory) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.relatedAttempts, e)
+	for scope := range t.routes {
+		delete(t.routes[scope], e)
+		if len(t.routes[scope]) == 0 {
+			delete(t.routes, scope)
+		}
+	}
 }
 
 func (t *K8sTracker) resource(key K8sKey) (dynamic.ResourceInterface, error) {

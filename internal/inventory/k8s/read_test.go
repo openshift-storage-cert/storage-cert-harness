@@ -1,17 +1,124 @@
 package k8s
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 )
+
+type discoveryPassFunc func(context.Context, K8sKey) (DiscoveryResult, error)
+
+func (f discoveryPassFunc) Related(ctx context.Context, key K8sKey) (DiscoveryResult, error) {
+	return f(ctx, key)
+}
+
+func TestDiscoveryAppliesTheVerifiedRead(t *testing.T) {
+	var requests atomic.Int32
+	tracker := fixtureTracker(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		metadata := `"resourceVersion":"10","finalizers":["test/verified"]`
+		if requests.Add(1) == 2 {
+			metadata = `"resourceVersion":"11","finalizers":["test/later"]`
+		}
+		_, _ = io.WriteString(w, strings.Replace(claim, `"resourceVersion":"2"`, metadata, 1))
+	})
+	tracker.projector = testProjector{}
+	target := K8sKey{GVK: claimKind, Namespace: "work", Name: "disk", UID: "uid-1"}
+	unresolved := errors.New("another relationship was unresolved")
+	pass := discoveryPassFunc(func(ctx context.Context, _ K8sKey) (DiscoveryResult, error) {
+		verified, found, err := tracker.GetObject(ctx, target)
+		if err != nil || !found {
+			t.Fatalf("verified read: found=%t, error=%v", found, err)
+		}
+		if _, found, err := tracker.GetObject(ctx, target); err != nil || !found {
+			t.Fatalf("later read: found=%t, error=%v", found, err)
+		}
+		return DiscoveryResult{Targets: []*DiscoveryObject{verified}}, unresolved
+	})
+	e := &ExecutionInventory{ctx: t.Context()}
+	source := K8sKey{GVK: claimKind, Namespace: "work", Name: "source", UID: "source-uid"}
+	result := e.discoverJob(inventoryJob{jobKey: jobKey{kind: jobDiscover, key: source}}, pass)
+	if !errors.Is(result.err, unresolved) {
+		t.Fatalf("expected the unresolved relationship error, got %v", result.err)
+	}
+	loop := ledgerLoop()
+	loop.apply(result)
+	record := loop.ledger.resources[target]
+	if !record.owned || record.resourceVersion != "10" || !slices.Equal(record.item.Diagnostics, []string{"test/verified"}) {
+		t.Fatalf("ledger did not record the verified observation: %+v", record)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("expected exactly two reads, got %d", got)
+	}
+}
+
+func TestPodDiscoveryRetainsEvidenceAcrossMetadataUpdatesAndDeletion(t *testing.T) {
+	tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/api/v1/namespaces/work/pods/app" {
+			t.Errorf("unexpected read: %s", req.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"app","namespace":"work","uid":"pod-uid","resourceVersion":"11"},"field":"pod-relationship"}`)
+	})
+	tracker.projector = testProjector{}
+	pod := K8sKey{GVK: schema.GroupVersionKind{Version: "v1", Kind: "Pod"}, Namespace: "work", Name: "app", UID: "pod-uid"}
+	pass := discoveryPassFunc(func(ctx context.Context, key K8sKey) (DiscoveryResult, error) {
+		source, found, err := tracker.GetObject(ctx, key)
+		if !found || err != nil {
+			t.Fatalf("source read: found=%t, error=%v", found, err)
+		}
+		return DiscoveryResult{Source: source}, errors.New("claim not yet resolved")
+	})
+	e := &ExecutionInventory{ctx: t.Context()}
+
+	for _, deletionFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("deletion first=%t", deletionFirst), func(t *testing.T) {
+			loop := ledgerLoop()
+			metadata := observation{item: core.Item[K8sKey]{Key: pod}, created: loop.cutoff, resourceVersion: "10"}
+			loop.observe(metadata, false)
+			job := loop.nextJob(jobKey{kind: jobDiscover, key: pod})
+			result := e.discoverJob(job, pass)
+			if !deletionFirst {
+				loop.apply(result)
+				metadata.resourceVersion = "12"
+				loop.observe(metadata, false)
+			}
+			metadata.item.State = core.StateDeleted
+			metadata.resourceVersion = "13"
+			loop.observe(metadata, false)
+			if deletionFirst {
+				loop.apply(result)
+			}
+			record := loop.ledger.resources[pod]
+			if record.item.State != core.StateDeleted || record.resourceVersion != "13" {
+				t.Fatalf("source evidence overwrote lifecycle state: %+v", record)
+			}
+			evidence := record.discoveryEvidence()
+			if evidence.Relationship == nil || evidence.Relationship.Object["field"] != "pod-relationship" {
+				t.Fatalf("ledger lost the Pod relationship evidence: %+v", evidence)
+			}
+			replacement := metadata
+			replacement.item.Key.UID = "replacement"
+			replacement.item.State = core.StateActive
+			replacement.resourceVersion = "14"
+			loop.observe(replacement, false)
+			if loop.ledger.resources[replacement.item.Key].evidence.Relationship != nil {
+				t.Fatal("the replacement Pod inherited the previous UID's evidence")
+			}
+		})
+	}
+}
 
 func TestGetObjectReturnsOnlyVerifiedProjection(t *testing.T) {
 	const missing = `{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"NotFound","code":404,"details":{"name":"disk"}}`
@@ -52,10 +159,10 @@ func TestGetObjectReturnsOnlyVerifiedProjection(t *testing.T) {
 			if found != test.found || (obj != nil) != found || (test.checkError == nil && err != nil) || (test.checkError != nil && !test.checkError(err)) {
 				t.Fatalf("GET returned object=%+v, found=%t, error=%v", obj, found, err)
 			}
-			if found && (obj.GetUID() != "uid-1" || obj.Object["data"] != nil) {
+			if found && (obj.Key().UID != "uid-1" || obj.Relationship.Object["data"] != nil) {
 				t.Fatalf("GET exposed unexpected fields: %+v", obj)
 			}
-			if len(tracker.streams) != 0 || len(tracker.events) != 0 {
+			if len(tracker.streams) != 0 {
 				t.Fatal("GET registered a watch or emitted an observation")
 			}
 		})
@@ -64,47 +171,4 @@ func TestGetObjectReturnsOnlyVerifiedProjection(t *testing.T) {
 
 func invalidReadIdentity(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "GET returned an invalid identity")
-}
-
-func TestListObjectsPublishesOnlyCompleteProjection(t *testing.T) {
-	for _, fail := range []bool{false, true} {
-		t.Run(fmt.Sprintf("second_page_fails=%t", fail), func(t *testing.T) {
-			var requests atomic.Int32
-			tracker := fixtureTracker(t, func(w http.ResponseWriter, req *http.Request) {
-				requests.Add(1)
-				q := req.URL.Query()
-				if req.Method != http.MethodGet || req.URL.Path != "/api/v1/namespaces/work/persistentvolumeclaims" || q.Get("limit") != "250" || q.Has("watch") || q.Has("fieldSelector") {
-					t.Errorf("unexpected LIST request: %s %s", req.Method, req.URL)
-				}
-				w.Header().Set("Content-Type", "application/json")
-				switch q.Get("continue") {
-				case "":
-					_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2","continue":"next"},"items":[%s]}`, claim)
-				case "next":
-					if fail {
-						w.WriteHeader(http.StatusGone)
-						_, _ = io.WriteString(w, `{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"Expired","code":410}`)
-						return
-					}
-					second := strings.Replace(claim, `"name":"disk","uid":"uid-1"`, `"name":"second","uid":"uid-2"`, 1)
-					_, _ = fmt.Fprintf(w, `{"apiVersion":"v1","kind":"PersistentVolumeClaimList","metadata":{"resourceVersion":"2"},"items":[%s]}`, second)
-				default:
-					t.Errorf("unexpected continue token: %s", req.URL)
-					w.WriteHeader(http.StatusBadRequest)
-				}
-			})
-			tracker.projector = testProjector{}
-			objects, err := tracker.ListObjects(t.Context(), claimKind, "work")
-			if fail {
-				if !apierrors.IsResourceExpired(err) || objects != nil {
-					t.Fatalf("LIST exposed an incomplete result: %+v, %v", objects, err)
-				}
-			} else if err != nil || len(objects) != 2 || objects[0].GetName() != "disk" || objects[1].GetName() != "second" || objects[0].Object["data"] != nil || objects[1].Object["data"] != nil {
-				t.Fatalf("unexpected projected list: %+v, %v", objects, err)
-			}
-			if requests.Load() != 2 || len(tracker.streams) != 0 || len(tracker.events) != 0 {
-				t.Fatalf("LIST made %d requests or altered tracker state", requests.Load())
-			}
-		})
-	}
 }

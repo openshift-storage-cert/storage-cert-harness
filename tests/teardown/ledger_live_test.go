@@ -103,10 +103,11 @@ func TestLedgerPVChain(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
 	defer cancel()
 	factory := discovery.Factory{}
-	tracker := k8s.NewTracker(d.client, nil, k8s.RESTMapper(), factory.Projector(), kube.ExecutionLabel)
+	cluster := must(k8s.OpenCluster(ctx, must(kube.Config(kc)), nil, factory))
+	t.Cleanup(cluster.Close)
 	id := uuid.NewString()
 	name := testNamespace()
-	execution := must(k8s.BeginExecution(ctx, tracker, id, []string{name}, factory, ""))
+	execution := must(cluster.BeginExecution(ctx, id, []string{name}, "")).(*k8s.ExecutionInventory)
 	t.Cleanup(execution.Close)
 	ns := d.ns(t, name, id)
 	d.byKind["ConfigMap"] = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}

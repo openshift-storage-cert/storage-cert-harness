@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
@@ -20,50 +21,43 @@ func (testProjector) Project(object *unstructured.Unstructured) *unstructured.Un
 }
 
 func TestEvidenceRetentionAndIsolation(t *testing.T) {
-	tracker := NewTracker(nil, nil, nil, testProjector{}, "selected")
+	tracker := NewTracker(nil, nil, nil, testProjector{})
 	object := &unstructured.Unstructured{Object: map[string]any{"field": "first"}}
 	object.SetGroupVersionKind(schema.GroupVersionKind{Version: "v1", Kind: "Pod"})
-	object.SetNamespace("ns")
+	object.SetNamespace("work")
 	object.SetName("pod")
 	object.SetUID("uid")
 	object.SetLabels(map[string]string{"selected": "kept", "other": "discarded"})
 	object.SetAnnotations(map[string]string{"other": "discarded"})
-	execution := &ExecutionInventory{ledger: newExecutionLedger()}
+	object.SetFinalizers([]string{"test/hold"})
+	now := metav1.Now()
+	object.SetDeletionTimestamp(&now)
+	object.SetCreationTimestamp(now)
+	l := ledgerLoop()
+	l.label = "selected"
 	first := tracker.projectObservation(object)
-	first.evidence.Baseline = true
-	execution.observe(resourceEvent(K8sKey{}, core.EventUpsert, first))
 	key := first.item.Key
-	object.Object["field"] = "latest"
-	execution.observe(resourceEvent(K8sKey{}, core.EventUpsert, tracker.projectObservation(object)))
-	evidence, _ := execution.Evidence(key)
-	if !evidence.Baseline || evidence.Relationship.Object["field"] != "latest" || len(evidence.Labels) != 1 || len(evidence.Annotations) != 0 {
-		t.Fatalf("unexpected evidence: %+v", evidence)
+	l.observe(first, false)
+	record := l.ledger.resources[key]
+	evidence := record.discoveryEvidence()
+	if evidence.Excluded || len(evidence.Labels) != 1 || len(evidence.Annotations) != 0 ||
+		record.item.State != core.StateTerminating || record.item.DeletionTimestamp == nil || len(record.item.Diagnostics) != 1 {
+		t.Fatalf("unexpected lifecycle observation: %+v, %+v", record.item, evidence)
 	}
 	evidence.Relationship.Object["field"] = "changed"
 	evidence.Labels["selected"] = "changed"
-	found := execution.FindEvidence(key.GVK, key.Namespace, key.Name)
-	if len(found) != 1 || found[0].Relationship.Object["field"] != "latest" || found[0].Labels["selected"] != "kept" {
-		t.Fatalf("evidence mutated: %+v", found)
-	}
-	object.Object["field"] = "delete"
-	execution.observe(resourceEvent(K8sKey{}, core.EventDelete, tracker.projectObservation(object)))
-	deleted, _ := execution.Evidence(key)
-	if !deleted.Deleted || deleted.Relationship.Object["field"] != "latest" {
-		t.Fatalf("delete lost projection: %+v", deleted)
-	}
-	if found := execution.FindEvidence(key.GVK, key.Namespace, key.Name); len(found) != 1 || !found[0].Deleted {
-		t.Fatalf("lookup did not derive deletion from the stored state: %+v", found)
-	}
-	execution.observe(resourceEvent(K8sKey{}, core.EventUpsert, tracker.projectObservation(object)))
-	if deleted, _ := execution.Evidence(key); !deleted.Deleted {
-		t.Fatal("deleted UID restored")
+	item := first
+	item.item.State = core.StateDeleted
+	item.evidence.Relationship = nil
+	l.observe(item, false)
+	deleted := l.ledger.resources[key].discoveryEvidence()
+	if !deleted.Deleted || deleted.Relationship.Object["field"] != "first" || deleted.Labels["selected"] != "kept" {
+		t.Fatalf("delete lost projection or exposed mutable evidence: %+v", deleted)
 	}
 	secret := object.DeepCopy()
 	secret.SetKind("Secret")
-	secret.SetName("secret")
 	secret.Object["data"] = map[string]any{"password": "sensitive"}
-	secretEvidence := tracker.projectObservation(secret).evidence
-	if secretEvidence.Relationship != nil {
+	if tracker.projectObservation(secret).evidence.Relationship != nil {
 		t.Fatal("secret data retained")
 	}
 }

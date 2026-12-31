@@ -8,36 +8,98 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/metadata"
 )
 
 type observation struct {
 	item            core.Item[K8sKey]
 	resourceVersion string
+	created         time.Time
 	evidence        Evidence
 }
 
-// Observation carries one watch event or a complete initial list or relist.
-type Observation struct {
-	core.Event[K8sKey]
-	Scope           K8sKey
-	ResourceVersion string
-	Evidence        Evidence
-	list            *scopeList
+type scopeSnapshot struct {
+	scopes  []K8sKey
+	version string
+	items   []observation
 }
 
-type scopeList struct {
-	items []observation
-}
-
-// list projects one scoped, paginated snapshot; used by direct reads.
-func (t *K8sTracker) list(ctx context.Context, s target) ([]observation, string, error) {
-	var objects []observation
-	version, err := listObjects(ctx, s, func(item *unstructured.Unstructured) error {
-		objects = append(objects, t.projectObservation(item))
+func (s *kindStream) snapshot(ctx context.Context, scopes []K8sKey) (scopeSnapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	snapshot := scopeSnapshot{scopes: scopes}
+	filter := make(map[K8sKey]bool, len(scopes))
+	for _, scope := range scopes {
+		filter[scope] = true
+	}
+	opts := metav1.ListOptions{Limit: 250}
+	var namespace string
+	if len(scopes) == 1 {
+		namespace = scopes[0].Namespace
+		if scopes[0].Name != "" {
+			opts.FieldSelector = "metadata.name=" + scopes[0].Name
+		}
+	}
+	visit := func(object metav1.Object) error {
+		key := K8sKey{GVK: s.gvk, Namespace: object.GetNamespace(), Name: object.GetName(), UID: object.GetUID()}
+		if !filter[key.collection()] && !filter[key.nameKey()] {
+			return nil
+		}
+		if key.Name == "" || key.UID == "" || object.GetResourceVersion() == "" {
+			return fmt.Errorf("invalid snapshot item for %s", s.gvk)
+		}
+		if s.meta != nil {
+			snapshot.items = append(snapshot.items, s.tracker.projectMeta(s.gvk, object))
+		} else {
+			full := object.(*unstructured.Unstructured)
+			if full.GroupVersionKind() != s.gvk {
+				return fmt.Errorf("invalid snapshot kind %s for %s", full.GroupVersionKind(), s.gvk)
+			}
+			snapshot.items = append(snapshot.items, s.tracker.projectObservation(full))
+		}
 		return nil
-	})
-	return objects, version, err
+	}
+	for {
+		var version, next string
+		if s.meta != nil {
+			var client metadata.ResourceInterface = s.meta
+			if namespace != "" {
+				client = s.meta.Namespace(namespace)
+			}
+			list, err := client.List(ctx, opts)
+			if err != nil {
+				return scopeSnapshot{}, err
+			}
+			version, next = list.ResourceVersion, list.Continue
+			for i := range list.Items {
+				if err := visit(&list.Items[i]); err != nil {
+					return scopeSnapshot{}, err
+				}
+			}
+		} else {
+			client := s.resource.Namespace(namespace)
+			list, err := client.List(ctx, opts)
+			if err != nil {
+				return scopeSnapshot{}, err
+			}
+			version, next = list.GetResourceVersion(), list.GetContinue()
+			for i := range list.Items {
+				if err := visit(&list.Items[i]); err != nil {
+					return scopeSnapshot{}, err
+				}
+			}
+		}
+		if version == "" || (snapshot.version != "" && snapshot.version != version) {
+			return scopeSnapshot{}, fmt.Errorf("inconsistent snapshot resourceVersion for %s", s.gvk)
+		}
+		snapshot.version = version
+		if next == "" {
+			return snapshot, nil
+		}
+		opts.Continue = next
+	}
 }
 
 func (s target) matches(item *unstructured.Unstructured) (bool, error) {
@@ -62,25 +124,11 @@ func decimalVersion(version string) bool {
 	return version != "" && strings.IndexFunc(version, func(r rune) bool { return r < '0' || r > '9' }) == -1
 }
 
-func resourceEvent(scope K8sKey, kind core.EventType, item observation) Observation {
-	return Observation{
-		Event: core.Event[K8sKey]{Type: kind, Key: item.item.Key, Item: item.item},
-		Scope: scope, ResourceVersion: item.resourceVersion, Evidence: item.evidence,
-	}
-}
-
-func (t *K8sTracker) emit(ctx context.Context, event Observation) bool {
-	select {
-	case t.events <- event:
-		return true
-	case <-ctx.Done():
-		return false
-	}
-}
-
 func retry(ctx context.Context) {
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-	case <-time.After(time.Second):
+	case <-timer.C:
 	}
 }

@@ -2,11 +2,8 @@ package orchestrator
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -15,7 +12,6 @@ import (
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/grader"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/inventory/k8s"
 )
 
 type planCleanup struct {
@@ -23,6 +19,8 @@ type planCleanup struct {
 	clusters        map[string]inventory.Cluster
 	recordResources func(core.CleanupResources)
 	stopMu          sync.Mutex
+	reserved        map[string]map[string]bool
+	released        chan struct{}
 	stopped         string
 }
 
@@ -33,6 +31,61 @@ func (p *planCleanup) stopReason() string {
 	p.stopMu.Lock()
 	defer p.stopMu.Unlock()
 	return p.stopped
+}
+
+var errCleanupStopped = errors.New("plan stopped by cleanup policy")
+
+func (p *planCleanup) reserve(ctx context.Context, cluster string, names []string) (func(), error) {
+	for {
+		p.stopMu.Lock()
+		if p.stopped != "" {
+			p.stopMu.Unlock()
+			return nil, errCleanupStopped
+		}
+		if err := ctx.Err(); err != nil {
+			p.stopMu.Unlock()
+			return nil, err
+		}
+		active := p.reserved[cluster]
+		overlap := false
+		for _, name := range names {
+			overlap = overlap || active[name]
+		}
+		if !overlap {
+			if p.reserved == nil {
+				p.reserved = make(map[string]map[string]bool)
+			}
+			if active == nil {
+				active = make(map[string]bool)
+				p.reserved[cluster] = active
+			}
+			for _, name := range names {
+				active[name] = true
+			}
+			p.stopMu.Unlock()
+			return func() {
+				p.stopMu.Lock()
+				defer p.stopMu.Unlock()
+				for _, name := range names {
+					delete(active, name)
+				}
+				if p.released != nil {
+					close(p.released)
+					p.released = nil
+				}
+			}, nil
+		}
+		if p.released == nil {
+			p.released = make(chan struct{})
+		}
+		released := p.released
+		p.stopMu.Unlock()
+		select {
+		case <-released:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 func liveCluster(tr core.TestRequirement) (string, bool) {
@@ -60,14 +113,26 @@ type cleanupAttempt struct {
 	execution attemptInventory
 	timeout   time.Duration
 	live      bool
+	release   func()
 }
 
 func (j job) runAttempt(ctx context.Context, rc *core.RunCtx, g *grader.Grader, progress *progressTracker, limit time.Duration) ([]core.Verdict, []core.Measurement) {
 	attempt, err := j.prepareAttempt(ctx, rc)
+	if errors.Is(err, errCleanupStopped) {
+		return nil, nil
+	}
 	if err != nil {
+		progress.start(j.trs[0])
 		return errTR(j.trs[0], err.Error()), nil
 	}
+	if attempt.release != nil {
+		defer attempt.release()
+	}
 	defer attempt.execution.Close()
+	if j.cleanup.stopReason() != "" {
+		return nil, nil
+	}
+	progress.start(j.trs[0])
 	vs, ms := runJobWithTimeout(ctx, j, attempt.rc, g, progress, limit)
 	result := attempt.finish(ctx)
 	if attempt.live {
@@ -109,43 +174,20 @@ func (j job) prepareAttempt(ctx context.Context, rc *core.RunCtx) (*cleanupAttem
 		message := j.cleanup.recordIncident(attempt, "unavailable", true, "inventory was not initialized for this cluster")
 		return nil, errors.New(message)
 	}
+	release, err := j.cleanup.reserve(ctx, kubeconfig, names)
+	if err != nil {
+		return nil, err
+	}
 	execution, err := cluster.BeginExecution(ctx, run.ExecutionID, names, label)
 	if err != nil {
 		message := j.cleanup.recordIncident(attempt, "unavailable", true, err.Error())
+		release()
 		return nil, errors.New(message)
 	}
+	attempt.release = release
 	attempt.execution = execution
 	run.Resources = execution
-	if dir := os.Getenv("HARNESS_INVENTORY_SAMPLES"); dir != "" {
-		// Debug hook: dump ledger snapshots so an external sweep can check alignment.
-		if concrete, ok := execution.(*k8s.ExecutionInventory); ok {
-			go sampleInventory(ctx, concrete, filepath.Join(dir, "inventory-"+run.ExecutionID+".jsonl"))
-		}
-	}
 	return attempt, nil
-}
-
-// sampleInventory periodically writes the execution ledger for offline alignment checks.
-func sampleInventory(ctx context.Context, execution *k8s.ExecutionInventory, path string) {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return
-	}
-	defer file.Close()
-	encoder := json.NewEncoder(file)
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			_ = encoder.Encode(struct {
-				TS        time.Time     `json:"ts"`
-				Inventory k8s.Inventory `json:"inventory"`
-			}{time.Now().UTC(), execution.Inventory()})
-		}
-	}
 }
 
 func (a *cleanupAttempt) finish(ctx context.Context) core.CleanupResources {

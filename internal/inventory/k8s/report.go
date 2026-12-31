@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"cmp"
+	"slices"
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -27,6 +28,16 @@ func (r Record) Resource() core.Resource {
 type Inventory struct {
 	History, Survivors []Record
 	Gaps               []string
+}
+
+func (i *Inventory) sortAndCollectSurvivors() {
+	slices.Sort(i.Gaps)
+	slices.SortFunc(i.History, compareRecords)
+	for _, record := range i.History {
+		if record.Item.State != core.StateDeleted {
+			i.Survivors = append(i.Survivors, record)
+		}
+	}
 }
 
 func (r Record) blocksCleanupWait() bool {
