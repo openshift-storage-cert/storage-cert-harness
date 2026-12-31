@@ -8,6 +8,7 @@ import (
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/safefs"
 )
 
@@ -107,14 +108,13 @@ func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs 
 type provisioner struct{}
 
 func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag, _ []core.TestRequirement) error {
+	log := logging.FromContext(ctx)
 	if selection, ok := core.GetAs[clustercheck.SnapshotSelection](bag, "snapshot_selection"); ok && rc.Backend != nil && rc.Backend.SnapshotClass != "" {
 		// Pin the resolved class for the whole run through a private profile.
 		created, err := prepareVMStorage(ctx, selection)
 		bag.Set("snapshot_storage_class", created)
 		if err != nil {
-			if rc.Logger != nil {
-				rc.Logger.Error("kube-burner: storage setup failed", "storage_class", selection.StorageClass, "storage_profile", created, "err", err)
-			}
+			log.Error("storage setup failed", "storage_class", selection.StorageClass, "storage_profile", created, "err", err)
 			return fmt.Errorf("prepare snapshot storage: %w", err)
 		}
 	}
@@ -127,6 +127,6 @@ func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag
 		return fmt.Errorf("kube-burner: results dir: %w", err)
 	}
 	bag.Set("results_dir", resultsDir)
-	rc.Logger.Info("kube-burner: provisioned results dir", "dir", resultsDir)
+	log.Info("provisioned results dir", "dir", resultsDir)
 	return nil
 }

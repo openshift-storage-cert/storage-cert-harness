@@ -11,13 +11,14 @@ import (
 // execution level. Named variants are separate executions, while a TR's
 // individual SLA/check verdicts are intentionally not counted separately.
 type progressTracker struct {
+	mu            sync.Mutex
 	logger        *slog.Logger
 	onStateChange func(key core.ExecutionKey, state progressState, outcome core.Outcome)
 
-	mu       sync.Mutex
-	order    []core.ExecutionKey
-	state    map[core.ExecutionKey]progressState
-	outcomes map[core.ExecutionKey]core.Outcome
+	order     []core.ExecutionKey
+	state     map[core.ExecutionKey]progressState
+	outcomes  map[core.ExecutionKey]core.Outcome
+	logFields map[core.ExecutionKey][]any
 }
 
 type progressState uint8
@@ -29,19 +30,23 @@ const (
 	progressAborted
 )
 
-func newProgressTracker(logger *slog.Logger, trs []core.TestRequirement) *progressTracker {
+func newProgressTracker(logger *slog.Logger, trs []core.TestRequirement, logFields map[core.ExecutionKey][]any) *progressTracker {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	p := &progressTracker{
-		logger:   logger,
-		order:    make([]core.ExecutionKey, 0, len(trs)),
-		state:    make(map[core.ExecutionKey]progressState, len(trs)),
-		outcomes: make(map[core.ExecutionKey]core.Outcome, len(trs)),
+		logger:    logger,
+		logFields: logFields,
+		order:     make([]core.ExecutionKey, 0, len(trs)),
+		state:     make(map[core.ExecutionKey]progressState, len(trs)),
+		outcomes:  make(map[core.ExecutionKey]core.Outcome, len(trs)),
 	}
 	for _, tr := range trs {
 		key := core.ExecutionKey{TR: tr.ID, Variant: tr.Variant}
 		p.order = append(p.order, key)
 		p.state[key] = progressQueued
 	}
-	p.loggerInfo("plan progress",
+	p.logger.Info("plan progress",
 		"status", "started",
 		"completed", 0,
 		"total", len(p.order),
@@ -55,17 +60,17 @@ func (p *progressTracker) start(tr core.TestRequirement) {
 	if p == nil {
 		return
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	key := core.ExecutionKey{TR: tr.ID, Variant: tr.Variant}
 	label := core.ExecutionLabel(tr.ID, tr.Variant)
-	p.mu.Lock()
 	if p.state[key] != progressQueued {
-		p.mu.Unlock()
 		return
 	}
 	p.state[key] = progressRunning
 	completed, total := p.countsLocked()
-	running, queued := p.listsLocked(progressRunning, progressQueued)
-	p.loggerDebug("plan progress detail",
+	running, queued := p.lists(progressRunning, progressQueued)
+	p.executionLogger(tr).Debug("plan progress detail",
 		"status", "running",
 		"test", label,
 		"completed", completed,
@@ -74,7 +79,6 @@ func (p *progressTracker) start(tr core.TestRequirement) {
 		"running", running,
 		"queued", queued,
 	)
-	p.mu.Unlock()
 	if p.onStateChange != nil {
 		p.onStateChange(key, progressRunning, "")
 	}
@@ -84,19 +88,19 @@ func (p *progressTracker) complete(tr core.TestRequirement, outcome core.Outcome
 	if p == nil {
 		return
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	key := core.ExecutionKey{TR: tr.ID, Variant: tr.Variant}
 	label := core.ExecutionLabel(tr.ID, tr.Variant)
-	p.mu.Lock()
 	if p.state[key] == progressComplete {
-		p.mu.Unlock()
 		return
 	}
 	p.state[key] = progressComplete
 	p.outcomes[key] = outcome
 	completed, total := p.countsLocked()
-	running, queued := p.listsLocked(progressRunning, progressQueued)
-	passed, failed, errors, skipped := p.outcomeListsLocked()
-	p.loggerInfo("test progress",
+	running, queued := p.lists(progressRunning, progressQueued)
+	passed, failed, errors, skipped := p.outcomeLists()
+	p.executionLogger(tr).Info("test progress",
 		"status", "completed",
 		"test", label,
 		"outcome", outcome,
@@ -104,13 +108,13 @@ func (p *progressTracker) complete(tr core.TestRequirement, outcome core.Outcome
 		"total", total,
 		"remaining", total-completed,
 	)
-	p.loggerDebug("plan progress detail",
+	p.logger.Debug("plan progress detail",
 		"status", "updated",
 		"running", running,
 		"queued", queued,
 	)
 	if completed == total {
-		p.loggerInfo("plan progress",
+		p.logger.Info("plan progress",
 			"status", "complete",
 			"completed", completed,
 			"total", total,
@@ -122,7 +126,6 @@ func (p *progressTracker) complete(tr core.TestRequirement, outcome core.Outcome
 			"queued", queued,
 		)
 	}
-	p.mu.Unlock()
 	if p.onStateChange != nil {
 		p.onStateChange(key, progressComplete, outcome)
 	}
@@ -135,18 +138,18 @@ func (p *progressTracker) abort(tr core.TestRequirement, outcome core.Outcome) {
 	if p == nil {
 		return
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	key := core.ExecutionKey{TR: tr.ID, Variant: tr.Variant}
 	label := core.ExecutionLabel(tr.ID, tr.Variant)
-	p.mu.Lock()
 	if p.state[key] == progressComplete || p.state[key] == progressAborted {
-		p.mu.Unlock()
 		return
 	}
 	p.state[key] = progressAborted
 	p.outcomes[key] = outcome
 	completed, total := p.countsLocked()
-	running, queued := p.listsLocked(progressRunning, progressQueued)
-	p.loggerInfo("test progress",
+	running, queued := p.lists(progressRunning, progressQueued)
+	p.executionLogger(tr).Info("test progress",
 		"status", "aborted",
 		"test", label,
 		"outcome", outcome,
@@ -154,15 +157,20 @@ func (p *progressTracker) abort(tr core.TestRequirement, outcome core.Outcome) {
 		"total", total,
 		"remaining", total-completed,
 	)
-	p.loggerDebug("plan progress detail",
+	p.logger.Debug("plan progress detail",
 		"status", "updated",
 		"running", running,
 		"queued", queued,
 	)
-	p.mu.Unlock()
 	if p.onStateChange != nil {
 		p.onStateChange(key, progressAborted, outcome)
 	}
+}
+
+func (p *progressTracker) counts() (completed, total int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.countsLocked()
 }
 
 func (p *progressTracker) countsLocked() (completed, total int) {
@@ -175,7 +183,7 @@ func (p *progressTracker) countsLocked() (completed, total int) {
 	return completed, total
 }
 
-func (p *progressTracker) listsLocked(wanted ...progressState) (running, queued []string) {
+func (p *progressTracker) lists(wanted ...progressState) (running, queued []string) {
 	for _, key := range p.order {
 		switch p.state[key] {
 		case progressRunning:
@@ -197,7 +205,7 @@ func (p *progressTracker) listsLocked(wanted ...progressState) (running, queued 
 	return running, queued
 }
 
-func (p *progressTracker) outcomeListsLocked() (passed, failed, errors, skipped []string) {
+func (p *progressTracker) outcomeLists() (passed, failed, errors, skipped []string) {
 	for _, key := range p.order {
 		switch p.outcomes[key] {
 		case core.OutcomePass:
@@ -221,16 +229,9 @@ func progressLabels(keys []core.ExecutionKey) []string {
 	return labels
 }
 
-func (p *progressTracker) loggerInfo(msg string, args ...any) {
-	if p != nil && p.logger != nil {
-		p.logger.Info(msg, args...)
-	}
-}
-
-func (p *progressTracker) loggerDebug(msg string, args ...any) {
-	if p != nil && p.logger != nil {
-		p.logger.Debug(msg, args...)
-	}
+func (p *progressTracker) executionLogger(tr core.TestRequirement) *slog.Logger {
+	key := core.ExecutionKey{TR: tr.ID, Variant: tr.Variant}
+	return p.logger.With(p.logFields[key]...)
 }
 
 // summarizeTR collapses the item-level verdicts for one execution into the

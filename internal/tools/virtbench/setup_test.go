@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
+	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"gopkg.in/yaml.v3"
 )
 
@@ -142,7 +142,7 @@ esac
 
 func sshTestRunCtx(t *testing.T) *core.RunCtx {
 	t.Helper()
-	return &core.RunCtx{WorkDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	return &core.RunCtx{WorkDir: t.TempDir()}
 }
 
 func TestProvisionRecoversSSHHelperBetweenScenarios(t *testing.T) {
@@ -438,7 +438,6 @@ esac
 	rc := &core.RunCtx{
 		RunID:   "run-annotate-test",
 		WorkDir: t.TempDir(),
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	trs := []core.TestRequirement{{Params: map[string]any{"kubeconfig": "/test/config"}}}
 	if err := (&sshPodSetup{}).Setup(t.Context(), rc, trs); err != nil {
@@ -517,10 +516,9 @@ func TestSSHHelperManifestIncludesBootstrapAnnotations(t *testing.T) {
 
 func TestLogExistingSSHPodAtStartupOrphanAndConcurrent(t *testing.T) {
 	var log bytes.Buffer
-	rc := &core.RunCtx{
-		RunID:  "run-new",
-		Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})),
-	}
+	logger := slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	rc := &core.RunCtx{RunID: "run-new"}
+	ctx := logging.NewContext(t.Context(), logging.New(logger).WithValues("run_id", rc.RunID))
 	pod := &sshPodState{}
 	pod.Metadata.Labels = map[string]string{"managed-by": "storage-cert-harness"}
 	pod.Metadata.Annotations = map[string]string{
@@ -529,15 +527,12 @@ func TestLogExistingSSHPodAtStartupOrphanAndConcurrent(t *testing.T) {
 	}
 	pod.Status.Phase = "Running"
 	pod.Status.PodIP = "10.0.0.1"
-	logExistingSSHPodAtStartup(rc, pod)
+	logExistingSSHPodAtStartup(ctx, rc, pod)
 	got := log.String()
-	if !strings.Contains(got, "orphan ssh helper pod found") {
+	if !strings.Contains(got, "found orphan SSH helper pod to remove at teardown") {
 		t.Fatalf("missing orphan log: %s", got)
 	}
-	if !strings.Contains(got, "when this harness run completes") {
-		t.Fatalf("missing cleanup promise: %s", got)
-	}
-	if !strings.Contains(got, "another storage-cert-harness run may still be using") {
+	if !strings.Contains(got, "another run may be using the SSH helper pod scheduled for teardown") {
 		t.Fatalf("missing concurrent harness warning: %s", got)
 	}
 	if !strings.Contains(got, "run-old") || !strings.Contains(got, "run-new") {
@@ -547,21 +542,19 @@ func TestLogExistingSSHPodAtStartupOrphanAndConcurrent(t *testing.T) {
 
 func TestLogExistingSSHPodAtStartupSameRunNoOrphan(t *testing.T) {
 	var log bytes.Buffer
-	rc := &core.RunCtx{
-		RunID:  "run-same",
-		Logger: slog.New(slog.NewTextHandler(&log, nil)),
-	}
+	ctx := logging.NewContext(t.Context(), logging.New(slog.New(slog.NewTextHandler(&log, nil))))
+	rc := &core.RunCtx{RunID: "run-same"}
 	pod := &sshPodState{}
 	pod.Metadata.Labels = map[string]string{"managed-by": "storage-cert-harness"}
 	pod.Metadata.Annotations = map[string]string{
 		"storage-cert-harness.redhat.com/run-id": "run-same",
 	}
-	logExistingSSHPodAtStartup(rc, pod)
+	logExistingSSHPodAtStartup(ctx, rc, pod)
 	got := log.String()
 	if strings.Contains(got, "orphan") {
 		t.Fatalf("same run should not be logged as orphan: %s", got)
 	}
-	if !strings.Contains(got, "already exists for this harness run") {
+	if !strings.Contains(got, "already exists for this run") {
 		t.Fatalf("missing reuse log: %s", got)
 	}
 }

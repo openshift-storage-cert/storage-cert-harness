@@ -2,7 +2,6 @@ package virtbench
 
 import (
 	"context"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,7 +61,7 @@ func cloneAtScaleScenario() Scenario {
 // root is what keeps the two apart.
 func TestCollectReadsOnlyItsOwnExecution(t *testing.T) {
 	workdir := t.TempDir()
-	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: workdir, Logger: slog.New(slog.DiscardHandler)}
+	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: workdir}
 
 	singleNode := rc.ExecutionDir(resultsSubdir, "TR-VIRT-013", "")
 	atScale := rc.ExecutionDir(resultsSubdir, "TR-VIRT-018", "")
@@ -103,7 +102,7 @@ func TestCollectRefusesAmbiguousResults(t *testing.T) {
 
 	bag := core.NewBag()
 	bag.Set("results_root", shared)
-	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: shared, Logger: slog.New(slog.DiscardHandler)}
+	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: shared}
 	bundle, err := (collector{sc: cloneAtScaleScenario()}).Collect(context.Background(), rc, bag, stages.RunHandle{ID: "test"})
 	if err == nil {
 		// Before the per-execution root this returned the lexically first match:
@@ -129,7 +128,7 @@ func TestCollectRefusesRootCopyShadowingNestedResults(t *testing.T) {
 
 	bag := core.NewBag()
 	bag.Set("results_root", root)
-	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: root, Logger: slog.New(slog.DiscardHandler)}
+	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: root}
 	if _, err := (collector{sc: cloneAtScaleScenario()}).Collect(context.Background(), rc, bag, stages.RunHandle{ID: "test"}); err == nil {
 		t.Fatal("a copy in the root hid the nested one; the search must consider both")
 	}
@@ -141,7 +140,7 @@ func TestCollectRefusesRootCopyShadowingNestedResults(t *testing.T) {
 // execution rather than be logged and skipped.
 func TestCollectFailsWhenRequiredDetailIsAmbiguous(t *testing.T) {
 	workdir := t.TempDir()
-	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: workdir, Logger: slog.New(slog.DiscardHandler)}
+	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: workdir}
 	root := rc.ExecutionDir(resultsSubdir, "TR-VIRT-018", "")
 	// One summary, but two detail files: the summary alone would grade.
 	writeResults(t, root, atScaleDir, atScaleSummary, atScaleDetail)
@@ -167,7 +166,7 @@ func TestCollectReportsMissingResults(t *testing.T) {
 	root := t.TempDir()
 	bag := core.NewBag()
 	bag.Set("results_root", root)
-	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: root, Logger: slog.New(slog.DiscardHandler)}
+	rc := &core.RunCtx{RunID: "20261018-060401", WorkDir: root}
 	_, err := (collector{sc: cloneAtScaleScenario()}).Collect(context.Background(), rc, bag, stages.RunHandle{ID: "test"})
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("err = %v, want a not-found collection error", err)

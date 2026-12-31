@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -105,8 +107,10 @@ variants:
 	if err := os.WriteFile(plan, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := newRunCmd()
-	cmd.SetArgs([]string{"--catalog", filepath.Join(dir, "catalog.json"), "--thresholds", filepath.Join(dir, "thresholds.json"), "--plan", plan, "--skip-env", "--no-attestations", "--output", tmp})
+	cmd := newRootCmd()
+	var stderr bytes.Buffer
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"run", "--catalog", filepath.Join(dir, "catalog.json"), "--thresholds", filepath.Join(dir, "thresholds.json"), "--plan", plan, "--skip-env", "--no-attestations", "--output", tmp, "--verbose"})
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("expected the large variant to fail its SLA")
 	}
@@ -124,5 +128,43 @@ variants:
 	}
 	if len(rep.Verdicts) != 2 || got["small"].Actual != "4 count" || got["small"].Outcome != core.OutcomePass || got["large"].Actual != "12 count" || got["large"].Outcome != core.OutcomeFail {
 		t.Fatalf("unexpected variant verdicts: %+v", rep.Verdicts)
+	}
+
+	runLog, err := os.ReadFile(filepath.Join(tmp, "run.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(runLog, stderr.Bytes()) {
+		t.Fatal("run.log differs from stderr")
+	}
+	loggedStages := map[string]map[string]bool{"small": {}, "large": {}}
+	errorsLogged := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(runLog)), "\n") {
+		line += " "
+		if !strings.Contains(line, " run_id="+rep.RunID+" ") {
+			t.Fatalf("run fields missing from %s", line)
+		}
+		if strings.Contains(line, " level=ERROR ") {
+			errorsLogged++
+		}
+		if !strings.Contains(line, " logger=harness.run.example.") {
+			continue
+		}
+		if !strings.Contains(line, " tr=EX-006 ") {
+			t.Fatalf("test requirement missing from %s", line)
+		}
+		for variant, stages := range loggedStages {
+			if strings.Contains(line, " variant="+variant+" ") {
+				for _, stage := range []string{"preflight", "provision", "run", "teardown"} {
+					if strings.Contains(line, " logger=harness.run.example."+stage+" ") &&
+						strings.Contains(line, " stage="+stage+" ") {
+						stages[stage] = true
+					}
+				}
+			}
+		}
+	}
+	if len(loggedStages["small"]) != 4 || len(loggedStages["large"]) != 4 || errorsLogged != 1 {
+		t.Fatalf("expected the same stages for both variants and one run error, got %v and %d errors", loggedStages, errorsLogged)
 	}
 }

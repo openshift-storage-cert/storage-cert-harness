@@ -2,8 +2,6 @@ package kubeburnerocp
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,14 +27,14 @@ func writePVCJobSummary(t *testing.T, dir string) {
 }
 
 func TestRun_EmptyTRs(t *testing.T) {
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{}
 	if _, err := (runner{}).Run(context.Background(), rc, core.NewBag(), nil); err == nil {
 		t.Error("expected error for 0 TRs")
 	}
 }
 
 func TestCollectParse_SingleTR(t *testing.T) {
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{}
 	dir := t.TempDir()
 	writePVCJobSummary(t, dir)
 
@@ -57,7 +55,7 @@ func TestCollectParse_SingleTR(t *testing.T) {
 }
 
 func TestParse_DuplicateWorkloadSkipped(t *testing.T) {
-	rc := &core.RunCtx{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rc := &core.RunCtx{}
 	dir := t.TempDir()
 	writePVCJobSummary(t, dir)
 
