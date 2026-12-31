@@ -318,10 +318,20 @@ const (
 	FindingLevelWarn  FindingLevel = "warn"
 )
 
+// Common check names let logs identify the same prerequisite across tools.
+const (
+	FindingCheckBinary        = "tool_binary"
+	FindingCheckCRD           = "crd"
+	FindingCheckParameters    = "parameters"
+	FindingCheckStorageClass  = "storage_class"
+	FindingCheckSnapshotClass = "snapshot_class"
+)
+
 // Finding is one preflight check result. Successful checks use info, failed
 // checks use error, and checks that did not run use skip with a reason.
 // Warning findings are non-fatal and displayed as WARN by the CLI.
 type Finding struct {
+	Check     string       `json:"-"`
 	Level     FindingLevel `json:"level"`
 	Message   string       `json:"message"`
 	BlocksTRs []string     `json:"-"` // TR IDs this error blocks; empty = blocks all in job

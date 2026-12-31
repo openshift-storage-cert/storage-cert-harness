@@ -24,7 +24,7 @@ type runner struct{}
 const cleanupTimeout = 30 * time.Second
 
 func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []core.TestRequirement) (stages.RunHandle, error) {
-	log := logging.FromContext(ctx)
+	log := logging.FromContext(ctx).WithValues("operation", "run")
 	if len(trs) != 1 {
 		return stages.RunHandle{}, fmt.Errorf("kube-burner: expected exactly 1 TR, got %d", len(trs))
 	}
@@ -75,7 +75,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 	stderr := log.Stream("stderr")
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 
-	log.Info("running", "replicas", p.Replicas, "snapshot_count", p.SnapshotCount)
+	log.Debug("running tool command", "binary", cmd.Path, "dir", cmd.Dir, "replicas", p.Replicas, "snapshot_count", p.SnapshotCount)
 	runErr := ""
 	err = cmd.Run()
 	stdout.Flush()
@@ -92,7 +92,6 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 
 // buildRunCmd runs kube-burner init -c using the host binary.
 func buildRunCmd(ctx context.Context, env []string, resultsDir, subdir string) (*exec.Cmd, error) {
-	log := logging.FromContext(ctx)
 	path, err := exec.LookPath("kube-burner")
 	if err != nil {
 		return nil, fmt.Errorf("kube-burner: kube-burner not on PATH: %w", err)
@@ -102,12 +101,11 @@ func buildRunCmd(ctx context.Context, env []string, resultsDir, subdir string) (
 		return nil, fmt.Errorf("kube-burner: results dir: %w", err)
 	}
 	cfg := filepath.Join(absResults, subdir, "config.yaml")
-	args := []string{"init", "-c", cfg}
+	args := []string{"init", "-c", cfg, "--log-level", logging.FromContext(ctx).LevelName()}
 	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- path comes from LookPath and args are harness-generated.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = filepath.Join(absResults, subdir)
 	cmd.Env = append(os.Environ(), env...)
-	log.Info("running host binary", "path", path)
 	return cmd, nil
 }
 
@@ -118,10 +116,14 @@ func (collector) Collect(ctx context.Context, _ *core.RunCtx, bag *core.Bag, _ s
 	subdir, _ := core.GetAs[string](bag, "kb_subdir")
 	m, files, err := findCollectedMetrics(subdir)
 	if err != nil {
-		log.Warn("no results collected", "err", err)
+		log.Error("result collection failed", "dir", subdir, "err", err)
 		return core.LogBundle{}, nil // Parse emits a fail verdict
 	}
-	log.Info("collected results", "files", len(m))
+	if _, ok := m["jobSummary.json"]; !ok {
+		log.Error("result summary missing", "dir", subdir, "file", "jobSummary.json")
+	} else {
+		log.Debug("results collected", "files", len(files), "paths", files)
+	}
 	return core.LogBundle{Refs: files, Data: m}, nil
 }
 
@@ -188,7 +190,7 @@ type teardown struct{}
 
 // Teardown best-effort deletes the run namespace (VMs, DataVolumes, snapshots).
 func (teardown) Teardown(ctx context.Context, _ *core.RunCtx, bag *core.Bag) error {
-	log := logging.FromContext(ctx)
+	log := logging.FromContext(ctx).WithValues("operation", "cleanup")
 	defer func() {
 		selection, _ := core.GetAs[clustercheck.SnapshotSelection](bag, "snapshot_selection")
 		created, _ := core.GetAs[string](bag, "snapshot_storage_class")
@@ -206,11 +208,17 @@ func (teardown) Teardown(ctx context.Context, _ *core.RunCtx, bag *core.Bag) err
 	if cli == "" {
 		return nil
 	}
-	log.Info("removing run namespace", "ns", p.NS)
+	log.Debug("deleting run namespace", "namespace", p.NS)
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	if output, err := exec.CommandContext(cleanupCtx, cli, "delete", "ns", p.NS, "--wait=false", "--ignore-not-found").CombinedOutput(); err != nil { // #nosec G204 -- CLI is resolved by clustercheck and arguments are structured.
-		log.Warn("remove run namespace", "ns", p.NS, "err", err, "output", strings.TrimSpace(string(output)))
+	cmd := exec.CommandContext(cleanupCtx, cli, "delete", "ns", p.NS, "--wait=false", "--ignore-not-found") // #nosec G204 -- CLI is resolved by clustercheck and arguments are structured.
+	stdout, stderr := log.Stream("stdout"), log.Stream("stderr")
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	err := cmd.Run()
+	stdout.Flush()
+	stderr.Flush()
+	if err != nil {
+		log.Warn("could not delete run namespace", "namespace", p.NS, "err", err)
 	}
 	return nil
 }

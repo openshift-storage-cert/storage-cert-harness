@@ -23,10 +23,22 @@ import (
 type kboRun struct {
 	Iterations int // resolved plan count, checked against the PVC-density job summary
 	TRID       string
+	Variant    string
 	Workload   string
 	Subdir     string
 	RunErr     string
 	Skipped    string
+}
+
+func (r kboRun) logger(log logging.Logger, includeExecution bool) logging.Logger {
+	log = log.WithValues("workload", r.Workload)
+	if includeExecution {
+		log = log.WithValues("tr", r.TRID)
+		if r.Variant != "" {
+			log = log.WithValues("variant", r.Variant)
+		}
+	}
+	return log
 }
 
 type runner struct{}
@@ -55,11 +67,13 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 	seen := map[string]bool{}
 	for i, tr := range trs {
 		p := resolveParams([]core.TestRequirement{tr})
+		runs[i] = kboRun{TRID: tr.ID, Variant: tr.Variant, Workload: p.Workload}
+		runLog := runs[i].logger(log, len(trs) > 1).WithValues("operation", "run")
 		if err := p.validate(); err != nil {
-			runs[i] = kboRun{TRID: tr.ID, RunErr: err.Error()}
+			runs[i].RunErr = err.Error()
+			runLog.Error("invalid workload parameters", "err", err)
 			continue
 		}
-		runs[i] = kboRun{TRID: tr.ID, Workload: p.Workload}
 		runs[i].Iterations, _ = asInt(p.Raw["iterations"])
 		if seen[p.Workload] {
 			runs[i].Skipped = "duplicate workload in job; only the first runs (shared namespace)"
@@ -72,22 +86,20 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 		subdir, err := os.MkdirTemp(resultsDir, tr.ID+"-")
 		if err != nil {
 			runs[i].RunErr = err.Error()
+			runLog.Error("could not create workload results directory", "err", err)
 			continue
 		}
 		args, err := buildCLIArgs(p, sc)
 		if err != nil {
 			runs[i].RunErr = err.Error()
+			runLog.Error("could not build workload arguments", "err", err)
 			continue
-		}
-		runLog := log.WithValues("workload", p.Workload)
-		if len(trs) > 1 {
-			runLog = runLog.WithValues("tr", tr.ID)
 		}
 		runCtx := logging.NewContext(ctx, runLog)
 		cmd, err := buildRunCmd(runCtx, args, resultsDir, filepath.Base(subdir))
 		if err != nil {
 			runs[i].RunErr = err.Error()
-			runLog.Warn("could not build run command", "err", err)
+			runLog.Error("could not build tool command", "err", err)
 			continue
 		}
 		commands[i].cmd = cmd
@@ -106,7 +118,7 @@ func (runner) Run(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs []cor
 			stdout := command.log.Stream("stdout")
 			stderr := command.log.Stream("stderr")
 			command.cmd.Stdout, command.cmd.Stderr = stdout, stderr
-			command.log.Info("running")
+			command.log.Debug("running tool command", "binary", command.cmd.Path, "dir", command.cmd.Dir)
 			err := command.cmd.Run()
 			stdout.Flush()
 			stderr.Flush()
@@ -128,10 +140,10 @@ func buildRunCmd(ctx context.Context, args []string, resultsDir, subdir string) 
 	if err != nil {
 		return nil, fmt.Errorf("kube-burner-ocp: kube-burner-ocp not on PATH: %w", err)
 	}
+	args = append(append([]string(nil), args...), "--log-level", logging.FromContext(ctx).LevelName())
 	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- path comes from LookPath and args are harness-generated.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Dir = filepath.Join(resultsDir, subdir)
-	logging.FromContext(ctx).Info("running host binary", "path", path)
 	return cmd, nil
 }
 
@@ -150,18 +162,19 @@ func (collector) Collect(ctx context.Context, _ *core.RunCtx, bag *core.Bag, _ s
 		if r.Skipped != "" {
 			continue
 		}
-		runLog := log
-		if len(runs) > 1 {
-			runLog = runLog.WithValues("tr", r.TRID)
-		}
+		runLog := r.logger(log, len(runs) > 1)
 		if r.Subdir == "" && r.RunErr != "" {
-			runLog.Warn("run produced no result directory", "err", r.RunErr)
 			continue
 		}
 		m, files, err := findCollectedMetrics(r.Subdir)
 		if err != nil {
-			runLog.Warn("no results collected", "err", err)
+			runLog.Error("result collection failed", "dir", r.Subdir, "err", err)
 			continue // Parse emits a fail verdict for this TR
+		}
+		if !hasJobSummary(m) {
+			runLog.Error("result summary missing", "dir", r.Subdir, "file", "jobSummary.json")
+		} else {
+			runLog.Debug("results collected", "files", len(files), "paths", files)
 		}
 		refs = append(refs, files...)
 		refsByTR[r.TRID] = append(refsByTR[r.TRID], files...)
@@ -169,7 +182,6 @@ func (collector) Collect(ctx context.Context, _ *core.RunCtx, bag *core.Bag, _ s
 			data[r.TRID+"/"+name] = content
 		}
 	}
-	log.Info("collected results", "trs", len(runs))
 	return core.LogBundle{Refs: refs, RefsByTR: refsByTR, Data: data}, nil
 }
 
@@ -280,7 +292,8 @@ func (parser) Parse(_ context.Context, _ *core.RunCtx, bag *core.Bag, logs core.
 type teardown struct{}
 
 // Teardown relies on each workload's native gc/cleanup.
-func (teardown) Teardown(_ context.Context, _ *core.RunCtx, _ *core.Bag) error {
+func (teardown) Teardown(ctx context.Context, _ *core.RunCtx, _ *core.Bag) error {
+	logging.FromContext(ctx).Debug("cleanup delegated to tool")
 	return nil
 }
 

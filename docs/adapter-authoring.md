@@ -33,9 +33,23 @@ independently-ownable tasks — great for parallel work.
    Use `log := logging.FromContext(ctx)` for stage logs. The
    orchestrator sets the logger name to `harness.run.<tool>.<stage>` and
    supplies the run and execution fields. Pass the context to helpers so
-   their logs inherit the same name and fields. Use `log.Stream("stdout")`
+   their logs inherit the same name and fields. Use DEBUG for successful stage
+   activity and resource details. Use WARN when an unexpected condition still
+   allows useful results. Return an error when the stage cannot complete so the
+   orchestrator can log that failure with its stage context.
+   Use `log.Stream("stdout")`
    and `log.Stream("stderr")` for subprocess output. Call `Flush()` on each
-   stream after the subprocess exits to record any final partial line.
+   stream after the subprocess exits to record any final partial line. Each line
+   is logged at INFO with the original text in `tool_output`.
+
+   Use a short, stable message such as `"could not delete source snapshot"`.
+   Put changing values in fields such as `snapshot`, `namespace`, and `err`.
+   Use lowercase field names with underscores. The logger already supplies
+   `run_id`, `tool`, `tr`, `variant`, and `stage` where applicable.
+   Give preflight findings a stable `Check` value, such as `storage_class` or
+   `parameters`, so the run logs can group equivalent checks across tools.
+   Use `binary`, `dir`, and `operation` for tool command records. Use `files`
+   for the number of collected result files and `paths` for their locations.
 
 4. **Use the Bag for cross-stage state** and document its keys at the top of the
    package (see the `example` package header):

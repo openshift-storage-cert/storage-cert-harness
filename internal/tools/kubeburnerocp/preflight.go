@@ -32,16 +32,19 @@ func (preflight) Check(ctx context.Context, rc *core.RunCtx, bag *core.Bag, trs 
 		params := resolveParams([]core.TestRequirement{tr})
 		if err := params.validate(); err != nil {
 			findings = append(findings, core.Finding{
+				Check:     core.FindingCheckParameters,
 				Level:     core.FindingLevelError,
 				Message:   tr.ID + " parameters: " + err.Error(),
 				BlocksTRs: []string{tr.ID},
 			})
 			findings = append(findings, core.Finding{
+				Check:   "workload_prerequisites",
 				Level:   core.FindingLevelSkip,
 				Message: tr.ID + " workload prerequisites: cannot select checks without a valid workload",
 			})
 		} else {
 			findings = append(findings, core.Finding{
+				Check:   core.FindingCheckParameters,
 				Level:   core.FindingLevelInfo,
 				Message: tr.ID + " workload=" + params.Workload,
 			})
@@ -74,6 +77,6 @@ func (provisioner) Provision(ctx context.Context, rc *core.RunCtx, bag *core.Bag
 		return fmt.Errorf("kube-burner-ocp: results dir: %w", err)
 	}
 	bag.Set("results_dir", resultsDir)
-	log.Info("provisioned results dir", "dir", resultsDir)
+	log.Debug("results directory ready", "dir", resultsDir)
 	return nil
 }

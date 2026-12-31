@@ -35,7 +35,7 @@ func provisionFailureRecoveryVMs(ctx context.Context, rc *core.RunCtx, bag *core
 			return err
 		}
 		node, hostnameLabel = picked, label
-		log.Info("worker node selected", "node", node, "hostname_label", hostnameLabel)
+		log.Debug("worker node selected", "node", node, "hostname_label", hostnameLabel)
 	} else if hostnameLabel == "" {
 		if label, ok, _ := runKubectl(ctx, kubeconfig, "get", "node", node,
 			`-o`, `jsonpath={.metadata.labels.kubernetes\.io/hostname}`); ok && strings.TrimSpace(label) != "" {
@@ -58,7 +58,7 @@ func provisionFailureRecoveryVMs(ctx context.Context, rc *core.RunCtx, bag *core
 	}
 	createTimeout := intParam(tr, "vm_create_timeout", 300)
 
-	log.Info("creating VMs on target node", "node", node, "count", count, "storage_class", sc)
+	log.Debug("creating VMs on target node", "node", node, "count", count, "storage_class", sc)
 
 	source, _, err := vmSourceTemplate(ctx, tr)
 	if err != nil {
@@ -87,16 +87,16 @@ func provisionFailureRecoveryVMs(ctx context.Context, rc *core.RunCtx, bag *core
 		if err := kubectlApply(ctx, kubeconfig, string(rendered)); err != nil {
 			return fmt.Errorf("virtbench: apply VM in %s: %w", ns, err)
 		}
-		log.Info("VM applied", "namespace", ns, "vm", vmName)
+		log.Debug("VM applied", "namespace", ns, "vm", vmName)
 	}
 
-	log.Info("waiting for VMs to reach Running", "count", count, "timeout_s", createTimeout)
+	log.Debug("waiting for VMs to reach Running", "count", count, "timeout_s", createTimeout)
 	for i := start; i <= count; i++ {
 		ns := nsPrefix + "-" + strconv.Itoa(i)
 		if err := waitForVMRunning(ctx, kubeconfig, ns, vmName, createTimeout); err != nil {
 			return fmt.Errorf("virtbench: VM %s/%s not ready: %w", ns, vmName, err)
 		}
-		log.Info("VM running", "namespace", ns, "vm", vmName)
+		log.Debug("VM running", "namespace", ns, "vm", vmName)
 	}
 
 	return nil

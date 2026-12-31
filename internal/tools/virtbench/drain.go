@@ -41,36 +41,36 @@ func drainPreflight(ctx context.Context, _ *core.RunCtx, trs []core.TestRequirem
 	replay := replayDir(trs) != ""
 	_, cliErr := exec.LookPath("kubectl")
 	if replay {
-		findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "kubectl on PATH: replay mode"})
+		findings = append(findings, core.Finding{Check: core.FindingCheckBinary, Level: core.FindingLevelSkip, Message: "kubectl on PATH: replay mode"})
 	} else if cliErr != nil {
-		findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: "kubectl not found on PATH (needed to drain the target node)"})
+		findings = append(findings, core.Finding{Check: core.FindingCheckBinary, Level: core.FindingLevelError, Message: "kubectl not found on PATH (needed to drain the target node)"})
 	} else {
-		findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: "kubectl found on PATH"})
+		findings = append(findings, core.Finding{Check: core.FindingCheckBinary, Level: core.FindingLevelInfo, Message: "kubectl found on PATH"})
 	}
 	for _, tr := range trs {
 		if replay {
-			findings = append(findings, core.Finding{Level: core.FindingLevelSkip, Message: tr.ID + " target_node: replay mode"})
+			findings = append(findings, core.Finding{Check: "target_node", Level: core.FindingLevelSkip, Message: tr.ID + " target_node: replay mode"})
 		} else if target := strParamOr(tr, "target_node", ""); target == "" {
-			findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: %s requires a target_node param (the worker to drain)", tr.ID)})
+			findings = append(findings, core.Finding{Check: "target_node", Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: %s requires a target_node param (the worker to drain)", tr.ID)})
 		} else {
-			findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: tr.ID + " target_node=" + target})
+			findings = append(findings, core.Finding{Check: "target_node", Level: core.FindingLevelInfo, Message: tr.ID + " target_node=" + target})
 		}
 	}
 	if replay {
-		return append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "schedulable workers for drain: replay mode"})
+		return append(findings, core.Finding{Check: "schedulable_workers", Level: core.FindingLevelSkip, Message: "schedulable workers for drain: replay mode"})
 	}
 	if cliErr != nil {
-		return append(findings, core.Finding{Level: core.FindingLevelSkip, Message: "schedulable workers for drain: kubectl not found on PATH"})
+		return append(findings, core.Finding{Check: "schedulable_workers", Level: core.FindingLevelSkip, Message: "schedulable workers for drain: kubectl not found on PATH"})
 	}
 	kc := kubeconfigOf(trs)
 	schedulable, _, err := listWorkers(ctx, kc)
 	if err != nil {
-		return append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: cannot list worker nodes: %v", err)})
+		return append(findings, core.Finding{Check: "schedulable_workers", Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: cannot list worker nodes: %v", err)})
 	}
 	if len(schedulable) < 2 {
-		findings = append(findings, core.Finding{Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: node drain needs >=2 schedulable workers (a migration target); found %d", len(schedulable))})
+		findings = append(findings, core.Finding{Check: "schedulable_workers", Level: core.FindingLevelError, Message: fmt.Sprintf("virtbench: node drain needs >=2 schedulable workers (a migration target); found %d", len(schedulable))})
 	} else {
-		findings = append(findings, core.Finding{Level: core.FindingLevelInfo, Message: fmt.Sprintf("virtbench: %d schedulable workers available for drain", len(schedulable))})
+		findings = append(findings, core.Finding{Check: "schedulable_workers", Level: core.FindingLevelInfo, Message: fmt.Sprintf("virtbench: %d schedulable workers available for drain", len(schedulable))})
 	}
 	return findings
 }
@@ -82,7 +82,8 @@ func drainPreflight(ctx context.Context, _ *core.RunCtx, trs []core.TestRequirem
 // runs datasource-clone WITHOUT --cleanup, so the VMs survive the drain that
 // follows (Teardown removes them). Runs before Run, never in replay.
 func drainProvision(ctx context.Context, rc *core.RunCtx, _ *core.Bag, tr core.TestRequirement, resultsRoot string) error {
-	log := logging.FromContext(ctx)
+	log := logging.FromContext(ctx).WithValues("operation", "clone")
+	ctx = logging.NewContext(ctx, log)
 	target := strParamOr(tr, "target_node", "")
 	if target == "" {
 		return fmt.Errorf("virtbench: drain: target_node param is required (the worker to drain)")
@@ -93,8 +94,8 @@ func drainProvision(ctx context.Context, rc *core.RunCtx, _ *core.Bag, tr core.T
 	if err != nil {
 		return err
 	}
-	log.Info("cloning VMs onto target", "node", target, "args", args)
-	if err := execVirtbench(ctx, rc, manifestRequest{Directory: resultsRoot, Args: args, TR: tr}); err != nil {
+	log.Debug("cloning VMs onto target", "node", target)
+	if err := execVirtbench(ctx, rc, manifestRequest{Directory: resultsRoot, Args: args, TR: tr}, nil); err != nil {
 		return fmt.Errorf("virtbench: drain: clone VMs: %w", err)
 	}
 	return nil

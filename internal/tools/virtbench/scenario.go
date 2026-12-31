@@ -3,6 +3,7 @@ package virtbench
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
@@ -25,6 +26,8 @@ type Scenario struct {
 	ProvidesTR string
 	// ResultFile is the JSON file virtbench writes for this scenario.
 	ResultFile string
+	// MaxLogLevel limits the tool threshold when results depend on log records; nil means ERROR.
+	MaxLogLevel *slog.Level
 	// NSPrefix is the default namespace prefix virtbench uses for this scenario's
 	// test namespaces (overridable per-TR via the "namespace_prefix" param). Used
 	// both to build the CLI and by Teardown's leftover-namespace sweep.
@@ -90,6 +93,8 @@ type Scenario struct {
 	// successful VMs × num_disks. Nil adds nothing.
 	DeriveMetrics func(tr core.TestRequirement, res core.TestResult) []core.Metric
 }
+
+func logLevelPtr(level slog.Level) *slog.Level { return &level }
 
 // resultsSubdir is this tool's directory under the run's working directory;
 // each execution gets its own subtree beneath it (core.RunCtx.ExecutionDir).
@@ -179,6 +184,7 @@ func configureScenarios() {
 			VMRange:          drainVMRange,
 			Template:         vmTemplateConfig{Embedded: drainVMTemplatePath},
 			ResultFile:       DrainFileName,
+			MaxLogLevel:      logLevelPtr(slog.LevelInfo), // Drain grading reads INFO records.
 			NSPrefix:         drainNSPrefix,
 			BuildArgs:        drainArgs,
 			Parse:            ParseDrain,

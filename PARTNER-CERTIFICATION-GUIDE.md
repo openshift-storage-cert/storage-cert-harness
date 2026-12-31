@@ -657,7 +657,7 @@ every `[FAIL]` preflight line before starting certification runs.
 
 Storage comes from **`BACKEND` and `backends.yaml`**, not from a `backend:` field
 in the plan. A successful host check plus a harness log line like
-`using backend name=… storage_class=…` means the backend is configured; you do
+`msg="backend selected" backend=… storage_class=…` means the backend is configured; you do
 **not** need to copy storage class names into the plan.
 
 If preflight fails after backend checks pass, the cause is usually an

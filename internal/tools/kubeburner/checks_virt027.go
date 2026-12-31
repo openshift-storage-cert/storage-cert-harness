@@ -17,6 +17,7 @@ func checksForVirt027(ctx context.Context, tr core.TestRequirement, rc *core.Run
 	// TR-VIRT-027 specific: warn about reduced mode
 	if params.SnapshotCount == 0 {
 		findings = append(findings, core.Finding{
+			Check:   "snapshot_readiness",
 			Level:   core.FindingLevelSkip,
 			Message: "TR-VIRT-027 snapshot readiness: reduced mode creates the source volume without snapshots; the 250-snapshot SLA will fail",
 		})

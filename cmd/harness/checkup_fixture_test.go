@@ -138,14 +138,18 @@ variants:
 		t.Fatal("run.log differs from stderr")
 	}
 	loggedStages := map[string]map[string]bool{"small": {}, "large": {}}
-	errorsLogged := 0
+	failureLogged := false
 	for _, line := range strings.Split(strings.TrimSpace(string(runLog)), "\n") {
 		line += " "
 		if !strings.Contains(line, " run_id="+rep.RunID+" ") {
 			t.Fatalf("run fields missing from %s", line)
 		}
 		if strings.Contains(line, " level=ERROR ") {
-			errorsLogged++
+			t.Fatalf("unexpected error for a measured failure: %s", line)
+		}
+		if strings.Contains(line, `level=INFO`) && strings.Contains(line, `msg="test progress"`) && strings.Contains(line, "status=completed") &&
+			strings.Contains(line, " variant=large ") && strings.Contains(line, " outcome=fail ") {
+			failureLogged = true
 		}
 		if !strings.Contains(line, " logger=harness.run.example.") {
 			continue
@@ -164,7 +168,7 @@ variants:
 			}
 		}
 	}
-	if len(loggedStages["small"]) != 4 || len(loggedStages["large"]) != 4 || errorsLogged != 1 {
-		t.Fatalf("expected the same stages for both variants and one run error, got %v and %d errors", loggedStages, errorsLogged)
+	if len(loggedStages["small"]) != 4 || len(loggedStages["large"]) != 4 || !failureLogged {
+		t.Fatalf("expected four stages per variant and an INFO failure outcome, got %v, failure logged: %v", loggedStages, failureLogged)
 	}
 }

@@ -1,11 +1,9 @@
 package kubeburner
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,7 +13,6 @@ import (
 
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/clustercheck"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/core"
-	"github.com/openshift-storage-cert/storage-cert-harness/internal/logging"
 	"github.com/openshift-storage-cert/storage-cert-harness/internal/manifest"
 )
 
@@ -216,26 +213,24 @@ func TestPrepareVMStoragePreservesClaimModes(t *testing.T) {
 	}
 }
 
-func TestIncompleteStorageProfileLogsErrorAndRetainsCleanup(t *testing.T) {
+func TestIncompleteStorageProfileReturnsDiagnosticsAndRetainsCleanup(t *testing.T) {
 	dir := storageCLI(t)
 	t.Setenv("TEST_EFFECTIVE_PROFILE", `{"status":{"snapshotClass":"nondefault"}}`)
-	var logs bytes.Buffer
-	logCtx := logging.NewContext(t.Context(), logging.New(slog.New(slog.NewTextHandler(&logs, nil))))
 	rc := &core.RunCtx{
 		Backend: &core.ResolvedBackend{StorageClass: "backend", SnapshotClass: "nondefault"},
 		WorkDir: t.TempDir(),
 	}
 	bag := core.NewBag()
 	bag.Set("snapshot_selection", clustercheck.SnapshotSelection{StorageClass: "backend", SnapshotClass: "nondefault"})
-	ctx, cancel := context.WithTimeout(logCtx, 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
 	err := (provisioner{}).Provision(ctx, rc, bag, nil)
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "prepare snapshot storage:") {
+	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("provisioning error lost diagnostic context: %v", err)
 	}
-	for _, want := range []string{"level=ERROR", "storage_class=backend", "storage_profile=storage-cert-snapshot-test", "volumeMode", "accessModes"} {
-		if !strings.Contains(logs.String(), want) {
-			t.Fatalf("log is missing %q: %s", want, logs.String())
+	for _, want := range []string{"prepare snapshot storage", "backend", "storage-cert-snapshot-test", "volumeMode", "accessModes"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("provisioning error is missing %q: %v", want, err)
 		}
 	}
 	created, _ := core.GetAs[string](bag, "snapshot_storage_class")
